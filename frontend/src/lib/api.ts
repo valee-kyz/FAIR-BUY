@@ -1,4 +1,18 @@
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? ''
+const SUPABASE_URL: string =
+  import.meta.env.VITE_SUPABASE_URL ??
+  // Fallback for builds where the env var was not baked in: derive the
+  // project URL from the anon key's `ref` claim instead of fetching
+  // relative URLs that always 404 on the static host.
+  (() => {
+    try {
+      const key = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '')
+      const payload = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+      if (typeof payload.ref === 'string' && payload.ref) return `https://${payload.ref}.supabase.co`
+    } catch {
+      /* fall through to empty */
+    }
+    return ''
+  })()
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
 const API_URL = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/api`
 

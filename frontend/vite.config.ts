@@ -5,6 +5,9 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Vite only reads .env from this directory by default; the project's
+  // VITE_SUPABASE_* variables live one level up in the root .env.
+  envDir: '..',
   build: {
     outDir: '../dist',
     emptyOutDir: true,
