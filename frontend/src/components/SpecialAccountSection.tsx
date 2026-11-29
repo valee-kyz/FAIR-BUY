@@ -1,0 +1,139 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { ArrowDownLeft, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { api, formatDate } from '../lib/api'
+import type { SpecialAccountTransaction } from '../lib/types'
+
+interface AccountData {
+  unlocked: boolean
+  balanceNgn: number
+  transactions: SpecialAccountTransaction[]
+}
+
+const formatSpecialBalance = (amount: number) => new Intl.NumberFormat('en-NG', {
+  style: 'currency',
+  currency: 'NGN',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+}).format(amount)
+
+export default function SpecialAccountSection({ token }: { token: string }) {
+  const [account, setAccount] = useState<AccountData | null>(null)
+  const [pin, setPin] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function loadAccount() {
+    const data = await api<AccountData>('/special-account', token)
+    setAccount(data)
+  }
+
+  useEffect(() => {
+    let active = true
+    api<AccountData>('/special-account', token)
+      .then((data) => {
+        if (active) setAccount(data)
+      })
+      .catch((issue: unknown) => {
+        if (active) setError(issue instanceof Error ? issue.message : 'Special Account could not be loaded.')
+      })
+    return () => {
+      active = false
+    }
+  }, [token])
+
+  async function unlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      await api('/special-account/unlock', token, {
+        method: 'POST',
+        body: JSON.stringify({ pin }),
+      })
+      await loadAccount()
+      setPin('')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'The Special Account could not be unlocked.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+      <div className="flex items-start gap-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#edf7ef] text-[#176b3e]">
+          <ShieldCheck size={20} />
+        </span>
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">Special Account</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-500">
+            Earn 0.5% credit on each confirmed installment payment. Your access stays unlocked after your first valid PIN.
+          </p>
+        </div>
+      </div>
+
+      {error && <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
+
+      {!account ? (
+        <p className="mt-5 text-sm text-slate-500">Loading Special Account…</p>
+      ) : account.unlocked ? (
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
+          <div className="rounded-2xl bg-[#173d2d] p-5 text-white">
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-50/70">Available credit</p>
+            <p className="mt-2 text-3xl font-semibold tracking-tight">{formatSpecialBalance(account.balanceNgn)}</p>
+            <p className="mt-3 flex items-center gap-2 text-xs text-emerald-50/75">
+              <LockKeyhole size={14} /> Permanently unlocked for your account
+            </p>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Credit activity</h3>
+            {account.transactions.length ? (
+              <div className="mt-3 divide-y divide-slate-100">
+                {account.transactions.map((transaction) => (
+                  <div key={transaction.id} className="flex items-center gap-3 py-3 first:pt-0">
+                    <span className="grid h-9 w-9 place-items-center rounded-full bg-[#edf7ef] text-[#176b3e]">
+                      <ArrowDownLeft size={16} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-800">Installment credit · 0.5%</p>
+                      <p className="mt-1 text-[10px] text-slate-400">{formatDate(transaction.createdAt)}</p>
+                    </div>
+                    <span className="text-sm font-bold text-[#176b3e]">+{formatSpecialBalance(transaction.amountNgn)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-slate-500">Confirmed installment credits will appear here.</p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={unlock} className="mt-6 max-w-lg">
+          <label className="block text-xs font-semibold text-slate-700" htmlFor="special-account-pin">
+            6-character access PIN
+          </label>
+          <div className="relative mt-2">
+            <KeyRound size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              id="special-account-pin"
+              required
+              minLength={6}
+              maxLength={6}
+              pattern="(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6}"
+              autoComplete="off"
+              value={pin}
+              onChange={(event) => setPin(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+              className="form-control pl-10 font-mono uppercase tracking-[.2em]"
+              aria-describedby="special-account-pin-help"
+            />
+          </div>
+          <p id="special-account-pin-help" className="mt-2 text-xs text-slate-500">Enter the unique PIN assigned to your account by an administrator.</p>
+          <button type="submit" disabled={busy || pin.length !== 6} className="primary-button mt-4">
+            {busy ? 'Unlocking…' : 'Unlock Special Account'}
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}

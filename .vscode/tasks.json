@@ -1,0 +1,57 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "GST Full-stack Dev",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"dev"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "GST Backend API",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"--prefix",
+				"backend",
+				"run",
+				"dev"
+			],
+			"isBackground": true,
+			"problemMatcher": [
+				"$tsc-watch"
+			],
+			"group": "build"
+		},
+		{
+			"label": "GST Frontend Dev",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"dev:frontend"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Temporary Logo Asset Copy",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				"-e",
+				"require('node:fs').copyFileSync(String.raw`C:\\Users\\Admin\\AppData\\Roaming\\Code\\agentSessionData\\6b4bc4c8-ad19-4126-91bd-217ac21f8ad6\\attachments\\0f6173b6-e8be-4d56-8bad-a99f8a24a250\\use this 2026-11-22 at 6.44.36 AM.jpeg`, String.raw`frontend\\public\\gst-logo.jpeg`)"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		}
+	]
+}

@@ -1,0 +1,632 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  BadgeCheck,
+  CalendarDays,
+  Check,
+  Heart,
+  Home,
+  FileText,
+  Hash,
+  MapPin,
+  Landmark,
+  LockKeyhole,
+  Mail,
+  Phone,
+  ShieldCheck,
+  UserRound,
+  UsersRound,
+  X,
+} from 'lucide-react'
+import { api } from '../lib/api'
+import type { User } from '../lib/types'
+
+type AuthMode = 'login' | 'register' | 'admin'
+
+interface RegistrationValues {
+  fullName: string
+  gender: string
+  dateOfBirth: string
+  phoneNumber: string
+  email: string
+  residentialAddress: string
+  stateOfOrigin: string
+  maritalStatus: string
+  nextOfKinName: string
+  nextOfKinPhone: string
+  nextOfKinRelationship: string
+  bankAccountName: string
+  bankName: string
+  bankAccountNumber: string
+  username: string
+  password: string
+  confirmPassword: string
+  agentMarketerCode: string
+  accountType: 'CUSTOMER' | 'AGENT'
+  agentCode: string
+}
+
+type PendingAuth =
+  | { mode: 'login'; identifier: string; password: string }
+  | { mode: 'admin'; email: string; password: string }
+  | { mode: 'register'; values: RegistrationValues }
+
+interface AuthPageProps {
+  startAdmin?: boolean
+  onAuthenticated: (token: string, user: User) => void
+}
+
+interface AuthResponse {
+  token: string
+  user: User
+}
+
+interface TermsResponse {
+  content: string
+}
+
+const emptyRegistration: RegistrationValues = {
+  fullName: '',
+  gender: '',
+  dateOfBirth: '',
+  phoneNumber: '',
+  email: '',
+  residentialAddress: '',
+  stateOfOrigin: '',
+  maritalStatus: '',
+  nextOfKinName: '',
+  nextOfKinPhone: '',
+  nextOfKinRelationship: '',
+  bankAccountName: '',
+  bankName: '',
+  bankAccountNumber: '',
+  username: '',
+  password: '',
+  confirmPassword: '',
+  agentMarketerCode: '0000',
+  accountType: 'CUSTOMER',
+  agentCode: '',
+}
+
+export default function AuthPage({
+  startAdmin = false,
+  onAuthenticated,
+}: AuthPageProps) {
+  const [mode, setMode] = useState<AuthMode>(startAdmin ? 'admin' : 'login')
+  const [registration, setRegistration] = useState(emptyRegistration)
+  const [identifier, setIdentifier] = useState('')
+  const [adminEmail, setAdminEmail] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [terms, setTerms] = useState('')
+  const [pendingAuth, setPendingAuth] = useState<PendingAuth | null>(null)
+  const [termsAccepted, setTermsAccepted] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const isRegister = mode === 'register'
+  const title =
+    mode === 'register'
+      ? 'Create your customer account'
+      : mode === 'admin'
+        ? 'Administrator sign in'
+        : 'Welcome back'
+
+  function updateRegistration<K extends keyof RegistrationValues>(
+    key: K,
+    value: RegistrationValues[K],
+  ) {
+    setRegistration((current) => ({ ...current, [key]: value }))
+  }
+
+  async function beginAuthentication(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    if (
+      isRegister &&
+      registration.password !== registration.confirmPassword
+    ) {
+      setError('The passwords do not match.')
+      return
+    }
+    if (
+      isRegister &&
+      !/^\d{4}$/.test(registration.agentMarketerCode)
+    ) {
+      setError('Agent/Marketer Code must be exactly four digits.')
+      return
+    }
+
+    const pending: PendingAuth =
+      mode === 'register'
+        ? { mode, values: registration }
+        : mode === 'admin'
+          ? { mode, email: adminEmail, password: loginPassword }
+          : { mode, identifier, password: loginPassword }
+
+    setBusy(true)
+    try {
+      const response = await api<TermsResponse>('/settings/terms')
+      setTerms(response.content)
+      setPendingAuth(pending)
+      setTermsAccepted(false)
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'The agreement could not be loaded.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function acceptAgreement() {
+    if (!pendingAuth || !termsAccepted) return
+    setBusy(true)
+    setError('')
+    const endpoint =
+      pendingAuth.mode === 'register'
+        ? '/auth/register'
+        : pendingAuth.mode === 'admin'
+          ? '/admin/login'
+          : '/auth/login'
+    const body =
+      pendingAuth.mode === 'register'
+        ? pendingAuth.values
+        : pendingAuth.mode === 'admin'
+          ? { email: pendingAuth.email, password: pendingAuth.password }
+          : { identifier: pendingAuth.identifier, password: pendingAuth.password }
+    try {
+      const result = await api<AuthResponse>(endpoint, undefined, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      onAuthenticated(result.token, result.user)
+    } catch (issue) {
+      setPendingAuth(null)
+      setTermsAccepted(false)
+      setError(issue instanceof Error ? issue.message : 'Sign in could not be completed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function closeAgreement() {
+    setPendingAuth(null)
+    setTermsAccepted(false)
+  }
+
+  function changeMode(next: AuthMode) {
+    setMode(next)
+    setError('')
+    setLoginPassword('')
+    closeAgreement()
+    window.history.replaceState({}, '', next === 'admin' ? '/admin' : '/')
+  }
+
+  return (
+    <main className="min-h-screen bg-[#F8FAFC] px-4 py-8 text-slate-900 sm:px-7 sm:py-12">
+      <div className="mx-auto max-w-5xl">
+        <header className="mb-8 flex items-center justify-between">
+          <a href="/" className="flex items-center gap-3">
+            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#173d2d] p-1.5">
+              <img src="/gastine-supa-trade-logo.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
+            </span>
+            <span>
+              <span className="block text-sm font-extrabold tracking-[.19em] text-slate-900">Fair Buy</span>
+              <span className="mt-0.5 block text-[10px] font-medium text-slate-400">GASTINE SUPA TRADE LIMITED</span>
+            </span>
+          </a>
+          <span className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-500 sm:inline-flex">
+            <BadgeCheck size={14} className="text-[#21824b]" />
+            Secure customer portal
+          </span>
+        </header>
+
+        <section className="z-10 mb-6 rounded-[1.4rem] border border-slate-200/80 bg-white/85 p-4 shadow-sm backdrop-blur-md sm:sticky sm:top-2 sm:p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-[.15em] text-slate-700">A clearer way to buy</h2>
+            <span className="text-[10px] font-semibold text-slate-400">How Fair Buy works</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              ['01', 'Register & activate', 'Create your account and submit the ₦2,000 activation receipt.'],
+              ['02', 'Lock your price', 'See the 5% charge and total plan balance before requesting a plan.'],
+              ['03', 'Remit over time', 'Choose weekly or monthly installments and track every remittance.'],
+              ['04', 'Inspect & collect', 'Inspect your goods and arrange collection within 14 days.'],
+            ].map(([number, heading, detail], index) => (
+              <article
+                key={number}
+                className={`rounded-2xl border border-slate-100 bg-slate-50 p-3 transition hover:-translate-y-1 hover:bg-white hover:shadow-md sm:p-4 ${
+                  index % 2 === 0 ? 'rotate-[-1deg]' : 'rotate-[1deg]'
+                }`}
+              >
+                <span className="text-[10px] font-black tracking-widest text-[#21824b]">{number}</span>
+                <h3 className="mt-1 text-xs font-bold text-slate-800">{heading}</h3>
+                <p className="mt-1 hidden text-[10px] leading-4 text-slate-500 sm:block">{detail}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section
+          className={`mx-auto overflow-hidden rounded-[1.65rem] border border-slate-200/80 bg-white shadow-[0_24px_70px_-48px_rgba(15,23,42,.35)] ${
+            isRegister ? 'max-w-5xl' : 'max-w-xl'
+          }`}
+        >
+          <div className="border-b border-slate-100 px-5 py-7 sm:px-9 sm:py-8">
+            {mode === 'admin' && (
+              <button
+                type="button"
+                onClick={() => changeMode('login')}
+                className="mb-5 inline-flex items-center gap-2 text-xs font-semibold text-slate-500 transition hover:text-slate-900"
+              >
+                <ArrowLeft size={15} /> Back to customer sign in
+              </button>
+            )}
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]">
+                {isRegister ? <UserRound size={19} /> : mode === 'admin' ? <ShieldCheck size={19} /> : <LockKeyhole size={19} />}
+              </span>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[.17em] text-[#21824b]">
+                  {mode === 'admin' ? 'Administrator portal' : isRegister ? 'Customer registration' : 'Customer portal'}
+                </p>
+                <h1 className="mt-1 text-2xl font-semibold tracking-[-.035em] text-slate-950 sm:text-[28px]">
+                  {title}
+                </h1>
+                <p className="mt-1.5 text-sm leading-6 text-slate-500">
+                  {isRegister
+                    ? 'Complete each section to create your Fair Buy account.'
+                    : mode === 'admin'
+                      ? 'Sign in with your administrator email and password.'
+                      : 'Sign in with your email address or username.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={beginAuthentication} className="px-5 py-6 sm:px-9 sm:py-8">
+            {error && (
+              <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                {error}
+              </div>
+            )}
+
+            {isRegister ? (
+              <div className="space-y-5">
+                <FormSection
+                  number="01"
+                  title="Personal Details"
+                  description="A few details to set up your customer profile."
+                  icon={<UserRound size={17} />}
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Full Name">
+                      <IconInput icon={UserRound}><input autoComplete="name" required minLength={2} maxLength={100} value={registration.fullName} onChange={(event) => updateRegistration('fullName', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Gender">
+                      <select required value={registration.gender} onChange={(event) => updateRegistration('gender', event.target.value)} className="form-control">
+                        <option value="" disabled>Select gender</option>
+                        <option value="FEMALE">Female</option>
+                        <option value="MALE">Male</option>
+                        <option value="OTHER">Other</option>
+                        <option value="PREFER_NOT_TO_SAY">Prefer not to say</option>
+                      </select>
+                    </Field>
+                    <Field label="Date of Birth">
+                      <IconInput icon={CalendarDays}><input type="date" required value={registration.dateOfBirth} onChange={(event) => updateRegistration('dateOfBirth', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Phone Number">
+                      <IconInput icon={Phone}><input type="tel" autoComplete="tel" required maxLength={20} value={registration.phoneNumber} onChange={(event) => updateRegistration('phoneNumber', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Email Address">
+                      <IconInput icon={Mail}><input type="email" autoComplete="email" required maxLength={254} value={registration.email} onChange={(event) => updateRegistration('email', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="State of Origin">
+                      <IconInput icon={MapPin}><input required maxLength={60} value={registration.stateOfOrigin} onChange={(event) => updateRegistration('stateOfOrigin', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Residential Address" className="sm:col-span-2">
+                      <IconInput icon={Home}><textarea autoComplete="street-address" required minLength={5} maxLength={300} rows={2} value={registration.residentialAddress} onChange={(event) => updateRegistration('residentialAddress', event.target.value)} className="form-control resize-y" /></IconInput>
+                    </Field>
+                    <Field label="Marital Status">
+                      <select required value={registration.maritalStatus} onChange={(event) => updateRegistration('maritalStatus', event.target.value)} className="form-control">
+                        <option value="" disabled>Select marital status</option>
+                        <option value="SINGLE">Single</option>
+                        <option value="MARRIED">Married</option>
+                        <option value="DIVORCED">Divorced</option>
+                        <option value="WIDOWED">Widowed</option>
+                        <option value="SEPARATED">Separated</option>
+                      </select>
+                    </Field>
+                  </div>
+                </FormSection>
+
+                <FormSection
+                  number="02"
+                  title="Next of Kin Details"
+                  description="A trusted person we may contact in an emergency."
+                  icon={<UsersRound size={17} />}
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Full Name">
+                      <IconInput icon={UserRound}><input required minLength={2} maxLength={100} value={registration.nextOfKinName} onChange={(event) => updateRegistration('nextOfKinName', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Phone Number">
+                      <IconInput icon={Phone}><input type="tel" required maxLength={20} value={registration.nextOfKinPhone} onChange={(event) => updateRegistration('nextOfKinPhone', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Relationship">
+                      <IconInput icon={Heart}><input required maxLength={60} value={registration.nextOfKinRelationship} onChange={(event) => updateRegistration('nextOfKinRelationship', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                  </div>
+                </FormSection>
+
+                <FormSection
+                  number="03"
+                  title="Bank Information"
+                  description="Provide the account details associated with your payments."
+                  icon={<Landmark size={17} />}
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Bank Account Name">
+                      <IconInput icon={UserRound}><input autoComplete="name" required maxLength={100} value={registration.bankAccountName} onChange={(event) => updateRegistration('bankAccountName', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Bank Name">
+                      <IconInput icon={Landmark}><input required maxLength={100} value={registration.bankName} onChange={(event) => updateRegistration('bankName', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Bank Account Number">
+                      <IconInput icon={Hash}><input inputMode="numeric" autoComplete="off" required maxLength={10} pattern="[0-9]{10}" value={registration.bankAccountNumber} onChange={(event) => updateRegistration('bankAccountNumber', event.target.value.replace(/\D/g, '').slice(0, 10))} className="form-control" /></IconInput>
+                    </Field>
+                  </div>
+                </FormSection>
+
+                <FormSection
+                  number="04"
+                  title="Security Information"
+                  description="Create your sign-in details and add your referral code."
+                  icon={<ShieldCheck size={17} />}
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Username">
+                      <IconInput icon={UserRound}><input autoComplete="username" required minLength={3} maxLength={32} pattern="(?:[A-Za-z0-9._]|-)+" value={registration.username} onChange={(event) => updateRegistration('username', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Agent/Marketer Code">
+                      <IconInput icon={BadgeCheck}><input inputMode="numeric" autoComplete="off" required maxLength={4} pattern="[0-9]{4}" value={registration.agentMarketerCode} onChange={(event) => updateRegistration('agentMarketerCode', event.target.value.replace(/\D/g, '').slice(0, 4))} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Account type">
+                      <select value={registration.accountType} onChange={(event) => {
+                        const accountType = event.target.value as RegistrationValues['accountType']
+                        setRegistration((current) => ({
+                          ...current,
+                          accountType,
+                          agentCode: accountType === 'AGENT' ? current.agentCode : '',
+                        }))
+                      }} className="form-control">
+                        <option value="CUSTOMER">Customer</option>
+                        <option value="AGENT">Agent / Marketer</option>
+                      </select>
+                    </Field>
+                    {registration.accountType === 'AGENT' && (
+                      <Field label="Your 4-digit Agent Code">
+                        <IconInput icon={KeyRound}><input inputMode="numeric" autoComplete="off" required maxLength={4} pattern="[0-9]{4}" value={registration.agentCode} onChange={(event) => updateRegistration('agentCode', event.target.value.replace(/\D/g, '').slice(0, 4))} className="form-control" /></IconInput>
+                        <span className="mt-1 block text-[11px] leading-5 text-slate-500">Earn 2% of the total plan amount when a customer using your code is approved.</span>
+                      </Field>
+                    )}
+                    <Field label="Password">
+                      <IconInput icon={LockKeyhole}><input type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={registration.password} onChange={(event) => updateRegistration('password', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                    <Field label="Confirm Password">
+                      <IconInput icon={LockKeyhole}><input type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={registration.confirmPassword} onChange={(event) => updateRegistration('confirmPassword', event.target.value)} className="form-control" /></IconInput>
+                    </Field>
+                  </div>
+                </FormSection>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <Field label={mode === 'admin' ? 'Admin Email Address' : 'Email Address or Username'}>
+                  <div className="relative">
+                    <Mail size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type={mode === 'admin' ? 'email' : 'text'}
+                      autoComplete="username"
+                      required
+                      value={mode === 'admin' ? adminEmail : identifier}
+                      onChange={(event) => mode === 'admin' ? setAdminEmail(event.target.value) : setIdentifier(event.target.value)}
+                      className="form-control pl-11 pr-4"
+                    />
+                  </div>
+                </Field>
+                <Field label="Password">
+                  <div className="relative">
+                    <LockKeyhole size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} className="form-control pl-11 pr-4" />
+                  </div>
+                </Field>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="primary-button mt-6 w-full py-3.5"
+            >
+              {busy
+                ? 'Loading agreement…'
+                : isRegister
+                  ? 'Create'
+                  : mode === 'admin'
+                    ? 'Continue to admin'
+                    : 'Continue'}
+              {!busy && <ArrowRight size={16} />}
+            </button>
+
+            {mode !== 'admin' && (
+              <p className="mt-6 text-center text-sm text-slate-500">
+                {isRegister ? 'Already have an account?' : 'New to Fair Buy?'}{' '}
+                <button
+                  type="button"
+                  onClick={() => changeMode(isRegister ? 'login' : 'register')}
+                  className="font-bold text-[#197b45] hover:text-[#125c34]"
+                >
+                  {isRegister ? 'Sign in' : 'Create an account'}
+                </button>
+              </p>
+            )}
+            {mode === 'login' && (
+              <button
+                type="button"
+                onClick={() => changeMode('admin')}
+                className="mx-auto mt-5 flex items-center gap-2 text-xs font-medium text-slate-400 transition hover:text-slate-600"
+              >
+                <ShieldCheck size={14} /> Administrator sign in
+              </button>
+            )}
+          </form>
+        </section>
+
+        <p className="mx-auto mt-6 max-w-3xl text-center text-[11px] leading-5 text-slate-400">
+          Gastine Supa Trade Limited · Customer account information is used to
+          administer your Fair Buy account and orders.
+        </p>
+      </div>
+
+      {pendingAuth && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="agreement-title"
+            className="relative flex max-h-[min(820px,94vh)] w-full max-w-3xl flex-col overflow-hidden rounded-[1.35rem] bg-white shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-8">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]">
+                  <FileText size={19} />
+                </span>
+                <div>
+                  <h2 id="agreement-title" className="text-lg font-semibold tracking-tight text-slate-950 sm:text-xl">
+                    Agreement to Sell &amp; Customer Declaration
+                  </h2>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">
+                    Gastine Supa Trade Limited (GST) · Please review before continuing.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close agreement without continuing"
+                onClick={closeAgreement}
+                className="shrink-0 rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={20} />
+              </button>
+            </header>
+
+            <div className="overflow-y-auto px-5 py-5 sm:px-8 sm:py-6">
+              <div className="whitespace-pre-wrap text-[13px] leading-6 text-slate-600">
+                {terms}
+              </div>
+              <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(event) => setTermsAccepted(event.target.checked)}
+                  className="mt-1 h-4 w-4 shrink-0 accent-[#16A34A]"
+                />
+                <span>
+                  I have read and understood the Agreement to Sell and Customer
+                  Declaration above, and confirm the information I provide to
+                  GST is accurate.
+                </span>
+              </label>
+            </div>
+
+            <footer className="flex flex-col-reverse gap-3 border-t border-slate-100 bg-slate-50/80 px-5 py-4 sm:flex-row sm:justify-end sm:px-8">
+              <button
+                type="button"
+                onClick={closeAgreement}
+                className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!termsAccepted || busy}
+                onClick={() => void acceptAgreement()}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#197b45] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#14683b] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Check size={17} />
+                {busy
+                  ? 'Please wait…'
+                  : pendingAuth.mode === 'register'
+                    ? 'Accept & Create Account'
+                    : 'Accept & Continue'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+    </main>
+  )
+}
+
+function FormSection({
+  number,
+  title,
+  description,
+  icon,
+  children,
+}: {
+  number: string
+  title: string
+  description: string
+  icon: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-[#FBFCFD] p-4 sm:p-5">
+      <div className="mb-4 flex items-start gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[#21824b] shadow-sm ring-1 ring-slate-100">
+          {icon}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-bold tracking-[.13em] text-[#21824b]">{number}</span>
+            <h2 className="text-sm font-bold text-slate-900">{title}</h2>
+          </div>
+          <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>
+        </div>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Field({
+  label,
+  className = '',
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <label className={`block space-y-2 text-xs font-semibold text-slate-700 ${className}`}>
+      <span>{label}</span>
+      {children}
+    </label>
+  )
+}
+
+function IconInput({
+  icon: Icon,
+  children,
+}: {
+  icon: typeof UserRound
+  children: ReactNode
+}) {
+  return (
+    <div className="relative [&_.form-control]:pl-11 [&_.form-control]:pr-4">
+      <Icon size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+      {children}
+    </div>
+  )
+}

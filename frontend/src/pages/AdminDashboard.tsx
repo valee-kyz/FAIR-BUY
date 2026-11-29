@@ -1,0 +1,1680 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  ArrowLeft,
+  ArrowDownRight,
+  ArrowRight,
+  BadgeCheck,
+  Banknote,
+  Check,
+  Clock3,
+  Eye,
+  FileText,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  Package,
+  Plus,
+  Search,
+  Save,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react'
+import { AuthenticatedImage } from '../components/AuthenticatedImage'
+import SpecialAccountAdminSection from '../components/SpecialAccountAdminSection'
+import { api, formatDate, formatNaira } from '../lib/api'
+import type {
+  ActivationPayment,
+  BankDetails,
+  CatalogItem,
+  CustomerProfile,
+  InstallmentPlan,
+  MonthlyPayment,
+  PlanRequest,
+  Remittance,
+  TokenPayment,
+  User,
+  WithdrawalRequest,
+} from '../lib/types'
+
+interface AdminDashboardProps {
+  token: string
+  onLogout: () => void
+}
+
+type AdminTab = 'Overview' | 'Activations' | 'Plan Requests' | 'Monthly Remittance' | 'Withdrawal Requests' | 'Token Payments' | 'Catalog' | 'Installments' | 'Special Account' | 'Users' | 'Settings'
+
+interface AdminPayment extends ActivationPayment {
+  fullName: string
+  email: string
+}
+
+interface AdminTokenPayment extends TokenPayment {
+  fullName: string
+  email: string
+}
+
+interface AdminUser extends User {
+  customerProfile: CustomerProfile | null
+}
+
+interface AdminPlanRow {
+  plan: InstallmentPlan
+  item: CatalogItem
+  fullName: string
+  email: string
+}
+
+interface AdminRemittanceRow {
+  remittance: Remittance
+  userId: string
+  fullName: string
+  model: string
+}
+
+interface AdminMonthlyPayment extends MonthlyPayment {
+  fullName: string
+  email: string
+  customerProfile: CustomerProfile | null
+}
+
+interface AdminWithdrawal {
+  request: WithdrawalRequest
+  fullName: string
+  email: string
+  role: User['role']
+  commissionBalanceNgn: number
+  customerProfile: CustomerProfile | null
+}
+
+interface AdminPlanRequest {
+  request: Omit<PlanRequest, 'item'>
+  item: CatalogItem
+  fullName: string
+  email: string
+  agentMarketerCode: string | null
+}
+
+interface Overview {
+  totalUsers: number
+  pendingUsers: number
+  approvedUsers: number
+  pendingPayments: number
+  pendingTokenPayments: number
+  activePlans: number
+  pendingRemittances: number
+}
+
+interface CatalogDraft {
+  category: string
+  brand: string
+  model: string
+  inchesOrSize: string
+  condition: string
+  priceNgn: string
+  specs: string
+  imageUrl: string | null
+  inStock: boolean
+}
+
+const blankCatalog: CatalogDraft = {
+  category: '',
+  brand: '',
+  model: '',
+  inchesOrSize: '',
+  condition: 'NEW',
+  priceNgn: '',
+  specs: '',
+  imageUrl: null,
+  inStock: true,
+}
+
+const sections: { name: AdminTab; icon: typeof LayoutDashboard }[] = [
+  { name: 'Overview', icon: LayoutDashboard },
+  { name: 'Activations', icon: ShieldCheck },
+  { name: 'Plan Requests', icon: ShoppingBag },
+  { name: 'Monthly Remittance', icon: Banknote },
+  { name: 'Withdrawal Requests', icon: Banknote },
+  { name: 'Token Payments', icon: Banknote },
+  { name: 'Catalog', icon: ShoppingBag },
+  { name: 'Installments', icon: Banknote },
+  { name: 'Special Account', icon: KeyRound },
+  { name: 'Users', icon: Users },
+  { name: 'Settings', icon: Settings },
+]
+
+export default function AdminDashboard({ token, onLogout }: AdminDashboardProps) {
+  const [tab, setTab] = useState<AdminTab>('Overview')
+  const [overview, setOverview] = useState<Overview | null>(null)
+  const [payments, setPayments] = useState<AdminPayment[]>([])
+  const [monthlyPayments, setMonthlyPayments] = useState<AdminMonthlyPayment[]>([])
+  const [planRequests, setPlanRequests] = useState<AdminPlanRequest[]>([])
+  const [withdrawals, setWithdrawals] = useState<AdminWithdrawal[]>([])
+  const [tokenPayments, setTokenPayments] = useState<AdminTokenPayment[]>([])
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [catalog, setCatalog] = useState<CatalogItem[]>([])
+  const [plans, setPlans] = useState<AdminPlanRow[]>([])
+  const [remittances, setRemittances] = useState<AdminRemittanceRow[]>([])
+  const [terms, setTerms] = useState('')
+  const [termsEditorOpen, setTermsEditorOpen] = useState(false)
+  const [bank, setBank] = useState<BankDetails>({
+    bankName: '',
+    accountName: '',
+    accountNumber: '',
+  })
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(blankCatalog)
+  const [catalogImage, setCatalogImage] = useState<File | null>(null)
+  const [catalogImagePreview, setCatalogImagePreview] = useState('')
+  const [catalogFormOpen, setCatalogFormOpen] = useState(false)
+  const [editingItem, setEditingItem] = useState<string | null>(null)
+  const [selectedCatalogItem, setSelectedCatalogItem] = useState<CatalogItem | null>(null)
+  const [selectedPayment, setSelectedPayment] = useState<AdminPayment | null>(null)
+  const [selectedMonthlyPayment, setSelectedMonthlyPayment] = useState<AdminMonthlyPayment | null>(null)
+  const [selectedPlanRequest, setSelectedPlanRequest] = useState<AdminPlanRequest | null>(null)
+  const [selectedTokenPayment, setSelectedTokenPayment] = useState<AdminTokenPayment | null>(null)
+  const [selectedMember, setSelectedMember] = useState<AdminUser | null>(null)
+  const [activationFilter, setActivationFilter] = useState<ActivationPayment['status']>('PENDING')
+  const [memberSearch, setMemberSearch] = useState('')
+  const [userDrafts, setUserDrafts] = useState<Record<string, { tokenBalance: string; role: User['role']; activationStatus: User['activationStatus'] }>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      try {
+        const [stats, pendingActivationData, approvedActivationData, rejectedActivationData, monthlyData, withdrawalData, planRequestData, tokenPaymentData, userData, catalogData, installmentData, settingsData] =
+          await Promise.all([
+            api<Overview>('/admin/overview', token),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=PENDING', token),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=APPROVED', token),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=REJECTED', token),
+            api<{ payments: { payment: MonthlyPayment; fullName: string; email: string; customerProfile: CustomerProfile | null }[] }>('/admin/monthly-payments', token),
+            api<{ requests: AdminWithdrawal[] }>('/admin/withdrawals', token),
+            api<{ requests: AdminPlanRequest[] }>('/admin/plan-requests', token),
+            api<{ payments: { payment: TokenPayment; fullName: string; email: string }[] }>('/admin/token-purchases', token),
+            api<{ users: AdminUser[] }>('/admin/users', token),
+            api<{ items: CatalogItem[] }>('/catalog'),
+            api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token),
+            api<{ terms: string; bank: BankDetails | null }>('/admin/settings', token),
+          ])
+        if (!active) return
+        setOverview(stats)
+        setPayments(
+          [pendingActivationData, approvedActivationData, rejectedActivationData]
+            .flatMap((data) => data.payments)
+            .map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
+        )
+        setMonthlyPayments(monthlyData.payments.map((row) => ({
+          ...row.payment,
+          fullName: row.fullName,
+          email: row.email,
+          customerProfile: row.customerProfile,
+        })))
+        setWithdrawals(withdrawalData.requests)
+        setPlanRequests(planRequestData.requests)
+        setTokenPayments(
+          tokenPaymentData.payments.map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
+        )
+        setUsers(userData.users)
+        setCatalog(catalogData.items)
+        setPlans(installmentData.plans)
+        setRemittances(installmentData.remittances)
+        setTerms(settingsData.terms)
+        if (settingsData.bank) setBank(settingsData.bank)
+        setUserDrafts(Object.fromEntries(userData.users.map((user) => [user.id, {
+          tokenBalance: String(user.tokenBalance),
+          role: user.role,
+          activationStatus: user.activationStatus,
+        }])))
+      } catch (issue) {
+        if (active) setError(issue instanceof Error ? issue.message : 'The admin dashboard could not be loaded.')
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [token])
+
+  useEffect(() => {
+    if (!catalogImage) {
+      setCatalogImagePreview('')
+      return
+    }
+    const preview = URL.createObjectURL(catalogImage)
+    setCatalogImagePreview(preview)
+    return () => URL.revokeObjectURL(preview)
+  }, [catalogImage])
+
+  function showError(issue: unknown) {
+    setError(issue instanceof Error ? issue.message : 'The requested change could not be saved.')
+    setNotice('')
+  }
+
+  function showNotice(message: string) {
+    setNotice(message)
+    setError('')
+  }
+
+  async function reviewActivation(payment: AdminPayment, decision: 'APPROVED' | 'REJECTED') {
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/admin/activations/${payment.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      })
+      setPayments((current) =>
+        current.map((entry) =>
+          entry.id === payment.id
+            ? { ...entry, status: decision, reviewedAt: new Date().toISOString() }
+            : entry,
+        ),
+      )
+      setSelectedPayment(null)
+      setUsers((current) =>
+        current.map((user) =>
+          user.id === payment.userId
+            ? { ...user, activationStatus: decision === 'APPROVED' ? 'APPROVED' : 'UNPAID' }
+            : user,
+        ),
+      )
+      setOverview((current) => current ? {
+        ...current,
+        pendingPayments: Math.max(0, current.pendingPayments - 1),
+        pendingUsers: Math.max(0, current.pendingUsers - 1),
+        approvedUsers: decision === 'APPROVED' ? current.approvedUsers + 1 : current.approvedUsers,
+      } : current)
+      showNotice(`Activation receipt ${decision === 'APPROVED' ? 'approved' : 'rejected'}.`)
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reviewMonthlyPayment(payment: AdminMonthlyPayment, decision: 'APPROVED' | 'REJECTED') {
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/admin/monthly-payments/${payment.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      })
+      setMonthlyPayments((current) => current.map((entry) =>
+        entry.id === payment.id
+          ? { ...entry, status: decision, reviewedAt: new Date().toISOString() }
+          : entry,
+      ))
+      setSelectedMonthlyPayment(null)
+      showNotice(decision === 'APPROVED'
+        ? `${payment.fullName}’s monthly payment was approved and account access restored.`
+        : `${payment.fullName}’s monthly payment was rejected.`)
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reviewPlanRequest(entry: AdminPlanRequest, decision: 'APPROVED' | 'REJECTED') {
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/admin/plan-requests/${entry.request.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      })
+      setPlanRequests((current) => current.map((row) =>
+        row.request.id === entry.request.id
+          ? { ...row, request: { ...row.request, status: decision, reviewedAt: new Date().toISOString() } }
+          : row,
+      ))
+      if (decision === 'APPROVED') {
+        const updated = await api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token)
+        setPlans(updated.plans)
+        setRemittances(updated.remittances)
+      }
+      setSelectedPlanRequest(null)
+      showNotice(decision === 'APPROVED'
+        ? `Plan funded for ${entry.fullName}; the first remittance credit and 2% plan commission were recorded.`
+        : `Plan request from ${entry.fullName} was rejected.`)
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reviewWithdrawal(entry: AdminWithdrawal, decision: 'RELEASED' | 'REJECTED') {
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/admin/withdrawals/${entry.request.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      })
+      setWithdrawals((current) => current.map((row) =>
+        row.request.id === entry.request.id
+          ? {
+              ...row,
+              request: { ...row.request, status: decision },
+              commissionBalanceNgn: decision === 'RELEASED' && row.role === 'AGENT'
+                ? row.commissionBalanceNgn - row.request.amountNgn
+                : row.commissionBalanceNgn,
+            }
+          : row,
+      ))
+      if (decision === 'RELEASED' && entry.role === 'AGENT') {
+        setUsers((current) => current.map((user) => user.id === entry.request.userId
+          ? { ...user, commissionBalanceNgn: (user.commissionBalanceNgn ?? 0) - entry.request.amountNgn }
+          : user))
+      }
+      showNotice(`${entry.request.type} withdrawal for ${entry.fullName} ${decision.toLowerCase()}.`)
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reviewTokenPayment(payment: AdminTokenPayment, decision: 'APPROVED' | 'REJECTED') {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api<{ payment: TokenPayment; user: User }>(`/admin/token-purchases/${payment.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      })
+      setTokenPayments((current) =>
+        current.map((entry) => entry.id === payment.id
+          ? { ...entry, ...result.payment }
+          : entry),
+      )
+      if (decision === 'APPROVED') {
+        setUsers((current) => current.map((user) => user.id === result.user.id
+          ? { ...user, tokenBalance: result.user.tokenBalance }
+          : user))
+        setSelectedMember((current) => current?.id === result.user.id
+          ? { ...current, tokenBalance: result.user.tokenBalance }
+          : current)
+      }
+      setSelectedTokenPayment(null)
+      setOverview((current) => current ? {
+        ...current,
+        pendingTokenPayments: Math.max(0, current.pendingTokenPayments - 1),
+      } : current)
+      showNotice(decision === 'APPROVED'
+        ? `${payment.tokensPurchased} tokens credited to ${payment.fullName} after payment confirmation.`
+        : `Token payment from ${payment.fullName} rejected; no tokens were added.`)
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function editCatalog(item?: CatalogItem) {
+    setCatalogFormOpen(true)
+    if (item) {
+      setEditingItem(item.id)
+      setCatalogDraft({
+        category: item.category,
+        brand: item.brand,
+        model: item.model,
+        inchesOrSize: item.inchesOrSize,
+        condition: item.condition,
+        priceNgn: String(item.priceNgn),
+        specs: item.specs,
+        inStock: item.inStock,
+        imageUrl: item.imageUrl,
+      })
+    } else {
+      setEditingItem(null)
+      setCatalogDraft(blankCatalog)
+    }
+    setCatalogImage(null)
+  }
+
+  function closeCatalogForm() {
+    setCatalogFormOpen(false)
+    setEditingItem(null)
+    setCatalogDraft(blankCatalog)
+    setCatalogImage(null)
+  }
+
+  async function saveCatalog(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    const body = new FormData()
+    body.set('category', catalogDraft.category)
+    body.set('brand', catalogDraft.brand)
+    body.set('model', catalogDraft.model)
+    body.set('inchesOrSize', catalogDraft.inchesOrSize)
+    body.set('condition', catalogDraft.condition)
+    body.set('priceNgn', catalogDraft.priceNgn)
+    body.set('specs', catalogDraft.specs)
+    body.set('inStock', String(catalogDraft.inStock))
+    if (catalogImage) body.set('image', catalogImage)
+    else if (catalogDraft.imageUrl) body.set('imageUrl', catalogDraft.imageUrl)
+    try {
+      const result = await api<{ item: CatalogItem }>(
+        editingItem ? `/admin/catalog/${editingItem}` : '/admin/catalog',
+        token,
+        { method: editingItem ? 'PATCH' : 'POST', body },
+      )
+      setCatalog((current) =>
+        editingItem
+          ? current.map((item) => item.id === editingItem ? result.item : item)
+          : [result.item, ...current],
+      )
+      setCatalogDraft(blankCatalog)
+      setCatalogImage(null)
+      setEditingItem(null)
+      setCatalogFormOpen(false)
+      showNotice(editingItem ? 'Catalog item updated.' : 'Catalog item added.')
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteCatalog(item: CatalogItem) {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await api<{ item?: CatalogItem }>(`/admin/catalog/${item.id}`, token, { method: 'DELETE' })
+      setCatalog((current) =>
+        response.item
+          ? current.map((entry) => entry.id === item.id ? response.item! : entry)
+          : current.filter((entry) => entry.id !== item.id),
+      )
+      showNotice(response.item ? 'Item has been marked out of stock.' : 'Catalog item removed.')
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveUser(user: AdminUser) {
+    const draft = userDrafts[user.id]
+    if (!draft || !/^\d+$/.test(draft.tokenBalance)) {
+      setError('Token balance must be a whole number greater than or equal to zero.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api<{ user: User }>(`/admin/users/${user.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          tokenBalance: Number(draft.tokenBalance),
+          role: draft.role,
+          activationStatus: draft.activationStatus,
+        }),
+      })
+      setUsers((current) => current.map((entry) => entry.id === user.id ? { ...entry, ...result.user } : entry))
+      setSelectedMember((current) => current?.id === user.id ? { ...current, ...result.user } : current)
+      showNotice(`${user.fullName}’s account was updated.`)
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirmRemittance(entry: AdminRemittanceRow) {
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/admin/remittances/${entry.remittance.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision: 'CONFIRMED' }),
+      })
+      setRemittances((current) =>
+        current.map((row) =>
+          row.remittance.id === entry.remittance.id
+            ? { ...row, remittance: { ...row.remittance, status: 'CONFIRMED' } }
+            : row,
+        ),
+      )
+      const updated = await api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token)
+      setPlans(updated.plans)
+      setRemittances(updated.remittances)
+      setOverview((current) => current ? {
+        ...current,
+        pendingRemittances: Math.max(0, current.pendingRemittances - 1),
+      } : current)
+      showNotice('Remittance confirmed and installment progress updated.')
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveTerms(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await api('/admin/settings/terms', token, {
+        method: 'PUT',
+        body: JSON.stringify({ content: terms }),
+      })
+      setTermsEditorOpen(false)
+      showNotice('Terms & Conditions updated. The latest version will appear at the next sign in.')
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveBank(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api<BankDetails>('/admin/settings/bank', token, {
+        method: 'PUT',
+        body: JSON.stringify(bank),
+      })
+      setBank(result)
+      showNotice('Activation bank details updated.')
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const visiblePayments = payments.filter((payment) => payment.status === activationFilter)
+  const normalizedMemberSearch = memberSearch.trim().toLowerCase()
+  const visibleUsers = users.filter((user) => {
+    if (!normalizedMemberSearch) return true
+    return [
+      user.fullName,
+      user.email,
+      user.username ?? '',
+      user.customerProfile?.phoneNumber ?? '',
+    ].some((value) => value.toLowerCase().includes(normalizedMemberSearch))
+  })
+  const selectedItemPlans = selectedCatalogItem
+    ? plans.filter((row) => row.item.id === selectedCatalogItem.id)
+    : []
+
+  return (
+    <div className="min-h-screen bg-[#f6f8f6] text-slate-900">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] flex-col border-r border-slate-100 bg-white px-5 py-6 lg:flex">
+        <div className="mb-9 flex items-center gap-3 px-2">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#173d2d] p-1">
+            <img src="/logo.svg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
+          </div>
+          <span className="font-bold tracking-[.2em]">Fair Buy</span>
+        </div>
+        <div className="mb-6 rounded-xl bg-[#173d2d] px-4 py-3.5 text-white">
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <BadgeCheck size={16} className="text-[#b8f1ce]" /> Admin workspace
+          </div>
+          <p className="mt-1.5 text-[10px] text-emerald-50/65">Manage your Fair Buy community</p>
+        </div>
+        <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[.17em] text-slate-400">Management</p>
+        <nav className="space-y-1">
+          {sections.map(({ name, icon: Icon }) => (
+            <button
+              key={name}
+              onClick={() => setTab(name)}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
+                tab === name ? 'bg-[#edf7ef] text-[#176b3e]' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+              }`}
+            >
+              <Icon size={18} />
+              {name}
+              {(name === 'Activations' && overview?.pendingPayments) ||
+              (name === 'Plan Requests' && planRequests.filter((entry) => entry.request.status === 'PENDING').length) ||
+              (name === 'Monthly Remittance' && monthlyPayments.filter((payment) => payment.status === 'PENDING').length) ||
+              (name === 'Withdrawal Requests' && withdrawals.filter((entry) => entry.request.status === 'PENDING').length) ||
+              (name === 'Token Payments' && overview?.pendingTokenPayments) ? (
+                <span className="ml-auto rounded-full bg-[#16A34A] px-2 py-0.5 text-[10px] text-white">
+                  {name === 'Activations'
+                    ? overview?.pendingPayments
+                    : name === 'Monthly Remittance'
+                      ? monthlyPayments.filter((payment) => payment.status === 'PENDING').length
+                      : name === 'Plan Requests'
+                        ? planRequests.filter((entry) => entry.request.status === 'PENDING').length
+                      : name === 'Withdrawal Requests'
+                        ? withdrawals.filter((entry) => entry.request.status === 'PENDING').length
+                        : overview?.pendingTokenPayments}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </nav>
+        <div className="mt-auto rounded-2xl bg-[#f3f7f3] p-4">
+          <p className="text-xs font-bold text-slate-800">Keep the community moving</p>
+          <p className="mt-1.5 text-[11px] leading-5 text-slate-500">Review receipts and remit payments promptly.</p>
+        </div>
+        <button onClick={onLogout} className="mt-5 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-800">
+          <LogOut size={18} /> Sign out
+        </button>
+      </aside>
+
+      <main className="lg:pl-[250px]">
+        <header className="sticky top-0 z-20 flex h-[76px] items-center justify-between border-b border-slate-100 bg-white/90 px-5 backdrop-blur-xl sm:px-8 lg:px-10">
+          <div className="flex items-center gap-3">
+            {tab !== 'Overview' && (
+              <button
+                type="button"
+                onClick={() => setTab('Overview')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+              >
+                <ArrowLeft size={15} /> <span className="hidden sm:inline">Back to overview</span><span className="sm:hidden">Back</span>
+              </button>
+            )}
+            <div>
+              <p className="text-sm font-bold text-slate-900">{tab}</p>
+              <p className="mt-0.5 text-[11px] text-slate-400">Fair Buy administration</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="hidden items-center gap-2 rounded-full bg-[#edf7ef] px-3 py-2 text-xs font-bold text-[#176b3e] sm:inline-flex">
+              <ShieldCheck size={14} /> Administrator
+            </span>
+            <button onClick={onLogout} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50">
+              <LogOut size={15} /> <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </div>
+        </header>
+
+        <nav aria-label="Admin sections" className="flex gap-2 overflow-x-auto border-b border-slate-100 bg-white px-5 py-3 lg:hidden">
+          {sections.map(({ name, icon: Icon }) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => setTab(name)}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${
+                tab === name ? 'bg-[#edf7ef] text-[#176b3e]' : 'text-slate-500 hover:bg-slate-50'
+              }`}
+            >
+              <Icon size={15} /> {name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 sm:py-9 lg:px-10">
+          {(error || notice) && (
+            <div role={error ? 'alert' : 'status'} className={`mb-6 flex justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+              {error || notice}
+              <button onClick={() => { setError(''); setNotice('') }} aria-label="Dismiss"><X size={17} /></button>
+            </div>
+          )}
+
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#21824b]">Fair Buy Operations</p>
+              <h1 className="text-3xl font-semibold tracking-[-.04em] text-slate-950">
+                {tab === 'Overview' ? 'Your overview' : tab === 'Activations' ? 'Activation reviews' : tab === 'Plan Requests' ? 'Plan request reviews' : tab === 'Monthly Remittance' ? 'Monthly payment reviews' : tab === 'Withdrawal Requests' ? 'Withdrawal reviews' : tab === 'Token Payments' ? 'Token payment reviews' : tab === 'Catalog' ? 'Product catalog' : tab === 'Installments' ? 'Installment activity' : tab === 'Special Account' ? 'Special Account PINs' : tab === 'Users' ? 'Account management' : 'Portal settings'}
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                {tab === 'Overview' ? 'A quick pulse on the Fair Buy community.' : 'Keep your marketplace and member accounts up to date.'}
+              </p>
+            </div>
+            {tab === 'Catalog' && (
+              <button onClick={() => editCatalog()} className="primary-button">
+                <Plus size={16} /> Add catalog item
+              </button>
+            )}
+          </div>
+
+          {tab === 'Overview' && overview && (
+            <>
+              <section className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                <MetricCard icon={Users} label="Total members" value={overview.totalUsers} note={`${overview.approvedUsers} active accounts`} tone="green" />
+                <MetricCard icon={Clock3} label="Activation reviews" value={overview.pendingPayments} note="Receipts waiting for review" tone="amber" />
+                <MetricCard icon={Banknote} label="Token payments" value={overview.pendingTokenPayments} note="Receipts waiting for confirmation" tone="amber" />
+                <MetricCard icon={Banknote} label="Active plans" value={overview.activePlans} note={`${overview.pendingRemittances} remittances to confirm`} tone="blue" />
+                <MetricCard icon={Package} label="Catalog items" value={catalog.length} note={`${catalog.filter((item) => item.inStock).length} currently in stock`} tone="violet" />
+              </section>
+              <div className="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
+                <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                  <div className="mb-5 flex items-center justify-between">
+                    <div>
+                      <h2 className="text-base font-semibold text-slate-900">Activation queue</h2>
+                      <p className="mt-1 text-xs text-slate-400">Review ₦2,000 payments to unlock accounts.</p>
+                    </div>
+                    <button onClick={() => setTab('Activations')} className="text-xs font-bold text-[#197b45]">View queue <ArrowRight size={13} className="ml-1 inline" /></button>
+                  </div>
+                  {payments.filter((payment) => payment.status === 'PENDING').slice(0, 4).map((payment) => (
+                    <div key={payment.id} className="flex items-center gap-3 border-t border-slate-100 py-3.5 first:border-0">
+                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#eff7f0] text-[#237e4a]"><Users size={16} /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold text-slate-800">{payment.fullName}</p>
+                        <p className="mt-1 truncate text-[10px] text-slate-400">{payment.email}</p>
+                      </div>
+                      <span className="text-xs font-bold text-slate-800">{formatNaira(payment.amountNgn)}</span>
+                    </div>
+                  ))}
+                  {!payments.some((payment) => payment.status === 'PENDING') && <QuietEmpty text="No activation receipts need review." />}
+                </section>
+                <section className="rounded-2xl bg-[#173d2d] p-6 text-white">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10 text-[#b8f1ce]"><ArrowDownRight size={19} /></span>
+                  <p className="mt-6 text-xs font-semibold uppercase tracking-[.15em] text-emerald-50/65">Needs your attention</p>
+                  <h2 className="mt-2 text-2xl font-semibold tracking-tight">{overview.pendingRemittances} remittance{overview.pendingRemittances === 1 ? '' : 's'} to confirm</h2>
+                  <p className="mt-2 text-sm leading-6 text-emerald-50/75">Confirm a member’s payment to update their installment progress.</p>
+                  <button onClick={() => setTab('Installments')} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-bold text-[#173d2d] transition hover:bg-emerald-50">
+                    Review remittances <ArrowRight size={15} />
+                  </button>
+                </section>
+              </div>
+            </>
+          )}
+
+          {tab === 'Activations' && (
+            <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+              <div className="mb-5 flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><ShieldCheck size={19} /></span>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">Activation payment review</h2>
+                  <p className="mt-1 text-xs text-slate-400">Open a receipt to review payment details and update account access.</p>
+                </div>
+                <span className="ml-auto rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">{payments.filter((payment) => payment.status === 'PENDING').length} pending</span>
+              </div>
+              <div className="mb-5 flex flex-wrap gap-2">
+                {(['PENDING', 'APPROVED', 'REJECTED'] as const).map((status) => {
+                  const count = payments.filter((payment) => payment.status === status).length
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => setActivationFilter(status)}
+                      className={`rounded-full px-3.5 py-2 text-xs font-bold transition ${
+                        activationFilter === status
+                          ? 'bg-[#173d2d] text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {status === 'PENDING' ? 'Pending' : status === 'APPROVED' ? 'Confirmed' : 'Rejected'} ({count})
+                    </button>
+                  )
+                })}
+              </div>
+              {visiblePayments.length ? (
+                <div className="grid gap-4 xl:grid-cols-2">
+                  {visiblePayments.map((payment) => (
+                    <article key={payment.id} className="rounded-2xl border border-slate-100 p-4 sm:p-5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">{payment.fullName}</h3>
+                          <p className="mt-1 text-xs text-slate-400">{payment.email}</p>
+                        </div>
+                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                          payment.status === 'PENDING'
+                            ? 'bg-amber-50 text-amber-700'
+                            : payment.status === 'APPROVED'
+                              ? 'bg-[#edf7ef] text-[#176b3e]'
+                              : 'bg-rose-50 text-rose-700'
+                        }`}>{payment.status === 'APPROVED' ? 'Confirmed' : payment.status}</span>
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
+                        <InfoField label="Amount" value={formatNaira(payment.amountNgn)} />
+                        <InfoField label="Received" value={formatDate(payment.createdAt)} />
+                        <InfoField label="Sender name" value={payment.senderName} />
+                        <InfoField label="Reference" value={payment.paymentReference} />
+                      </div>
+                      <button type="button" onClick={() => setSelectedPayment(payment)} className="mt-4 block w-full cursor-zoom-in rounded-xl text-left" aria-label={`View payment receipt from ${payment.fullName}`}>
+                        <AuthenticatedImage path={payment.receiptUrl} token={token} alt={`Activation receipt from ${payment.fullName}`} className="h-48 w-full rounded-xl border border-slate-100 bg-slate-50 object-contain" />
+                      </button>
+                      <div className="mt-4 flex gap-3">
+                        <button type="button" onClick={() => setSelectedPayment(payment)} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50"><Eye size={14} className="mr-1 inline" /> View payment</button>
+                        {payment.status === 'PENDING' && (
+                          <>
+                            <button disabled={busy} onClick={() => void reviewActivation(payment, 'REJECTED')} className="rounded-xl border border-slate-200 px-3 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Reject</button>
+                            <button disabled={busy} onClick={() => void reviewActivation(payment, 'APPROVED')} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment &amp; activate</button>
+                          </>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : <QuietEmpty text={`There are no ${activationFilter.toLowerCase()} activation receipts.`} />}
+            </section>
+          )}
+
+          {tab === 'Plan Requests' && (
+            <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+              <div className="mb-5">
+                <h2 className="text-base font-semibold text-slate-900">Plan requests and first-payment receipts</h2>
+                <p className="mt-1 text-xs text-slate-400">Review the submitted receipt and payment amount before accepting and funding a plan.</p>
+              </div>
+              {planRequests.length ? (
+                <div className="grid gap-4 xl:grid-cols-2">
+                  {planRequests.map((entry) => (
+                    <article key={entry.request.id} className="rounded-xl border border-slate-100 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div><h3 className="text-sm font-bold text-slate-800">{entry.item.brand} {entry.item.model}</h3><p className="mt-1 text-xs text-slate-400">{entry.fullName} · {entry.email}</p></div>
+                        <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${entry.request.status === 'APPROVED' ? 'bg-[#edf7ef] text-[#176b3e]' : entry.request.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{entry.request.status}</span>
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
+                        <InfoField label="Schedule" value={`${entry.request.frequency} · ${entry.request.totalPeriods} payments`} />
+                        <InfoField label="Total plan balance" value={formatNaira(entry.request.totalPriceNgn)} />
+                        <InfoField label="First payment" value={formatNaira(entry.request.amountPerPeriodNgn)} />
+                        <InfoField label="Reference" value={entry.request.paymentReference} />
+                      </div>
+                      <div className="mt-4 flex items-center justify-between gap-3">
+                        <AuthenticatedImage path={entry.request.receiptUrl} token={token} alt={`Plan payment receipt from ${entry.fullName}`} className="h-20 w-28 rounded-lg border border-slate-100 bg-slate-50 object-contain" />
+                        <button type="button" onClick={() => setSelectedPlanRequest(entry)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50">Review receipt</button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : <QuietEmpty text="No plan requests have been submitted." />}
+            </section>
+          )}
+
+          {tab === 'Monthly Remittance' && (
+            <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+              <div className="mb-5">
+                <h2 className="text-base font-semibold text-slate-900">Monthly remittance review</h2>
+                <p className="mt-1 text-xs text-slate-400">Open a member’s receipt to verify the recurring ₦2,000 charge and restore access.</p>
+              </div>
+              {monthlyPayments.length ? (
+                <div className="space-y-3">
+                  {monthlyPayments.map((payment) => (
+                    <button key={payment.id} type="button" onClick={() => setSelectedMonthlyPayment(payment)} className="grid w-full gap-3 rounded-xl border border-slate-100 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/30 sm:grid-cols-[1fr_auto_auto] sm:items-center">
+                      <span><span className="block text-sm font-bold text-slate-800">{payment.fullName}</span><span className="mt-1 block text-xs text-slate-400">{payment.email} · {formatDate(payment.createdAt)}</span></span>
+                      <span className="text-sm font-bold text-slate-800">{formatNaira(payment.amountNgn)}</span>
+                      <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${payment.status === 'APPROVED' ? 'bg-[#edf7ef] text-[#176b3e]' : payment.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{payment.status}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : <QuietEmpty text="No monthly remittance receipts have been submitted." />}
+            </section>
+          )}
+
+          {tab === 'Withdrawal Requests' && (
+            <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+              <div className="mb-5">
+                <h2 className="text-base font-semibold text-slate-900">Withdrawal requests</h2>
+                <p className="mt-1 text-xs text-slate-400">Review the claim and the user’s registered account details before releasing funds/items.</p>
+              </div>
+              {withdrawals.length ? (
+                <div className="space-y-4">
+                  {withdrawals.map((entry) => (
+                    <article key={entry.request.id} className="rounded-xl border border-slate-100 p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div><h3 className="text-sm font-bold text-slate-800">{entry.fullName}</h3><p className="mt-1 text-xs text-slate-400">{entry.email} · {entry.role}</p></div>
+                        <span className="rounded-full bg-slate-100 px-3 py-1.5 text-[10px] font-bold text-slate-600">{entry.request.type}</span>
+                      </div>
+                      <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-3">
+                        <InfoField label="Claim amount" value={formatNaira(entry.request.amountNgn)} />
+                        <InfoField label="Bank account" value={entry.customerProfile?.bankAccountNumber ?? 'Not provided'} />
+                        <InfoField label="Account name" value={entry.customerProfile?.bankAccountName ?? 'Not provided'} />
+                        <InfoField label="Bank" value={entry.customerProfile?.bankName ?? 'Not provided'} />
+                        {entry.role === 'AGENT' && <InfoField label="Commission balance" value={formatNaira(entry.commissionBalanceNgn)} />}
+                        <InfoField label="Status" value={entry.request.status} />
+                      </div>
+                      {entry.request.status === 'PENDING' && <div className="mt-4 flex justify-end gap-2">
+                        <button disabled={busy} onClick={() => void reviewWithdrawal(entry, 'REJECTED')} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 disabled:opacity-50">Reject</button>
+                        <button disabled={busy} onClick={() => void reviewWithdrawal(entry, 'RELEASED')} className="rounded-xl bg-[#16A34A] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Release</button>
+                      </div>}
+                    </article>
+                  ))}
+                </div>
+              ) : <QuietEmpty text="No withdrawal requests have been submitted." />}
+            </section>
+          )}
+
+          {tab === 'Token Payments' && (
+            <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+              <div className="mb-5 flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><Banknote size={19} /></span>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">Token purchase review</h2>
+                  <p className="mt-1 text-xs text-slate-400">Confirm a transfer to credit the exact token amount purchased.</p>
+                </div>
+                <span className="ml-auto rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">{tokenPayments.filter((payment) => payment.status === 'PENDING').length} pending</span>
+              </div>
+              {tokenPayments.length ? (
+                <div className="grid gap-4 xl:grid-cols-2">
+                  {tokenPayments.map((payment) => (
+                    <article key={payment.id} className="rounded-2xl border border-slate-100 p-4 sm:p-5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">{payment.fullName}</h3>
+                          <p className="mt-1 text-xs text-slate-400">{payment.email}</p>
+                        </div>
+                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${payment.status === 'PENDING' ? 'bg-amber-50 text-amber-700' : payment.status === 'APPROVED' ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-rose-50 text-rose-700'}`}>
+                          {payment.status === 'APPROVED' ? 'Confirmed' : payment.status}
+                        </span>
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
+                        <InfoField label="Plan" value={payment.planName} />
+                        <InfoField label="Tokens" value={payment.tokensPurchased.toLocaleString('en-NG')} />
+                        <InfoField label="Amount" value={formatNaira(payment.amountNgn)} />
+                        <InfoField label="Submitted" value={formatDate(payment.createdAt)} />
+                        <InfoField label="Sender" value={payment.senderName} />
+                        <InfoField label="Reference" value={payment.paymentReference} />
+                      </div>
+                      <button type="button" onClick={() => setSelectedTokenPayment(payment)} className="mt-4 block w-full cursor-zoom-in rounded-xl text-left" aria-label={`View token payment receipt from ${payment.fullName}`}>
+                        <AuthenticatedImage path={payment.receiptUrl} token={token} alt={`Token payment receipt from ${payment.fullName}`} className="h-48 w-full rounded-xl border border-slate-100 bg-slate-50 object-contain" />
+                      </button>
+                      <div className="mt-4 flex gap-3">
+                        <button type="button" onClick={() => setSelectedTokenPayment(payment)} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50"><Eye size={14} className="mr-1 inline" /> View payment</button>
+                        {payment.status === 'PENDING' && (
+                          <>
+                            <button type="button" disabled={busy} onClick={() => void reviewTokenPayment(payment, 'REJECTED')} className="rounded-xl border border-slate-200 px-3 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Reject</button>
+                            <button type="button" disabled={busy} onClick={() => void reviewTokenPayment(payment, 'APPROVED')} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm &amp; credit {payment.tokensPurchased}</button>
+                          </>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : <QuietEmpty text="No token purchase receipts have been submitted." />}
+            </section>
+          )}
+
+          {tab === 'Catalog' && (
+            <div className="space-y-5">
+              {catalogFormOpen && (
+                <section className="rounded-2xl border border-[#d6eadb] bg-white p-5 sm:p-7">
+                  <div className="mb-5 flex items-center justify-between">
+                    <div>
+                      <h2 className="font-semibold text-slate-900">{editingItem ? 'Edit catalog item' : 'Add catalog item'}</h2>
+                      <p className="mt-1 text-xs text-slate-400">Changes are reflected in the member catalog immediately.</p>
+                    </div>
+                    <button onClick={closeCatalogForm} aria-label="Close catalog form" className="rounded-full p-2 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
+                  </div>
+                  <form onSubmit={saveCatalog} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <DraftField label="Category" value={catalogDraft.category} onChange={(value) => setCatalogDraft({ ...catalogDraft, category: value })} placeholder="Television" />
+                    <DraftField label="Brand" value={catalogDraft.brand} onChange={(value) => setCatalogDraft({ ...catalogDraft, brand: value })} placeholder="Samsung" />
+                    <DraftField label="Model" value={catalogDraft.model} onChange={(value) => setCatalogDraft({ ...catalogDraft, model: value })} placeholder="Crystal UHD" />
+                    <DraftField label="Inches or size" value={catalogDraft.inchesOrSize} onChange={(value) => setCatalogDraft({ ...catalogDraft, inchesOrSize: value })} placeholder="55 inch" />
+                    <DraftField label="Condition" value={catalogDraft.condition} onChange={(value) => setCatalogDraft({ ...catalogDraft, condition: value })} placeholder="New / refurbished" />
+                    <DraftField label="Price (₦)" type="number" value={catalogDraft.priceNgn} onChange={(value) => setCatalogDraft({ ...catalogDraft, priceNgn: value })} placeholder="785000" />
+                    <label className="block text-xs font-semibold text-slate-600">
+                      Product image
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(event) => setCatalogImage(event.target.files?.[0] ?? null)}
+                        className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]"
+                      />
+                      <span className="mt-1 block text-[10px] font-normal text-slate-400">JPEG, PNG or WebP, up to 5 MB.</span>
+                    </label>
+                    <div className="flex h-[106px] items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-200 bg-slate-50 p-2">
+                      {catalogImagePreview || catalogDraft.imageUrl ? (
+                        <img
+                          src={catalogImagePreview || catalogDraft.imageUrl || undefined}
+                          alt="Product image preview"
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <span className="text-xs text-slate-400">No product image selected</span>
+                      )}
+                    </div>
+                    <label className="flex items-center gap-3 self-end rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">
+                      <input type="checkbox" checked={catalogDraft.inStock} onChange={(event) => setCatalogDraft({ ...catalogDraft, inStock: event.target.checked })} className="h-4 w-4 accent-[#16A34A]" />
+                      Available in stock
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-600 sm:col-span-2 xl:col-span-3">
+                      Description and other information
+                      <textarea required minLength={1} maxLength={1000} rows={3} value={catalogDraft.specs} onChange={(event) => setCatalogDraft({ ...catalogDraft, specs: event.target.value })} className="form-control mt-2 resize-y" placeholder="Describe the item and add any other relevant information…" />
+                    </label>
+                    <div className="flex gap-3 sm:col-span-2 xl:col-span-3">
+                      <button disabled={busy} className="primary-button"><Save size={15} /> {busy ? 'Saving…' : editingItem ? 'Save changes' : 'Add item'}</button>
+                      <button type="button" onClick={closeCatalogForm} className="rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              )}
+              <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+                <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">All products</h2>
+                    <p className="mt-1 text-xs text-slate-400">{catalog.length} catalog items</p>
+                  </div>
+                  <Package size={18} className="text-slate-400" />
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[780px] text-left">
+                    <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      <tr><th className="px-5 py-3">Product</th><th className="px-5 py-3">Category</th><th className="px-5 py-3">Size</th><th className="px-5 py-3">Price</th><th className="px-5 py-3">Stock</th><th className="px-5 py-3">Actions</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {catalog.map((item) => (
+                        <tr key={item.id}>
+                          <td className="px-5 py-4">
+                            <button type="button" onClick={() => setSelectedCatalogItem(item)} className="flex items-center gap-3 text-left">
+                              <span className="grid h-12 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50">
+                                {item.imageUrl ? <img src={item.imageUrl} alt="" className="h-full w-full object-contain" /> : <Package size={18} className="text-slate-400" />}
+                              </span>
+                              <span>
+                                <span className="block text-xs font-bold text-slate-800">{item.brand} {item.model}</span>
+                                <span className="mt-1 block max-w-xs truncate text-[10px] text-slate-400">{item.specs}</span>
+                              </span>
+                            </button>
+                          </td>
+                          <td className="px-5 py-4 text-xs text-slate-600">{item.category}</td>
+                          <td className="px-5 py-4 text-xs text-slate-600">{item.inchesOrSize}</td>
+                          <td className="px-5 py-4 text-xs font-bold text-slate-800">{formatNaira(item.priceNgn)}</td>
+                          <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${item.inStock ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-slate-100 text-slate-500'}`}>{item.inStock ? 'In stock' : 'Unavailable'}</span></td>
+                          <td className="px-5 py-4"><div className="flex gap-2"><button onClick={() => setSelectedCatalogItem(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50">Details</button><button onClick={() => editCatalog(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50">Edit</button><button disabled={busy} onClick={() => void deleteCatalog(item)} aria-label={`Remove ${item.model}`} className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:text-rose-600"><Trash2 size={14} /></button></div></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {!catalog.length && <QuietEmpty text="There are no catalog items yet. Add the first product above." />}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {tab === 'Special Account' && (
+            <SpecialAccountAdminSection token={token} users={users} />
+          )}
+
+          {tab === 'Users' && (
+            <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+              <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">All member accounts</h2>
+                  <p className="mt-1 text-xs text-slate-400">Search members, open their full profile, and manage access or token balances.</p>
+                </div>
+                <label className="relative block w-full sm:max-w-xs">
+                  <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={memberSearch}
+                    onChange={(event) => setMemberSearch(event.target.value)}
+                    placeholder="Search name, email, username or phone"
+                    aria-label="Search members"
+                    className="form-control pl-9"
+                  />
+                </label>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[940px] text-left">
+                  <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                    <tr><th className="px-5 py-3">Member (click to view full profile)</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Activation</th><th className="px-5 py-3">Token balance</th><th className="px-5 py-3">Joined</th><th className="px-5 py-3">Save</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {visibleUsers.map((user) => {
+                      const draft = userDrafts[user.id] ?? { tokenBalance: String(user.tokenBalance), role: user.role, activationStatus: user.activationStatus }
+                      return (
+                        <tr key={user.id}>
+                          <td className="px-5 py-4">
+                            <button type="button" onClick={() => setSelectedMember(user)} className="text-left">
+                              <span className="block text-xs font-bold text-slate-800 hover:text-[#176b3e]">{user.fullName}</span>
+                              <span className="mt-1 block text-[10px] text-slate-400">{user.email}</span>
+                              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#176b3e]"><Eye size={11} /> View full profile</span>
+                            </button>
+                          </td>
+                          <td className="px-5 py-4"><select value={draft.role} onChange={(event) => setUserDrafts({ ...userDrafts, [user.id]: { ...draft, role: event.target.value as User['role'] } })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700"><option value="USER">User</option><option value="CUSTOMER">Customer</option><option value="AGENT">Agent</option><option value="ADMIN">Admin</option></select></td>
+                          <td className="px-5 py-4"><select value={draft.activationStatus} onChange={(event) => setUserDrafts({ ...userDrafts, [user.id]: { ...draft, activationStatus: event.target.value as User['activationStatus'] } })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700"><option value="UNPAID">Unpaid</option><option value="PENDING_APPROVAL">Pending</option><option value="APPROVED">Approved</option></select></td>
+                          <td className="px-5 py-4"><input type="number" min="0" step="1" value={draft.tokenBalance} onChange={(event) => setUserDrafts({ ...userDrafts, [user.id]: { ...draft, tokenBalance: event.target.value } })} className="w-24 rounded-lg border border-slate-200 px-2.5 py-2 text-xs" /></td>
+                          <td className="px-5 py-4 text-xs text-slate-500">{formatDate(user.createdAt)}</td>
+                          <td className="px-5 py-4"><button disabled={busy} onClick={() => void saveUser(user)} className="rounded-lg bg-[#edf7ef] px-3 py-2 text-[10px] font-bold text-[#176b3e] hover:bg-[#dff0e3] disabled:opacity-50">Save changes</button></td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+                {!users.length && <QuietEmpty text="No member accounts have been created yet." />}
+                {users.length > 0 && !visibleUsers.length && <QuietEmpty text="No members match that search." />}
+              </div>
+            </section>
+          )}
+
+          {tab === 'Installments' && (
+            <div className="space-y-6">
+              <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+                <div className="border-b border-slate-100 px-5 py-4">
+                  <h2 className="text-sm font-semibold text-slate-900">Member installment plans</h2>
+                  <p className="mt-1 text-xs text-slate-400">Track repayment progress across active and completed plans.</p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[900px] text-left">
+                    <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-400"><tr><th className="px-5 py-3">Member &amp; item</th><th className="px-5 py-3">Schedule</th><th className="px-5 py-3">Paid</th><th className="px-5 py-3">Progress</th><th className="px-5 py-3">Status</th></tr></thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {plans.map(({ plan, item, fullName, email }) => {
+                        const percent = Math.min(100, Math.round(plan.amountRemittedNgn / plan.totalPriceNgn * 100))
+                        return <tr key={plan.id}><td className="px-5 py-4"><p className="text-xs font-bold text-slate-800">{fullName}</p><p className="mt-1 text-[10px] text-slate-400">{email}</p><p className="mt-1.5 text-[11px] text-slate-600">{item.brand} {item.model}</p></td><td className="px-5 py-4 text-xs text-slate-600">{plan.frequency.toLowerCase()} · {plan.totalPeriods} periods</td><td className="px-5 py-4 text-xs font-bold text-slate-800">{formatNaira(plan.amountRemittedNgn)} / {formatNaira(plan.totalPriceNgn)}</td><td className="px-5 py-4"><div className="flex items-center gap-2"><div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#16A34A]" style={{ width: `${percent}%` }} /></div><span className="text-[10px] text-slate-500">{percent}%</span></div></td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-slate-100 text-slate-500'}`}>{plan.status}</span></td></tr>
+                      })}
+                    </tbody>
+                  </table>
+                  {!plans.length && <QuietEmpty text="Member installment plans will appear here." />}
+                </div>
+              </section>
+
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                <div className="mb-5 flex items-center justify-between">
+                  <div><h2 className="text-sm font-semibold text-slate-900">Remittance review</h2><p className="mt-1 text-xs text-slate-400">Confirm submitted receipts to update the member’s progress.</p></div>
+                  <span className="rounded-full bg-amber-50 px-3 py-1 text-[10px] font-bold text-amber-700">{remittances.filter((entry) => entry.remittance.status === 'PENDING').length} pending</span>
+                </div>
+                {remittances.length ? (
+                  <div className="space-y-4">
+                    {remittances.map((entry) => (
+                      <article key={entry.remittance.id} className="grid gap-4 rounded-xl border border-slate-100 p-4 md:grid-cols-[1fr_auto] md:items-center">
+                        <div className="flex items-center gap-3">
+                          <AuthenticatedImage path={entry.remittance.receiptUrl} token={token} alt={`Remittance receipt from ${entry.fullName}`} className="h-20 w-24 rounded-lg border border-slate-100 bg-slate-50 object-contain" />
+                          <div>
+                            <p className="text-xs font-bold text-slate-800">{entry.fullName} · {entry.model}</p>
+                            <p className="mt-1.5 text-xs text-slate-500">{formatNaira(entry.remittance.amountNgn)} · {formatDate(entry.remittance.createdAt)}</p>
+                            <p className={`mt-2 text-[10px] font-bold ${entry.remittance.status === 'PENDING' ? 'text-amber-600' : 'text-[#197b45]'}`}>{entry.remittance.status === 'PENDING' ? 'Awaiting confirmation' : 'Confirmed'}</p>
+                          </div>
+                        </div>
+                        {entry.remittance.status === 'PENDING' && <button disabled={busy} onClick={() => void confirmRemittance(entry)} className="rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment</button>}
+                      </article>
+                    ))}
+                  </div>
+                ) : <QuietEmpty text="There are no installment remittances to review." />}
+              </section>
+            </div>
+          )}
+
+          {tab === 'Settings' && (
+            <div className="grid gap-5 xl:grid-cols-2">
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+                <div className="mb-5 flex items-start gap-3">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><FileText size={18} /></span>
+                  <div><h2 className="text-base font-semibold text-slate-900">Terms &amp; Conditions</h2><p className="mt-1 text-xs leading-5 text-slate-400">Members see the latest version before signing in or creating an account.</p></div>
+                </div>
+                <p className="mb-4 line-clamp-5 whitespace-pre-wrap rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs leading-5 text-slate-600">
+                  {terms || 'No agreement has been added yet.'}
+                </p>
+                <button type="button" onClick={() => setTermsEditorOpen(true)} className="primary-button">
+                  <FileText size={15} /> Update Terms &amp; Conditions
+                </button>
+              </section>
+
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+                <div className="mb-5 flex items-start gap-3">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><Banknote size={18} /></span>
+                  <div><h2 className="text-base font-semibold text-slate-900">Activation bank account</h2><p className="mt-1 text-xs leading-5 text-slate-400">These details are shown on the ₦2,000 activation card.</p></div>
+                </div>
+                <form onSubmit={saveBank} className="space-y-4">
+                  <DraftField label="Bank name" value={bank.bankName} onChange={(value) => setBank({ ...bank, bankName: value })} placeholder="Bank name" />
+                  <DraftField label="Account name" value={bank.accountName} onChange={(value) => setBank({ ...bank, accountName: value })} placeholder="Account holder" />
+                  <DraftField label="Account number" value={bank.accountNumber} onChange={(value) => setBank({ ...bank, accountNumber: value })} placeholder="0123456789" />
+                  <p className="text-[11px] text-slate-400">Account number must contain exactly 10 digits.</p>
+                  <button disabled={busy} className="primary-button"><Save size={15} /> {busy ? 'Saving…' : 'Save bank details'}</button>
+                </form>
+              </section>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {selectedPlanRequest && (
+        <AdminModal title="Plan request receipt" onClose={() => setSelectedPlanRequest(null)}>
+          <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
+            <AuthenticatedImage
+              path={selectedPlanRequest.request.receiptUrl}
+              token={token}
+              alt={`First installment receipt from ${selectedPlanRequest.fullName}`}
+              className="min-h-64 w-full rounded-xl border border-slate-100 bg-slate-50 object-contain"
+            />
+            <div className="space-y-4">
+              <AdminDetailSection
+                title={`${selectedPlanRequest.item.brand} ${selectedPlanRequest.item.model}`}
+                fields={[
+                  { label: 'Customer', value: selectedPlanRequest.fullName },
+                  { label: 'Email', value: selectedPlanRequest.email },
+                  { label: 'Schedule', value: `${selectedPlanRequest.request.frequency} · ${selectedPlanRequest.request.totalPeriods} payments` },
+                  { label: 'Total payable balance', value: formatNaira(selectedPlanRequest.request.totalPriceNgn) },
+                  { label: 'First installment paid', value: formatNaira(selectedPlanRequest.request.amountPerPeriodNgn) },
+                  { label: 'Sender', value: selectedPlanRequest.request.senderName },
+                  { label: 'Reference', value: selectedPlanRequest.request.paymentReference },
+                  { label: 'Agent code', value: selectedPlanRequest.agentMarketerCode ?? '0000' },
+                  { label: 'Submitted', value: formatDate(selectedPlanRequest.request.createdAt) },
+                ]}
+              />
+              {selectedPlanRequest.request.status === 'PENDING' ? (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <button type="button" disabled={busy} onClick={() => void reviewPlanRequest(selectedPlanRequest, 'REJECTED')} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 disabled:opacity-50">Reject request</button>
+                  <button type="button" disabled={busy} onClick={() => void reviewPlanRequest(selectedPlanRequest, 'APPROVED')} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Accept &amp; Fund</button>
+                </div>
+              ) : <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">This plan request has already been reviewed.</p>}
+            </div>
+          </div>
+        </AdminModal>
+      )}
+
+      {selectedMonthlyPayment && (
+        <AdminModal title="Monthly remittance details" onClose={() => setSelectedMonthlyPayment(null)}>
+          <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
+            <AuthenticatedImage
+              path={selectedMonthlyPayment.receiptUrl}
+              token={token}
+              alt={`Monthly payment receipt from ${selectedMonthlyPayment.fullName}`}
+              className="min-h-64 w-full rounded-xl border border-slate-100 bg-slate-50 object-contain"
+            />
+            <div className="space-y-4">
+              <AdminDetailSection
+                title="Member and payment"
+                fields={[
+                  { label: 'Member', value: selectedMonthlyPayment.fullName },
+                  { label: 'Email', value: selectedMonthlyPayment.email },
+                  { label: 'Amount', value: formatNaira(selectedMonthlyPayment.amountNgn) },
+                  { label: 'Sender name', value: selectedMonthlyPayment.senderName },
+                  { label: 'Payment reference', value: selectedMonthlyPayment.paymentReference },
+                  { label: 'Submitted', value: formatDate(selectedMonthlyPayment.createdAt) },
+                  { label: 'Status', value: selectedMonthlyPayment.status },
+                ]}
+              />
+              {selectedMonthlyPayment.status === 'PENDING' ? (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <button type="button" disabled={busy} onClick={() => void reviewMonthlyPayment(selectedMonthlyPayment, 'REJECTED')} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 disabled:opacity-50">Reject receipt</button>
+                  <button type="button" disabled={busy} onClick={() => void reviewMonthlyPayment(selectedMonthlyPayment, 'APPROVED')} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Approve &amp; restore access</button>
+                </div>
+              ) : <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">This monthly payment has already been reviewed.</p>}
+            </div>
+          </div>
+        </AdminModal>
+      )}
+
+      {selectedPayment && (
+        <AdminModal title="Activation payment details" onClose={() => setSelectedPayment(null)}>
+          <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
+            <AuthenticatedImage
+              path={selectedPayment.receiptUrl}
+              token={token}
+              alt={`Activation receipt from ${selectedPayment.fullName}`}
+              className="min-h-64 w-full rounded-xl border border-slate-100 bg-slate-50 object-contain"
+            />
+            <div className="space-y-4">
+              <AdminDetailSection
+                title="Member and payment"
+                fields={[
+                  { label: 'Member', value: selectedPayment.fullName },
+                  { label: 'Email', value: selectedPayment.email },
+                  { label: 'Amount', value: formatNaira(selectedPayment.amountNgn) },
+                  { label: 'Sender name', value: selectedPayment.senderName },
+                  { label: 'Payment reference', value: selectedPayment.paymentReference },
+                  { label: 'Submitted', value: formatDate(selectedPayment.createdAt) },
+                  { label: 'Status', value: selectedPayment.status === 'APPROVED' ? 'Confirmed' : selectedPayment.status },
+                ]}
+              />
+              {selectedPayment.status === 'PENDING' ? (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void reviewActivation(selectedPayment, 'REJECTED')}
+                    className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Reject receipt
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void reviewActivation(selectedPayment, 'APPROVED')}
+                    className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"
+                  >
+                    <Check size={14} className="mr-1 inline" /> Confirm payment &amp; activate
+                  </button>
+                </div>
+              ) : (
+                <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-500">
+                  This payment has already been reviewed.
+                  {selectedPayment.reviewedAt ? ` Reviewed ${formatDate(selectedPayment.reviewedAt)}.` : ''}
+                </p>
+              )}
+            </div>
+          </div>
+        </AdminModal>
+      )}
+
+      {selectedTokenPayment && (
+        <AdminModal title="Token payment details" onClose={() => setSelectedTokenPayment(null)}>
+          <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
+            <AuthenticatedImage
+              path={selectedTokenPayment.receiptUrl}
+              token={token}
+              alt={`Token payment receipt from ${selectedTokenPayment.fullName}`}
+              className="min-h-64 w-full rounded-xl border border-slate-100 bg-slate-50 object-contain"
+            />
+            <div className="space-y-4">
+              <AdminDetailSection
+                title="Member and payment"
+                fields={[
+                  { label: 'Member', value: selectedTokenPayment.fullName },
+                  { label: 'Email', value: selectedTokenPayment.email },
+                  { label: 'Plan', value: selectedTokenPayment.planName },
+                  { label: 'Token amount', value: selectedTokenPayment.tokensPurchased.toLocaleString('en-NG') },
+                  { label: 'Payment amount', value: formatNaira(selectedTokenPayment.amountNgn) },
+                  { label: 'Sender name', value: selectedTokenPayment.senderName },
+                  { label: 'Payment reference', value: selectedTokenPayment.paymentReference },
+                  { label: 'Submitted', value: formatDate(selectedTokenPayment.createdAt) },
+                  { label: 'Status', value: selectedTokenPayment.status === 'APPROVED' ? 'Confirmed' : selectedTokenPayment.status },
+                ]}
+              />
+              {selectedTokenPayment.status === 'PENDING' ? (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void reviewTokenPayment(selectedTokenPayment, 'REJECTED')}
+                    className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Reject receipt
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void reviewTokenPayment(selectedTokenPayment, 'APPROVED')}
+                    className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"
+                  >
+                    <Check size={14} className="mr-1 inline" /> Confirm &amp; credit {selectedTokenPayment.tokensPurchased} tokens
+                  </button>
+                </div>
+              ) : (
+                <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-500">
+                  This payment has already been reviewed.
+                  {selectedTokenPayment.reviewedAt ? ` Reviewed ${formatDate(selectedTokenPayment.reviewedAt)}.` : ''}
+                </p>
+              )}
+            </div>
+          </div>
+        </AdminModal>
+      )}
+
+      {selectedMember && (
+        <AdminModal title="Member profile" onClose={() => setSelectedMember(null)}>
+          <div className="space-y-5">
+            <AdminDetailSection
+              title="Account"
+              fields={[
+                { label: 'Full name', value: selectedMember.fullName },
+                { label: 'Email', value: selectedMember.email },
+                { label: 'Username', value: selectedMember.username || 'Not set' },
+                { label: 'Account ID', value: selectedMember.id },
+                { label: 'Role', value: selectedMember.role },
+                { label: 'Activation status', value: selectedMember.activationStatus },
+                { label: 'Token balance', value: selectedMember.tokenBalance.toLocaleString('en-NG') },
+                { label: 'Joined', value: formatDate(selectedMember.createdAt) },
+              ]}
+            />
+            {selectedMember.customerProfile ? (
+              <>
+                <AdminDetailSection
+                  title="Personal details"
+                  fields={[
+                    { label: 'Gender', value: selectedMember.customerProfile.gender.replaceAll('_', ' ') },
+                    { label: 'Date of birth', value: selectedMember.customerProfile.dateOfBirth },
+                    { label: 'Phone number', value: selectedMember.customerProfile.phoneNumber },
+                    { label: 'Residential address', value: selectedMember.customerProfile.residentialAddress },
+                    { label: 'State of origin', value: selectedMember.customerProfile.stateOfOrigin },
+                    { label: 'Marital status', value: selectedMember.customerProfile.maritalStatus },
+                  ]}
+                />
+                <AdminDetailSection
+                  title="Next of kin"
+                  fields={[
+                    { label: 'Name', value: selectedMember.customerProfile.nextOfKinName },
+                    { label: 'Phone number', value: selectedMember.customerProfile.nextOfKinPhone },
+                    { label: 'Relationship', value: selectedMember.customerProfile.nextOfKinRelationship },
+                  ]}
+                />
+                <AdminDetailSection
+                  title="Bank and referral details"
+                  fields={[
+                    { label: 'Account name', value: selectedMember.customerProfile.bankAccountName },
+                    { label: 'Bank name', value: selectedMember.customerProfile.bankName },
+                    { label: 'Account number', value: selectedMember.customerProfile.bankAccountNumber },
+                    { label: 'Agent/Marketer code', value: selectedMember.customerProfile.agentMarketerCode },
+                  ]}
+                />
+              </>
+            ) : (
+              <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
+                This legacy account has no additional registration profile.
+              </p>
+            )}
+          </div>
+        </AdminModal>
+      )}
+
+      {selectedCatalogItem && (
+        <AdminModal title="Catalog item details" onClose={() => setSelectedCatalogItem(null)}>
+          <div className="grid gap-5 lg:grid-cols-[.9fr_1.1fr]">
+            <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-xl bg-slate-50 p-4">
+              {selectedCatalogItem.imageUrl ? (
+                <img
+                  src={selectedCatalogItem.imageUrl}
+                  alt={`${selectedCatalogItem.brand} ${selectedCatalogItem.model}`}
+                  className="max-h-80 w-full object-contain"
+                />
+              ) : (
+                <Package size={36} className="text-slate-300" />
+              )}
+            </div>
+            <div className="space-y-4">
+              <AdminDetailSection
+                title={`${selectedCatalogItem.brand} ${selectedCatalogItem.model}`}
+                fields={[
+                  { label: 'Category', value: selectedCatalogItem.category },
+                  { label: 'Size', value: selectedCatalogItem.inchesOrSize },
+                  { label: 'Condition', value: selectedCatalogItem.condition },
+                  { label: 'Price', value: formatNaira(selectedCatalogItem.priceNgn) },
+                  { label: 'Availability', value: selectedCatalogItem.inStock ? 'In stock' : 'Unavailable' },
+                  { label: 'Added', value: formatDate(selectedCatalogItem.createdAt) },
+                ]}
+              />
+              <section className="rounded-xl border border-slate-100 p-4">
+                <h3 className="text-xs font-bold text-slate-800">Specifications</h3>
+                <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedCatalogItem.specs}</p>
+              </section>
+            </div>
+          </div>
+          <section className="mt-5 rounded-xl border border-slate-100 p-4">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h3 className="text-xs font-bold text-slate-800">Installment history for this item</h3>
+              <span className="text-[10px] text-slate-400">{selectedItemPlans.length} plan(s)</span>
+            </div>
+            {selectedItemPlans.length ? (
+              <div className="space-y-2">
+                {selectedItemPlans.map(({ plan, fullName, email }) => (
+                  <div key={plan.id} className="grid gap-2 rounded-lg bg-slate-50 px-3 py-3 text-xs sm:grid-cols-[1fr_auto_auto] sm:items-center">
+                    <div>
+                      <p className="font-semibold text-slate-800">{fullName}</p>
+                      <p className="mt-0.5 text-[10px] text-slate-400">{email} · {formatDate(plan.createdAt)}</p>
+                    </div>
+                    <span className="text-slate-600">{plan.frequency.toLowerCase()} · {plan.totalPeriods} periods</span>
+                    <span className="font-semibold text-slate-700">{formatNaira(plan.amountRemittedNgn)} / {formatNaira(plan.totalPriceNgn)} · {plan.status}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">No installment plans have been created for this item yet.</p>
+            )}
+          </section>
+          <div className="mt-5 flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                const item = selectedCatalogItem
+                setSelectedCatalogItem(null)
+                editCatalog(item)
+              }}
+              className="primary-button"
+            >
+              <Save size={15} /> Edit catalog item
+            </button>
+          </div>
+        </AdminModal>
+      )}
+
+      {termsEditorOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-terms-title"
+            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
+              <div>
+                <h2 id="admin-terms-title" className="text-lg font-semibold text-slate-950">
+                  Update Terms &amp; Conditions
+                </h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Saved text is served immediately by GET /api/settings/terms for future sign-ins and registrations.
+                </p>
+              </div>
+              <button type="button" onClick={() => setTermsEditorOpen(false)} aria-label="Close terms editor" className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                <X size={19} />
+              </button>
+            </header>
+            <form onSubmit={saveTerms} className="flex min-h-0 flex-1 flex-col">
+              <div className="flex-1 overflow-y-auto p-5 sm:p-7">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Agreement text
+                  <textarea
+                    required
+                    minLength={10}
+                    maxLength={20000}
+                    rows={20}
+                    value={terms}
+                    onChange={(event) => setTerms(event.target.value)}
+                    className="form-control mt-2 min-h-[360px] resize-y whitespace-pre-wrap font-mono text-xs leading-6"
+                    placeholder="Write the GST Agreement to Sell and Customer Declaration…"
+                  />
+                </label>
+              </div>
+              <footer className="flex flex-col-reverse gap-3 border-t border-slate-100 bg-slate-50/80 px-5 py-4 sm:flex-row sm:justify-end sm:px-7">
+                <button type="button" onClick={() => setTermsEditorOpen(false)} className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button disabled={busy} className="primary-button">
+                  <Save size={15} /> {busy ? 'Saving…' : 'Save Agreement'}
+                </button>
+              </footer>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AdminModal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+      >
+        <header className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-7">
+          <h2 className="text-base font-semibold text-slate-950">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close details" className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+            <X size={19} />
+          </button>
+        </header>
+        <div className="overflow-y-auto p-5 sm:p-7">{children}</div>
+      </section>
+    </div>
+  )
+}
+
+function AdminDetailSection({
+  title,
+  fields,
+}: {
+  title: string
+  fields: { label: string; value: string }[]
+}) {
+  return (
+    <section className="rounded-xl border border-slate-100 p-4">
+      <h3 className="mb-3 text-xs font-bold text-slate-800">{title}</h3>
+      <dl className="grid gap-x-5 sm:grid-cols-2">
+        {fields.map((field) => (
+          <div key={field.label} className="border-t border-slate-100 py-2.5 first:border-t-0">
+            <dt className="text-[10px] font-medium text-slate-400">{field.label}</dt>
+            <dd className="mt-1 break-words text-xs font-semibold text-slate-700">{field.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
+function MetricCard({
+  icon: Icon,
+  label,
+  value,
+  note,
+  tone,
+}: {
+  icon: typeof Users
+  label: string
+  value: number
+  note: string
+  tone: 'green' | 'amber' | 'blue' | 'violet'
+}) {
+  const styles = {
+    green: 'bg-[#edf7ef] text-[#197b45]',
+    amber: 'bg-amber-50 text-amber-600',
+    blue: 'bg-blue-50 text-blue-600',
+    violet: 'bg-violet-50 text-violet-600',
+  }
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white p-5">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold text-slate-500">{label}</p>
+        <span className={`grid h-9 w-9 place-items-center rounded-xl ${styles[tone]}`}><Icon size={17} /></span>
+      </div>
+      <p className="mt-4 text-2xl font-semibold tracking-tight text-slate-950">{value.toLocaleString('en-NG')}</p>
+      <p className="mt-1.5 text-[11px] text-slate-400">{note}</p>
+    </div>
+  )
+}
+
+function InfoField({ label, value }: { label: string; value: string }) {
+  return <div><p className="text-[9px] font-bold uppercase tracking-wide text-slate-400">{label}</p><p className="mt-1 truncate text-xs font-semibold text-slate-700">{value}</p></div>
+}
+
+function QuietEmpty({ text }: { text: string }) {
+  return <div className="px-4 py-10 text-center text-xs text-slate-400">{text}</div>
+}
+
+function DraftField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  type = 'text',
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  type?: string
+}) {
+  return (
+    <label className="block text-xs font-semibold text-slate-600">
+      {label}
+      <input required type={type} min={type === 'number' ? '1' : undefined} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="form-control mt-2" />
+    </label>
+  )
+}

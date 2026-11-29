@@ -1,0 +1,46 @@
+import 'dotenv/config'
+import { mkdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import cors from 'cors'
+import express from 'express'
+import multer from 'multer'
+import api from './api.js'
+
+const app = express()
+const port = Number(process.env.PORT ?? 4000)
+const allowedOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173'
+mkdirSync(resolve(process.cwd(), process.env.UPLOAD_DIR ?? './uploads'), {
+  recursive: true,
+})
+
+app.disable('x-powered-by')
+app.use(cors({ origin: allowedOrigin }))
+app.use(express.json({ limit: '1mb' }))
+app.use('/api', api)
+
+app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
+
+app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (error instanceof multer.MulterError) {
+    res.status(400).json({
+      error: error.code === 'LIMIT_FILE_SIZE'
+        ? 'Uploaded images must be 5 MB or smaller.'
+        : 'Image upload could not be processed.',
+    })
+    return
+  }
+  if (
+    error instanceof Error &&
+    (error.message.startsWith('Receipt must be') ||
+      error.message.startsWith('Catalog image must be'))
+  ) {
+    res.status(400).json({ error: error.message })
+    return
+  }
+  console.error(error)
+  res.status(500).json({ error: 'An unexpected server error occurred.' })
+})
+
+app.listen(port, () => {
+  console.info(`Fair Buy API listening on http://localhost:${port}`)
+})

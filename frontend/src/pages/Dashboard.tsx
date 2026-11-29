@@ -1,0 +1,1804 @@
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import {
+  ArrowLeft,
+  ArrowDownLeft,
+  ArrowRight,
+  Banknote,
+  Bell,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Clock3,
+  Copy,
+  CreditCard,
+  Headset,
+  LayoutDashboard,
+  KeyRound,
+  LogOut,
+  Menu,
+  Package,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+  Smartphone,
+  Sparkles,
+  Trophy,
+  UserRound,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { api, formatDate, formatNaira } from '../lib/api'
+import SpecialAccountSection from '../components/SpecialAccountSection'
+import type {
+  BankDetails,
+  CatalogItem,
+  CustomerServiceContact,
+  CustomerProfile,
+  InstallmentPlan,
+  MonthlyPayment,
+  PlanRequest,
+  TokenPayment,
+  User,
+  WithdrawalRequest,
+} from '../lib/types'
+
+interface DashboardProps {
+  token: string
+  initialUser: User
+  onUserUpdate: (user: User) => void
+  onLogout: () => void
+}
+
+interface TokenPlan {
+  id: string
+  name: string
+  tokens: number
+  amountNgn: number
+}
+
+interface TokenTransaction {
+  id: string
+  planName: string
+  tokensPurchased: number
+  amountNgn: number
+  createdAt: string
+}
+
+interface AgentCommission {
+  id: string
+  amountNgn: number
+  createdAt: string
+  customerName: string
+}
+
+type DashboardTab = 'Overview' | 'Shop' | 'Installments' | 'Wallet' | 'Special Account' | 'Profile'
+
+const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
+  { name: 'Overview', icon: LayoutDashboard },
+  { name: 'Shop', icon: ShoppingBag },
+  { name: 'Installments', icon: CreditCard },
+  { name: 'Wallet', icon: Wallet },
+  { name: 'Special Account', icon: KeyRound },
+  { name: 'Profile', icon: UserRound },
+]
+
+export default function Dashboard({
+  token,
+  initialUser,
+  onUserUpdate,
+  onLogout,
+}: DashboardProps) {
+  const [user, setUser] = useState(initialUser)
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null | undefined>(undefined)
+  const [now] = useState(() => new Date())
+  const [bank, setBank] = useState<BankDetails | null>(null)
+  const [customerServiceContact, setCustomerServiceContact] = useState<CustomerServiceContact | null>(null)
+  const [agentCommissions, setAgentCommissions] = useState<AgentCommission[]>([])
+  const [items, setItems] = useState<CatalogItem[]>([])
+  const [plans, setPlans] = useState<InstallmentPlan[]>([])
+  const [planRequests, setPlanRequests] = useState<PlanRequest[]>([])
+  const [tokenPlans, setTokenPlans] = useState<TokenPlan[]>([])
+  const [transactions, setTransactions] = useState<TokenTransaction[]>([])
+  const [tokenPurchases, setTokenPurchases] = useState<TokenPayment[]>([])
+  const [monthlyPayments, setMonthlyPayments] = useState<MonthlyPayment[]>([])
+  const [withdrawalRequests, setWithdrawalRequests] = useState<WithdrawalRequest[]>([])
+  const [monthlyReceipt, setMonthlyReceipt] = useState<File | null>(null)
+  const [monthlySenderName, setMonthlySenderName] = useState('')
+  const [monthlyReference, setMonthlyReference] = useState('')
+  const [withdrawalType, setWithdrawalType] = useState<'ITEM' | 'CASH'>('ITEM')
+  const [withdrawalAmount, setWithdrawalAmount] = useState('')
+  const [tab, setTab] = useState<DashboardTab>('Overview')
+  const [category, setCategory] = useState('')
+  const [brand, setBrand] = useState('')
+  const [activationForm, setActivationForm] = useState(false)
+  const [receipt, setReceipt] = useState<File | null>(null)
+  const [senderName, setSenderName] = useState('')
+  const [reference, setReference] = useState('')
+  const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
+  const [planRequestReceipt, setPlanRequestReceipt] = useState<File | null>(null)
+  const [planSenderName, setPlanSenderName] = useState('')
+  const [planPaymentReference, setPlanPaymentReference] = useState('')
+  const [frequency, setFrequency] = useState<'WEEKLY' | 'MONTHLY'>('MONTHLY')
+  const [periods, setPeriods] = useState(12)
+  const [remittancePlan, setRemittancePlan] = useState<InstallmentPlan | null>(null)
+  const [remittanceReceipt, setRemittanceReceipt] = useState<File | null>(null)
+  const [buyingTokens, setBuyingTokens] = useState(false)
+  const [selectedTokenPlan, setSelectedTokenPlan] = useState<TokenPlan | null>(null)
+  const [tokenSenderName, setTokenSenderName] = useState('')
+  const [tokenReference, setTokenReference] = useState('')
+  const [tokenReceipt, setTokenReceipt] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [mobileMenu, setMobileMenu] = useState(false)
+  const [customerServiceOpen, setCustomerServiceOpen] = useState(false)
+  const [copiedContact, setCopiedContact] = useState('')
+  const [contactCopyError, setContactCopyError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      try {
+        const [profile, bankData, contactData, catalog, installmentData, planRequestData, walletData, transactionData, tokenPurchaseData, monthlyData, withdrawalData, agentSummary] =
+          await Promise.all([
+            api<{ user: User; customerProfile: CustomerProfile | null }>('/auth/me', token),
+            api<BankDetails>('/settings/activation-bank'),
+            api<CustomerServiceContact>('/settings/contact'),
+            api<{ items: CatalogItem[] }>('/catalog'),
+            api<{ plans: InstallmentPlan[] }>('/installments', token),
+            api<{ requests: { request: Omit<PlanRequest, 'item'>; item: CatalogItem }[] }>('/plan-requests/mine', token),
+            api<{ plans: TokenPlan[] }>('/tokens/plans', token),
+            api<{ transactions: TokenTransaction[] }>('/tokens/transactions', token),
+            api<{ payments: TokenPayment[] }>('/tokens/purchases', token),
+            api<{ payments: MonthlyPayment[] }>('/monthly-payments/mine', token),
+            api<{ requests: WithdrawalRequest[] }>('/withdrawals/mine', token),
+            initialUser.role === 'AGENT'
+              ? api<{ commissions: AgentCommission[] }>('/agent/summary', token)
+              : Promise.resolve(null),
+          ])
+        if (!active) return
+        setUser(profile.user)
+        setCustomerProfile(profile.customerProfile)
+        onUserUpdate(profile.user)
+        setBank(bankData)
+        setCustomerServiceContact(contactData)
+        setAgentCommissions(agentSummary?.commissions ?? [])
+        setItems(catalog.items)
+        setPlans(installmentData.plans)
+        setPlanRequests(planRequestData.requests.map(({ request, item }) => ({ ...request, item })))
+        setTokenPlans(walletData.plans)
+        setTransactions(transactionData.transactions)
+        setTokenPurchases(tokenPurchaseData.payments)
+        setMonthlyPayments(monthlyData.payments)
+        setWithdrawalRequests(withdrawalData.requests)
+        setCategory((current) => current || catalog.items[0]?.category || 'Television')
+      } catch (issue) {
+        if (active) setError(issue instanceof Error ? issue.message : 'Your dashboard could not be loaded.')
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [token, initialUser.role, onUserUpdate])
+
+  const categories = useMemo(
+    () => [...new Set([...items.map((item) => item.category), 'FAIR BUY'])],
+    [items],
+  )
+  const visibleItems = useMemo(
+    () => items.filter((item) =>
+      item.category === category && item.inStock && (!brand || item.brand === brand),
+    ),
+    [items, category, brand],
+  )
+  const brands = useMemo(
+    () => [...new Set(items.filter((item) => item.category === category).map((item) => item.brand))],
+    [items, category],
+  )
+  const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
+  const approved = user.activationStatus === 'APPROVED'
+  const monthlyDue = approved && user.monthlyChargeDueAt
+    ? new Date(user.monthlyChargeDueAt).getTime() <= Date.now()
+    : false
+  const monthlyPaymentPending = monthlyPayments.some((payment) => payment.status === 'PENDING')
+
+  function updateUser(next: User) {
+    setUser(next)
+    onUserUpdate(next)
+  }
+
+  async function submitActivation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!receipt) {
+      setError('Select a receipt image to continue.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const form = new FormData()
+    form.set('senderName', senderName)
+    form.set('paymentReference', reference)
+    form.set('receipt', receipt)
+    try {
+      await api('/activations/submit', token, { method: 'POST', body: form })
+      updateUser({ ...user, activationStatus: 'PENDING_APPROVAL' })
+      setActivationForm(false)
+      setNotice('Payment receipt submitted. We’ll notify you as soon as it has been reviewed.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Your receipt could not be submitted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitMonthlyPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!monthlyReceipt) {
+      setError('Select a receipt image to continue.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const form = new FormData()
+    form.set('senderName', monthlySenderName)
+    form.set('paymentReference', monthlyReference)
+    form.set('receipt', monthlyReceipt)
+    try {
+      const result = await api<{ payment: MonthlyPayment }>('/monthly-payments/submit', token, {
+        method: 'POST',
+        body: form,
+      })
+      setMonthlyPayments((current) => [result.payment, ...current])
+      setNotice('Monthly payment receipt submitted. Access will resume after Admin approval.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Monthly payment could not be submitted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function refreshMonthlyStatus() {
+    setBusy(true)
+    setError('')
+    try {
+      const [profile, payments] = await Promise.all([
+        api<{ user: User }>('/auth/me', token),
+        api<{ payments: MonthlyPayment[] }>('/monthly-payments/mine', token),
+      ])
+      updateUser(profile.user)
+      setMonthlyPayments(payments.payments)
+      if (profile.user.monthlyChargeDueAt && new Date(profile.user.monthlyChargeDueAt) > new Date()) {
+        setNotice('Payment approved. Your account access has been restored.')
+      } else {
+        setNotice('Your receipt is still awaiting Admin review.')
+      }
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Payment status could not be refreshed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitWithdrawal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const amountNgn = Number(withdrawalAmount)
+    if (!Number.isSafeInteger(amountNgn) || amountNgn <= 0) {
+      setError('Enter a valid withdrawal amount.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api<{ request: WithdrawalRequest }>('/withdrawals', token, {
+        method: 'POST',
+        body: JSON.stringify({ type: withdrawalType, amountNgn }),
+      })
+      setWithdrawalRequests((current) => [result.request, ...current])
+      setWithdrawalAmount('')
+      setNotice('Your withdrawal claim has been sent to Admin for review.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Withdrawal request could not be submitted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createPlan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedItem) return
+    if (!planRequestReceipt) {
+      setError('Upload a receipt for the first installment payment.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const form = new FormData()
+    form.set('catalogItemId', selectedItem.id)
+    form.set('frequency', frequency)
+    form.set('totalPeriods', String(periods))
+    form.set('senderName', planSenderName)
+    form.set('paymentReference', planPaymentReference)
+    form.set('receipt', planRequestReceipt)
+    try {
+      const result = await api<{ request: PlanRequest }>('/plan-requests', token, {
+        method: 'POST',
+        body: form,
+      })
+      setPlanRequests((current) => [result.request, ...current])
+      setSelectedItem(null)
+      setPlanRequestReceipt(null)
+      setPlanSenderName('')
+      setPlanPaymentReference('')
+      setTab('Installments')
+      setNotice('Your plan request and first-payment receipt were submitted for Admin review.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Your plan could not be created.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitRemittance(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!remittancePlan || !remittanceReceipt) {
+      setError('Choose a receipt image to submit this remittance.')
+      return
+    }
+    const pendingAmount = remittancePlan.remittances
+      .filter((entry) => entry.status === 'PENDING')
+      .reduce((sum, entry) => sum + entry.amountNgn, 0)
+    const amount = Math.min(
+      remittancePlan.amountPerPeriodNgn,
+      remittancePlan.totalPriceNgn - remittancePlan.amountRemittedNgn - pendingAmount,
+    )
+    setBusy(true)
+    setError('')
+    const form = new FormData()
+    form.set('amountNgn', String(amount))
+    form.set('receipt', remittanceReceipt)
+    try {
+      const result = await api<{ remittance: InstallmentPlan['remittances'][number] }>(
+        `/installments/${remittancePlan.id}/remittances`,
+        token,
+        { method: 'POST', body: form },
+      )
+      setPlans((current) =>
+        current.map((plan) =>
+          plan.id === remittancePlan.id
+            ? { ...plan, remittances: [result.remittance, ...plan.remittances] }
+            : plan,
+        ),
+      )
+      setRemittancePlan(null)
+      setRemittanceReceipt(null)
+      setNotice('Remittance submitted and awaiting confirmation.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Your remittance could not be submitted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function refreshTokenWallet() {
+    setBusy(true)
+    setError('')
+    try {
+      const [profile, wallet, payments] = await Promise.all([
+        api<{ user: User }>('/auth/me', token),
+        api<{ transactions: TokenTransaction[] }>('/tokens/transactions', token),
+        api<{ payments: TokenPayment[] }>('/tokens/purchases', token),
+      ])
+      updateUser(profile.user)
+      setTransactions(wallet.transactions)
+      setTokenPurchases(payments.payments)
+      setNotice('Wallet and payment statuses are up to date.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Wallet status could not be refreshed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitTokenPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedTokenPlan || !tokenReceipt) {
+      setError('Choose a receipt image to submit your token payment.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const form = new FormData()
+    form.set('planId', selectedTokenPlan.id)
+    form.set('senderName', tokenSenderName)
+    form.set('paymentReference', tokenReference)
+    form.set('receipt', tokenReceipt)
+    try {
+      const result = await api<{ payment: TokenPayment }>('/tokens/purchase', token, {
+        method: 'POST',
+        body: form,
+      })
+      setTokenPurchases((current) => [result.payment, ...current])
+      setSelectedTokenPlan(null)
+      setTokenSenderName('')
+      setTokenReference('')
+      setTokenReceipt(null)
+      setTab('Wallet')
+      setNotice('Token payment submitted. Tokens will be added after Admin confirms the receipt.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Token payment could not be submitted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setNotice('Copied to clipboard.')
+    } catch {
+      setError('Clipboard access is unavailable in this browser.')
+    }
+  }
+
+  async function copyContact(value: string) {
+    setCopiedContact('')
+    setContactCopyError('')
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedContact(value)
+    } catch {
+      setContactCopyError('Clipboard access is unavailable in this browser.')
+    }
+  }
+
+  function dismissNotices() {
+    setError('')
+    setNotice('')
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f6f8f6] text-slate-900">
+      {mobileMenu && (
+        <button
+          aria-label="Close navigation"
+          className="fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
+          onClick={() => setMobileMenu(false)}
+        />
+      )}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-slate-100 bg-white px-5 py-6 transition-transform lg:translate-x-0 ${
+          mobileMenu ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <a href="/dashboard" className="mb-10 flex items-center gap-3 px-2">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#173d2d] p-1">
+            <img src="/logo.svg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
+          </div>
+          <span className="font-bold tracking-[.2em]">Fair Buy</span>
+        </a>
+        <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[.18em] text-slate-400">
+          Workspace
+        </p>
+        <nav className="space-y-1">
+          {navigation.map(({ name, icon: Icon }) => (
+            <button
+              key={name}
+              onClick={() => {
+                setTab(name)
+                setMobileMenu(false)
+                dismissNotices()
+              }}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
+                tab === name
+                  ? 'bg-[#edf7ef] text-[#176b3e]'
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+              }`}
+            >
+              <Icon size={18} strokeWidth={1.9} />
+              {name}
+              {name === 'Installments' && activePlans.length > 0 && (
+                <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-[10px] text-slate-500">
+                  {activePlans.length}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div className="mt-auto rounded-2xl bg-[#f3f7f3] p-4">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-[#1e7a48] shadow-sm">
+            <CircleHelp size={18} />
+          </span>
+          <p className="mt-4 text-sm font-semibold">Need a hand?</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            Our team is here to help you get started.
+          </p>
+          <button
+            type="button"
+            onClick={() => setCustomerServiceOpen(true)}
+            className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#197b45]"
+          >
+            Contact support <ArrowRight size={13} />
+          </button>
+        </div>
+        <button
+          onClick={onLogout}
+          className="mt-5 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+        >
+          <LogOut size={18} /> Sign out
+        </button>
+      </aside>
+
+      <main className="min-h-screen lg:pl-[260px]">
+        <header className="sticky top-3 z-20 mx-3 flex h-[68px] items-center justify-between rounded-full border border-slate-200/80 bg-white/85 px-4 shadow-sm backdrop-blur-md sm:mx-6 sm:px-6 lg:mx-10 lg:px-8">
+          <div className="flex items-center gap-3">
+            <button
+              aria-label="Open menu"
+              onClick={() => setMobileMenu(true)}
+              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
+            >
+              <Menu size={20} />
+            </button>
+            {tab !== 'Overview' && (
+              <button
+                type="button"
+                onClick={() => setTab('Overview')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+              >
+                <ArrowLeft size={15} /> <span className="hidden sm:inline">Back</span>
+              </button>
+            )}
+            <div>
+              <p className="text-sm font-bold text-slate-900">{tab}</p>
+              <p className="mt-0.5 hidden text-[11px] text-slate-400 sm:block">
+                Good things, within reach.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.innerWidth < 1024 ? setMobileMenu(true) : setTab('Shop')}
+            className="absolute left-1/2 hidden -translate-x-1/2 rounded-full border border-slate-200 bg-white px-5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 sm:inline-flex"
+          >
+            Menu
+          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setCustomerServiceOpen(true)}
+              aria-label="Customer Service"
+              title="Customer Service"
+              className="inline-flex items-center gap-2 rounded-full bg-[#173d2d] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#22573d] sm:px-4"
+            >
+              <Headset size={16} />
+              <span className="hidden sm:inline">Customer Service</span>
+            </button>
+            <div className="hidden rounded-full bg-[#f0f7f1] px-3 py-2 text-xs font-bold text-[#1a7545] sm:flex sm:items-center sm:gap-2">
+              <Sparkles size={14} /> {user.tokenBalance} tokens
+            </div>
+            <button
+              aria-label="Notifications"
+              className="relative rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50"
+            >
+              <Bell size={17} />
+              {user.activationStatus === 'PENDING_APPROVAL' && (
+                <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-amber-500" />
+              )}
+            </button>
+            <div className="flex items-center gap-2.5 border-l border-slate-100 pl-3 sm:pl-4">
+              <div className="grid h-9 w-9 place-items-center rounded-full bg-[#deeee2] text-xs font-bold text-[#1c663b]">
+                {user.fullName
+                  .split(' ')
+                  .map((part) => part[0])
+                  .slice(0, 2)
+                  .join('')
+                  .toUpperCase()}
+              </div>
+              <div className="hidden min-w-0 sm:block">
+                <p className="max-w-36 truncate text-xs font-bold text-slate-800">
+                  {user.fullName}
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  {user.role === 'CUSTOMER' ? 'Customer account' : 'Member account'}
+                </p>
+              </div>
+              <ChevronDown size={14} className="hidden text-slate-400 sm:block" />
+            </div>
+          </div>
+        </header>
+
+        <div className="mx-auto max-w-[1440px] px-5 py-7 pb-28 sm:px-8 sm:py-9 sm:pb-28 lg:px-10 lg:pb-9">
+          {(error || notice) && (
+            <div
+              role={error ? 'alert' : 'status'}
+              className={`mb-6 flex items-start justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${
+                error
+                  ? 'border-rose-200 bg-rose-50 text-rose-700'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}
+            >
+              <span>{error || notice}</span>
+              <button onClick={dismissNotices} aria-label="Dismiss" className="shrink-0 opacity-60 hover:opacity-100">
+                <X size={17} />
+              </button>
+            </div>
+          )}
+
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#21824b]">
+                {new Intl.DateTimeFormat('en-NG', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)}
+              </p>
+              <h1 className="text-[28px] font-semibold tracking-[-.04em] text-slate-950 sm:text-3xl">
+                {tab === 'Overview'
+                  ? `Hi ${user.fullName}, Great to see you.`
+                  : tab === 'Shop'
+                    ? 'Find your next essential'
+                    : tab === 'Wallet'
+                      ? 'Your token wallet'
+                      : tab === 'Installments'
+                        ? 'Your installment plans'
+                        : tab === 'Special Account'
+                          ? 'Your Special Account'
+                        : 'Your profile'}
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                {tab === 'Overview'
+                  ? 'A little progress today brings the things you want closer.'
+                    : tab === 'Profile'
+                      ? 'Your registered information is available here in read-only form.'
+                  : 'Your Fair Buy account, all in one place.'}
+              </p>
+            </div>
+            {tab === 'Overview' && (
+              <span className="inline-flex items-center gap-2 rounded-full border border-amber-100 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700">
+                <Trophy size={15} /> Fair Buy Member
+              </span>
+            )}
+            {approved && (
+              <button
+                onClick={() => setBuyingTokens(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#197b45] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#14683b]"
+              >
+                <Plus size={17} /> Buy tokens
+              </button>
+            )}
+          </div>
+
+          {user.activationStatus !== 'APPROVED' && (
+            <ActivationCard
+              status={user.activationStatus}
+              bank={bank}
+              isFormOpen={activationForm}
+              setIsFormOpen={setActivationForm}
+              senderName={senderName}
+              setSenderName={setSenderName}
+              reference={reference}
+              setReference={setReference}
+              receipt={receipt}
+              setReceipt={setReceipt}
+              busy={busy}
+              onSubmit={submitActivation}
+              onCopy={copy}
+            />
+          )}
+
+          {approved && (
+            <>
+              {tab === 'Overview' && (
+                <section className="mb-7 flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-[1.5rem] bg-[#173d2d] p-6 text-white sm:p-8">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[.15em] text-emerald-100/70">Pre-Buy Tokens</p>
+                    <h2 className="mt-2 text-2xl font-semibold tracking-tight">Get a head start on your next plan.</h2>
+                    <p className="mt-2 max-w-xl text-sm leading-6 text-emerald-50/75">Choose a token pack and submit your receipt for Admin confirmation.</p>
+                  </div>
+                  <button onClick={() => setBuyingTokens(true)} className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-[#173d2d] transition hover:bg-emerald-50">
+                    Buy Tokens <ArrowRight size={16} />
+                  </button>
+                </section>
+              )}
+              {(tab === 'Overview' || tab === 'Wallet') && (
+                <section className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <SummaryCard
+                    icon={Sparkles}
+                    label="Available tokens"
+                    value={user.tokenBalance.toLocaleString('en-NG')}
+                    footnote="Ready to use on your next plan"
+                    tone="green"
+                  />
+                  <SummaryCard
+                    icon={CreditCard}
+                    label="Active plans"
+                    value={String(activePlans.length).padStart(2, '0')}
+                    footnote={activePlans.length ? 'Keep your progress moving' : 'Your next big thing starts here'}
+                    tone="blue"
+                  />
+                  <SummaryCard
+                    icon={Wallet}
+                    label={user.role === 'AGENT' ? 'Commission balance' : 'Total remitted'}
+                    value={formatNaira(user.role === 'AGENT' ? (user.commissionBalanceNgn ?? 0) : plans.reduce((sum, plan) => sum + plan.amountRemittedNgn, 0))}
+                    footnote={user.role === 'AGENT' ? `Your agent code: ${user.agentCode ?? '—'}` : 'Across all installment plans'}
+                    tone="amber"
+                  />
+                </section>
+              )}
+
+              {(tab === 'Overview' || tab === 'Shop') && (
+                <section className="mb-8">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+                        {tab === 'Shop' ? 'Browse the catalog' : 'Popular categories'}
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Find what you need and choose your payment pace.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setTab('Shop')}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#197b45] hover:text-[#125c34]"
+                    >
+                      View all <ArrowRight size={14} />
+                    </button>
+                  </div>
+                  <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {categories.map((name) => (
+                      <button
+                        key={name}
+                        onClick={() => {
+                          setCategory(name)
+                          setBrand('')
+                        }}
+                        className={`rounded-2xl px-4 py-4 text-left text-xs font-bold transition ${
+                          category === name
+                            ? 'bg-[#173d2d] text-white shadow-sm'
+                            : 'bg-slate-100 text-slate-600 hover:bg-white hover:shadow-md'
+                        }`}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                  {brands.length > 1 && (
+                    <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <button onClick={() => setBrand('')} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === '' ? 'bg-[#eaf7ee] text-[#176b3e]' : 'bg-slate-100 text-slate-600 hover:bg-white hover:shadow-md'}`}>All brands</button>
+                      {brands.map((name) => (
+                        <button key={name} onClick={() => setBrand(name)} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === name ? 'bg-[#eaf7ee] text-[#176b3e]' : 'bg-slate-100 text-slate-600 hover:bg-white hover:shadow-md'}`}>{name}</button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    {visibleItems.slice(0, tab === 'Shop' ? undefined : 3).map((item) => (
+                      <CatalogCard key={item.id} item={item} onSelect={() => setSelectedItem(item)} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {(tab === 'Overview' || tab === 'Installments') && (
+                <section className="mb-8">
+                  {tab === 'Installments' && planRequests.length > 0 && (
+                    <div className="mb-6 rounded-2xl border border-slate-100 bg-white p-5">
+                      <h2 className="text-sm font-semibold text-slate-900">Plan requests</h2>
+                      <div className="mt-3 divide-y divide-slate-100">
+                        {planRequests.map((request) => (
+                          <div key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                            <div>
+                              <p className="text-xs font-bold text-slate-800">{request.item.brand} {request.item.model}</p>
+                              <p className="mt-1 text-[11px] text-slate-400">{request.frequency.toLowerCase()} · first payment {formatNaira(request.amountPerPeriodNgn)}</p>
+                            </div>
+                            <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${request.status === 'APPROVED' ? 'bg-[#edf7ef] text-[#176b3e]' : request.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{request.status}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="mb-4 flex items-end justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+                        {tab === 'Overview' ? 'Your active plans' : 'All installment plans'}
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Every remittance brings you closer to owning it.
+                      </p>
+                    </div>
+                    {tab === 'Overview' && (
+                      <button
+                        onClick={() => setTab('Installments')}
+                        className="text-xs font-bold text-[#197b45]"
+                      >
+                        See all
+                      </button>
+                    )}
+                  </div>
+                  {plans.length ? (
+                    <div className="grid gap-4 xl:grid-cols-2">
+                      {(tab === 'Overview' ? activePlans.slice(0, 2) : plans).map((plan) => (
+                        <InstallmentCard
+                          key={plan.id}
+                          plan={plan}
+                          onRemit={() => setRemittancePlan(plan)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <EmptyState
+                      icon={CreditCard}
+                      title="Your next big thing starts here"
+                      text="Choose an item from the catalog to set up a weekly or monthly payment plan."
+                      action="Explore the catalog"
+                      onAction={() => setTab('Shop')}
+                    />
+                  )}
+                  {tab === 'Installments' && (
+                    <RemittanceHistory plans={plans} />
+                  )}
+                </section>
+              )}
+
+              {(tab === 'Overview' || tab === 'Wallet') && (
+                <section className="mb-8">
+                  <div className="mb-4 flex items-end justify-between">
+                    <div>
+                      <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+                        Recent token activity
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-500">A clear view of your wallet top-ups.</p>
+                    </div>
+                    {tab === 'Overview' && (
+                      <button onClick={() => setTab('Wallet')} className="text-xs font-bold text-[#197b45]">
+                        Wallet details
+                      </button>
+                    )}
+                    {tab === 'Wallet' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void refreshTokenWallet()}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {busy ? 'Refreshing…' : 'Refresh status'}
+                      </button>
+                    )}
+                  </div>
+                  {transactions.length ? (
+                    <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+                      {transactions.slice(0, tab === 'Wallet' ? undefined : 4).map((transaction, index) => (
+                        <div
+                          key={transaction.id}
+                          className={`flex items-center gap-3 px-4 py-4 sm:px-5 ${
+                            index ? 'border-t border-slate-100' : ''
+                          }`}
+                        >
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eff8f1] text-[#25834d]">
+                            <ArrowDownLeft size={17} />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-slate-800">{transaction.planName} pack</p>
+                            <p className="mt-1 text-xs text-slate-400">{formatDate(transaction.createdAt)}</p>
+                          </div>
+                          <span className="text-right">
+                            <span className="block text-sm font-bold text-slate-800">
+                              +{transaction.tokensPurchased} tokens
+                            </span>
+                            <span className="text-xs text-slate-400">{formatNaira(transaction.amountNgn)}</span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <EmptyState
+                      icon={Wallet}
+                      title="Your wallet is ready"
+                      text="Pick a token pack to make your first top-up."
+                      action="Explore token packs"
+                      onAction={() => setBuyingTokens(true)}
+                    />
+                  )}
+                </section>
+              )}
+
+              {tab === 'Wallet' && (
+                <section className="mb-8 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                  <div className="mb-4">
+                    <h2 className="text-lg font-semibold tracking-tight text-slate-900">Token payment requests</h2>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">
+                      Tokens are credited only after an administrator confirms your payment receipt.
+                    </p>
+                  </div>
+                  {tokenPurchases.length ? (
+                    <div className="divide-y divide-slate-100">
+                      {tokenPurchases.map((payment) => (
+                        <div key={payment.id} className="flex flex-wrap items-center gap-3 py-4 first:pt-0 last:pb-0">
+                          <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${
+                            payment.status === 'APPROVED'
+                              ? 'bg-[#edf7ef] text-[#176b3e]'
+                              : payment.status === 'REJECTED'
+                                ? 'bg-rose-50 text-rose-600'
+                                : 'bg-amber-50 text-amber-600'
+                          }`}>
+                            {payment.status === 'APPROVED' ? <CheckCircle2 size={17} /> : <Clock3 size={17} />}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-slate-800">{payment.planName} pack · {payment.tokensPurchased} tokens</p>
+                            <p className="mt-1 text-xs text-slate-400">{formatNaira(payment.amountNgn)} · submitted {formatDate(payment.createdAt)}</p>
+                          </div>
+                          <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${
+                            payment.status === 'APPROVED'
+                              ? 'bg-[#edf7ef] text-[#176b3e]'
+                              : payment.status === 'REJECTED'
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-amber-50 text-amber-700'
+                          }`}>
+                            {payment.status === 'APPROVED' ? 'Confirmed · tokens credited' : payment.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">You have no token payment requests yet.</p>
+                  )}
+                </section>
+              )}
+
+              {tab === 'Wallet' && user.role === 'AGENT' && (
+                <section className="mb-8 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                  <div className="mb-4">
+                    <h2 className="text-lg font-semibold tracking-tight text-slate-900">Commission history</h2>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">
+                      2% of each approved plan amount from customers using your code.
+                    </p>
+                  </div>
+                  {agentCommissions.length ? (
+                    <div className="divide-y divide-slate-100">
+                      {agentCommissions.map((commission) => (
+                        <div key={commission.id} className="flex items-center gap-3 py-4 first:pt-0 last:pb-0">
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600">
+                            <Wallet size={17} />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-slate-800">{commission.customerName}</p>
+                            <p className="mt-1 text-xs text-slate-400">{formatDate(commission.createdAt)} · 2% commission</p>
+                          </div>
+                          <span className="text-sm font-bold text-[#176b3e]">+{formatNaira(commission.amountNgn)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">No commissions have been earned yet.</p>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+
+          {tab === 'Special Account' && (
+            <SpecialAccountSection token={token} />
+          )}
+
+          {tab === 'Profile' && (
+            <div className="space-y-5">
+              <ProfilePanel
+                user={user}
+                customerProfile={customerProfile}
+                onLogout={onLogout}
+              />
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                <h2 className="text-base font-semibold text-slate-900">Withdrawal / Claim</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">Submit an item or cash claim for Admin review. Your registered bank details are shared with the review team.</p>
+                <form onSubmit={submitWithdrawal} className="mt-5 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Withdrawal type
+                    <select value={withdrawalType} onChange={(event) => setWithdrawalType(event.target.value as 'ITEM' | 'CASH')} className="form-control mt-2">
+                      <option value="ITEM">Item Withdrawal</option>
+                      <option value="CASH">Cash Withdrawal</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Amount (₦)
+                    <input type="number" min="1" step="1" required value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} className="form-control mt-2" placeholder="Enter amount" />
+                  </label>
+                  <button disabled={busy || !approved} className="primary-button"><Banknote size={15} /> Claim</button>
+                </form>
+                {withdrawalRequests.length > 0 && (
+                  <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
+                    {withdrawalRequests.map((request) => (
+                      <div key={request.id} className="flex items-center justify-between gap-3 py-3 text-xs">
+                        <span className="font-semibold text-slate-700">{request.type} · {formatNaira(request.amountNgn)}</span>
+                        <span className={request.status === 'RELEASED' ? 'font-bold text-[#197b45]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+        </div>
+      </main>
+
+      <nav aria-label="Quick navigation" className="fixed bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-5 rounded-full border border-slate-200/80 bg-white/90 px-5 py-3 shadow-lg backdrop-blur-md lg:hidden">
+        <button onClick={() => setTab('Overview')} className={`text-xs font-bold ${tab === 'Overview' ? 'text-[#176b3e]' : 'text-slate-500'}`}>Home</button>
+        <button onClick={() => setTab('Shop')} aria-label="Open catalog" className="grid h-12 w-12 place-items-center rounded-full bg-[#16A34A] text-white shadow-md"><Plus size={22} /></button>
+        <button onClick={() => setTab('Special Account')} className={`text-xs font-bold ${tab === 'Special Account' ? 'text-[#176b3e]' : 'text-slate-500'}`}>Special</button>
+        <button onClick={() => setTab('Profile')} className={`text-xs font-bold ${tab === 'Profile' ? 'text-[#176b3e]' : 'text-slate-500'}`}>Profile</button>
+      </nav>
+
+      {monthlyDue && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="monthly-lock-title" className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
+            <div className="mb-5 flex items-start gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600"><Clock3 size={20} /></span>
+              <div>
+                <h2 id="monthly-lock-title" className="text-lg font-semibold text-slate-950">Monthly ₦2,000 service charge due</h2>
+                <p className="mt-1 text-sm leading-5 text-slate-500">Account access is paused until your payment is reviewed and approved.</p>
+              </div>
+            </div>
+            {bank ? (
+              <div className="mb-5 rounded-xl border border-slate-200 p-4">
+                <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Pay Gastine Supa Trade Limited</p>
+                <dl className="grid gap-3 sm:grid-cols-2">
+                  <div><dt className="text-[10px] text-slate-400">Account name</dt><dd className="mt-1 text-sm font-bold text-slate-800">{bank.accountName}</dd></div>
+                  <div><dt className="text-[10px] text-slate-400">Bank</dt><dd className="mt-1 text-sm font-bold text-slate-800">{bank.bankName}</dd></div>
+                  <div className="sm:col-span-2"><dt className="text-[10px] text-slate-400">Account number</dt><dd className="mt-1 flex items-center justify-between gap-2 text-sm font-bold text-slate-900">{bank.accountNumber}<button type="button" onClick={() => void copy(bank.accountNumber)} className="rounded-lg bg-slate-100 px-3 py-2 text-xs">Copy</button></dd></div>
+                </dl>
+              </div>
+            ) : <p role="alert" className="mb-5 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">Company payment details could not be loaded.</p>}
+            {monthlyPaymentPending ? (
+              <div className="rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-800">
+                <p>Your receipt is awaiting Admin review. Access will resume after approval.</p>
+                <button type="button" disabled={busy} onClick={() => void refreshMonthlyStatus()} className="mt-3 rounded-lg bg-white px-3 py-2 text-xs font-bold text-amber-800 disabled:opacity-50">{busy ? 'Checking…' : 'Check payment status'}</button>
+              </div>
+            ) : (
+              <form onSubmit={submitMonthlyPayment} className="space-y-4">
+                {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+                <label className="block text-xs font-semibold text-slate-700">Sender name<input required minLength={2} maxLength={100} value={monthlySenderName} onChange={(event) => setMonthlySenderName(event.target.value)} className="form-control mt-2" /></label>
+                <label className="block text-xs font-semibold text-slate-700">Transaction reference<input required minLength={3} maxLength={100} value={monthlyReference} onChange={(event) => setMonthlyReference(event.target.value)} className="form-control mt-2" /></label>
+                <label className="block text-xs font-semibold text-slate-700">Payment receipt<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setMonthlyReceipt(event.target.files?.[0] ?? null)} className="form-control mt-2" /></label>
+                <button disabled={busy || !monthlyReceipt || !bank} className="primary-button w-full">{busy ? 'Submitting…' : 'Submit receipt for review'} <ArrowRight size={16} /></button>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+
+      {selectedItem && (
+        <Modal title="Choose your payment plan" onClose={() => setSelectedItem(null)}>
+          <div className="mb-5 rounded-xl bg-[#f5f8f5] p-4">
+            <p className="text-xs font-semibold text-slate-500">{selectedItem.brand} · {selectedItem.category}</p>
+            <p className="mt-1 font-semibold text-slate-900">{selectedItem.model}</p>
+            <dl className="mt-3 space-y-1.5 border-t border-slate-200 pt-3 text-xs">
+              <div className="flex justify-between"><dt className="text-slate-500">Base amount</dt><dd className="font-semibold text-slate-700">{formatNaira(selectedItem.priceNgn)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">5% charge</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.ceil(selectedItem.priceNgn * 0.05))}</dd></div>
+              <div className="flex justify-between text-sm"><dt className="font-bold text-slate-800">Total payable balance</dt><dd className="font-bold text-[#176b3e]">{formatNaira(Math.ceil(selectedItem.priceNgn * 1.05))}</dd></div>
+            </dl>
+          </div>
+          <form onSubmit={createPlan} className="space-y-4">
+            <label className="block text-sm font-semibold text-slate-700">
+              Payment frequency
+              <select
+                value={frequency}
+                onChange={(event) => setFrequency(event.target.value as 'WEEKLY' | 'MONTHLY')}
+                className="form-control mt-2"
+              >
+                <option value="MONTHLY">Monthly</option>
+                <option value="WEEKLY">Weekly</option>
+              </select>
+            </label>
+            <label className="block text-sm font-semibold text-slate-700">
+              Number of payments
+              <select
+                value={periods}
+                onChange={(event) => setPeriods(Number(event.target.value))}
+                className="form-control mt-2"
+              >
+                {[3, 6, 12, 24].map((period) => (
+                  <option key={period} value={period}>{period} {frequency.toLowerCase()} payments</option>
+                ))}
+              </select>
+            </label>
+            <div className="flex items-center justify-between rounded-xl bg-[#edf7ef] px-4 py-3">
+              <span className="text-sm font-medium text-slate-600">Per payment</span>
+              <span className="text-sm font-bold text-[#176b3e]">
+                {formatNaira(Math.ceil(Math.ceil(selectedItem.priceNgn * 1.05) / periods))}
+              </span>
+            </div>
+            {bank ? (
+              <div className="rounded-xl border border-slate-200 p-3 text-xs">
+                <p className="font-bold text-slate-700">First payment to {bank.accountName}</p>
+                <p className="mt-1 text-slate-500">{bank.accountNumber} · {bank.bankName}</p>
+                <p className="mt-2 font-bold text-[#176b3e]">First installment: {formatNaira(Math.ceil(Math.ceil(selectedItem.priceNgn * 1.05) / periods))}</p>
+              </div>
+            ) : <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">Company payment details are unavailable.</p>}
+            <label className="block text-xs font-semibold text-slate-700">Sender name<input required minLength={2} maxLength={100} value={planSenderName} onChange={(event) => setPlanSenderName(event.target.value)} className="form-control mt-2" /></label>
+            <label className="block text-xs font-semibold text-slate-700">Transaction reference<input required minLength={2} maxLength={100} value={planPaymentReference} onChange={(event) => setPlanPaymentReference(event.target.value)} className="form-control mt-2" /></label>
+            <label className="block text-xs font-semibold text-slate-700">First payment receipt<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setPlanRequestReceipt(event.target.files?.[0] ?? null)} className="form-control mt-2" /></label>
+            <button disabled={busy || !planRequestReceipt || !bank} className="primary-button w-full">
+              {busy ? 'Submitting…' : 'Submit plan request'} <ArrowRight size={16} />
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {buyingTokens && (
+        <Modal title="Choose a token pack" onClose={() => setBuyingTokens(false)}>
+          <p className="mb-5 text-sm leading-6 text-slate-500">
+            Top up your Fair Buy wallet and keep your next plan moving.
+          </p>
+          <div className="space-y-3">
+            {tokenPlans.map((plan, index) => (
+              <button
+                key={plan.id}
+                disabled={busy}
+                onClick={() => {
+                  setSelectedTokenPlan(plan)
+                  setBuyingTokens(false)
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition hover:border-[#79ba8e] hover:bg-[#f7fbf8] disabled:opacity-60"
+              >
+                <span className="flex items-center gap-3">
+                  <span className={`grid h-10 w-10 place-items-center rounded-xl ${index === 2 ? 'bg-[#173d2d] text-white' : 'bg-[#eff8f1] text-[#237e4a]'}`}>
+                    <Sparkles size={18} />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-bold text-slate-800">{plan.name}</span>
+                    <span className="mt-1 block text-xs text-slate-500">{plan.tokens} tokens</span>
+                  </span>
+                </span>
+                <span className="text-sm font-bold text-slate-800">{formatNaira(plan.amountNgn)}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {selectedTokenPlan && (
+        <Modal title={`Pay for ${selectedTokenPlan.name} tokens`} onClose={() => setSelectedTokenPlan(null)}>
+          <div className="mb-5 rounded-xl bg-[#edf7ef] p-4">
+            <p className="text-sm font-bold text-[#176b3e]">{selectedTokenPlan.tokens} tokens</p>
+            <p className="mt-1 text-xs text-slate-600">Transfer exactly {formatNaira(selectedTokenPlan.amountNgn)} to the Fair Buy company account.</p>
+          </div>
+          {bank ? (
+            <div className="mb-5 rounded-xl border border-slate-200 p-4">
+              <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Company account</p>
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <dt className="text-[10px] text-slate-400">Bank</dt>
+                  <dd className="mt-1 text-sm font-semibold text-slate-800">{bank.bankName}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-slate-400">Account name</dt>
+                  <dd className="mt-1 text-sm font-semibold text-slate-800">{bank.accountName}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-[10px] text-slate-400">Account number</dt>
+                  <dd className="mt-1 flex items-center justify-between gap-3">
+                    <span className="text-lg font-bold tracking-wider text-slate-900">{bank.accountNumber}</span>
+                    <button type="button" onClick={() => void copy(bank.accountNumber)} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200">
+                      <Copy size={13} /> Copy
+                    </button>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          ) : (
+            <p role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+              Company bank details are unavailable. Please contact Fair Buy before making a payment.
+            </p>
+          )}
+          <form onSubmit={submitTokenPayment} className="space-y-4">
+            <p className="text-xs leading-5 text-slate-500">
+              After transferring, enter the payment details and upload your receipt. Your tokens remain pending until an administrator confirms payment.
+            </p>
+            <label className="block text-xs font-semibold text-slate-700">
+              Sender name
+              <input required minLength={2} maxLength={100} value={tokenSenderName} onChange={(event) => setTokenSenderName(event.target.value)} className="form-control mt-2" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              Transaction reference
+              <input required minLength={2} maxLength={100} value={tokenReference} onChange={(event) => setTokenReference(event.target.value)} className="form-control mt-2" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              Payment receipt
+              <input type="file" required accept="image/png,image/jpeg,image/webp" onChange={(event) => setTokenReceipt(event.target.files?.[0] ?? null)} className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]" />
+            </label>
+            <button disabled={busy || !tokenReceipt || !bank} className="primary-button w-full">
+              {busy ? 'Submitting receipt…' : 'Submit receipt for review'} <ArrowRight size={16} />
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {customerServiceOpen && customerServiceContact && (
+        <Modal
+          title="Customer Service & Contact"
+          onClose={() => {
+            setCustomerServiceOpen(false)
+            setCopiedContact('')
+            setContactCopyError('')
+          }}
+        >
+          <div className="mb-5 rounded-xl bg-[#f3f7f3] p-4">
+            <p className="text-sm font-bold text-slate-900">{customerServiceContact.companyName}</p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">Contact our customer care team for help with your Fair Buy account.</p>
+          </div>
+          <div className="space-y-3">
+            {customerServiceContact.phones.map(({ label, number }) => (
+              <div key={number} className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold text-slate-500">{label}</p>
+                  <a href={`tel:${number}`} className="mt-1 inline-block text-sm font-bold text-[#176b3e]">{number}</a>
+                  {copiedContact === number && <p role="status" className="mt-1 text-[11px] text-[#176b3e]">Copied to clipboard.</p>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void copyContact(number)}
+                  aria-label={`Copy ${label}`}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200"
+                >
+                  <Copy size={14} /> Copy
+                </button>
+              </div>
+            ))}
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold text-slate-500">{customerServiceContact.email.label}</p>
+                <a href={`mailto:${customerServiceContact.email.address}`} className="mt-1 inline-block break-all text-sm font-bold text-[#176b3e]">{customerServiceContact.email.address}</a>
+                {copiedContact === customerServiceContact.email.address && <p role="status" className="mt-1 text-[11px] text-[#176b3e]">Copied to clipboard.</p>}
+              </div>
+              <button
+                type="button"
+                onClick={() => void copyContact(customerServiceContact.email.address)}
+                aria-label={`Copy ${customerServiceContact.email.label}`}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200"
+              >
+                <Copy size={14} /> Copy
+              </button>
+            </div>
+          </div>
+          {contactCopyError && <p role="alert" className="mt-3 text-xs text-rose-700">{contactCopyError}</p>}
+        </Modal>
+      )}
+
+      {remittancePlan && (
+        <Modal title="Log a remittance" onClose={() => setRemittancePlan(null)}>
+          <p className="mb-4 text-sm leading-6 text-slate-500">
+            Submit your payment receipt for <strong>{remittancePlan.item.brand} {remittancePlan.item.model}</strong>.
+          </p>
+          <p className="mb-4 rounded-xl bg-[#edf7ef] px-4 py-3 text-sm font-semibold text-[#176b3e]">
+            Amount due: {formatNaira(
+              Math.min(
+                remittancePlan.amountPerPeriodNgn,
+                remittancePlan.totalPriceNgn -
+                  remittancePlan.amountRemittedNgn -
+                  remittancePlan.remittances
+                    .filter((entry) => entry.status === 'PENDING')
+                    .reduce((sum, entry) => sum + entry.amountNgn, 0),
+              ),
+            )}
+          </p>
+          <form onSubmit={submitRemittance} className="space-y-4">
+            <label className="block text-sm font-semibold text-slate-700">
+              Payment receipt
+              <input
+                type="file"
+                required
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(event) => setRemittanceReceipt(event.target.files?.[0] ?? null)}
+                className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]"
+              />
+            </label>
+            <button disabled={busy || !remittanceReceipt} className="primary-button w-full">
+              {busy ? 'Submitting…' : 'Submit remittance'} <ArrowRight size={16} />
+            </button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function ProfilePanel({
+  user,
+  customerProfile,
+  onLogout,
+}: {
+  user: User
+  customerProfile: CustomerProfile | null | undefined
+  onLogout: () => void
+}) {
+  const accountFields = [
+    { label: 'Full name', value: user.fullName },
+    { label: 'Email address', value: user.email },
+    { label: 'Username', value: user.username || 'Not set' },
+    { label: 'Account ID', value: user.id },
+    { label: 'Account role', value: formatProfileValue(user.role) },
+    { label: 'Activation status', value: formatProfileValue(user.activationStatus) },
+    { label: 'Token balance', value: user.tokenBalance.toLocaleString('en-NG') },
+    { label: 'Account created', value: formatDate(user.createdAt) },
+  ]
+
+  return (
+    <div className="space-y-5">
+      <section className="flex flex-col gap-5 rounded-2xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
+        <div className="flex items-center gap-4">
+          <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#edf7ef] text-lg font-bold text-[#176b3e]">
+            {user.fullName
+              .split(' ')
+              .map((part) => part[0])
+              .slice(0, 2)
+              .join('')
+              .toUpperCase()}
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-slate-950">{user.fullName}</h2>
+            <p className="mt-1 text-sm text-slate-500">{user.email}</p>
+            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#edf7ef] px-2.5 py-1 text-[10px] font-bold text-[#176b3e]">
+              <ShieldCheck size={12} /> Read-only profile
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:self-auto"
+        >
+          <LogOut size={16} /> Log out
+        </button>
+      </section>
+
+      <ProfileSection title="Account information" fields={accountFields} />
+
+      {customerProfile === undefined ? (
+        <section className="rounded-2xl border border-slate-100 bg-white p-6 text-sm text-slate-500">
+          Loading your registration details…
+        </section>
+      ) : customerProfile ? (
+        <div className="grid gap-5 xl:grid-cols-2">
+          <ProfileSection
+            title="Personal details"
+            fields={[
+              { label: 'Gender', value: formatProfileValue(customerProfile.gender) },
+              { label: 'Date of birth', value: customerProfile.dateOfBirth },
+              { label: 'Phone number', value: customerProfile.phoneNumber },
+              { label: 'Residential address', value: customerProfile.residentialAddress },
+              { label: 'State of origin', value: customerProfile.stateOfOrigin },
+              { label: 'Marital status', value: formatProfileValue(customerProfile.maritalStatus) },
+            ]}
+          />
+          <ProfileSection
+            title="Next of kin"
+            fields={[
+              { label: 'Full name', value: customerProfile.nextOfKinName },
+              { label: 'Phone number', value: customerProfile.nextOfKinPhone },
+              { label: 'Relationship', value: customerProfile.nextOfKinRelationship },
+            ]}
+          />
+          <ProfileSection
+            title="Bank information"
+            fields={[
+              { label: 'Account name', value: customerProfile.bankAccountName },
+              { label: 'Bank name', value: customerProfile.bankName },
+              { label: 'Account number', value: customerProfile.bankAccountNumber },
+            ]}
+          />
+          <ProfileSection
+            title="Registration details"
+            fields={[
+              { label: 'Agent/Marketer code', value: customerProfile.agentMarketerCode },
+            ]}
+          />
+        </div>
+      ) : (
+        <section className="rounded-2xl border border-slate-100 bg-white p-6">
+          <h3 className="text-sm font-semibold text-slate-900">Registration details</h3>
+          <p className="mt-2 text-sm leading-6 text-slate-500">
+            No additional registration details are associated with this account.
+          </p>
+        </section>
+      )}
+
+      <p className="px-1 text-xs leading-5 text-slate-400">
+        Profile details are read-only. Contact Fair Buy support if any information needs to be corrected.
+      </p>
+    </div>
+  )
+}
+
+function ProfileSection({
+  title,
+  fields,
+}: {
+  title: string
+  fields: { label: string; value: string }[]
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+      <h3 className="mb-4 text-sm font-semibold text-slate-900">{title}</h3>
+      <dl className="grid gap-x-6 sm:grid-cols-2">
+        {fields.map((field) => (
+          <div key={field.label} className="border-t border-slate-100 py-3 first:border-t-0">
+            <dt className="text-[11px] font-medium text-slate-400">{field.label}</dt>
+            <dd className="mt-1 break-words text-sm font-semibold text-slate-700">{field.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
+function formatProfileValue(value: string) {
+  return value
+    .toLowerCase()
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
+function ActivationCard({
+  status,
+  bank,
+  isFormOpen,
+  setIsFormOpen,
+  senderName,
+  setSenderName,
+  reference,
+  setReference,
+  receipt,
+  setReceipt,
+  busy,
+  onSubmit,
+  onCopy,
+}: {
+  status: User['activationStatus']
+  bank: BankDetails | null
+  isFormOpen: boolean
+  setIsFormOpen: (open: boolean) => void
+  senderName: string
+  setSenderName: (name: string) => void
+  reference: string
+  setReference: (reference: string) => void
+  receipt: File | null
+  setReceipt: (file: File | null) => void
+  busy: boolean
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void
+  onCopy: (value: string) => void
+}) {
+  const pending = status === 'PENDING_APPROVAL'
+  return (
+    <section className={`mb-8 overflow-hidden rounded-[1.4rem] border ${pending ? 'border-amber-200 bg-[#fffaf0]' : 'border-[#cfe6d5] bg-white'}`}>
+      <div className="grid lg:grid-cols-[1fr_.85fr]">
+        <div className="p-5 sm:p-7">
+          <div className="flex items-start gap-4">
+            <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${pending ? 'bg-amber-100 text-amber-700' : 'bg-[#eaf7ee] text-[#197b45]'}`}>
+              {pending ? <Clock3 size={21} /> : <ShieldCheck size={21} />}
+            </span>
+            <div>
+              <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-[.12em] ${pending ? 'bg-amber-100 text-amber-800' : 'bg-[#edf7ef] text-[#176b3e]'}`}>
+                {pending ? 'Under review' : 'One-time activation'}
+              </span>
+              <h2 className="mt-3 text-xl font-semibold tracking-tight text-slate-950">
+                {pending ? 'We’re reviewing your payment' : 'Activate your Fair Buy account'}
+              </h2>
+              <p className="mt-2 max-w-lg text-sm leading-6 text-slate-600">
+                {pending
+                  ? 'Your ₦2,000 receipt is with our team. Shopping, tokens, and installment plans will unlock as soon as it’s approved.'
+                  : 'Make a one-time ₦2,000 payment to activate your account and unlock the full Fair Buy experience.'}
+              </p>
+            </div>
+          </div>
+          {!pending && (
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <BankField label="Bank name" value={bank?.bankName ?? 'Loading…'} onCopy={onCopy} />
+              <BankField label="Account name" value={bank?.accountName ?? 'Loading…'} onCopy={onCopy} />
+              <BankField label="Account number" value={bank?.accountNumber ?? 'Loading…'} onCopy={onCopy} />
+              <div className="rounded-xl border border-slate-100 bg-[#f7faf7] px-4 py-3">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Activation fee</p>
+                <p className="mt-1 text-sm font-bold text-slate-800">₦2,000 <span className="text-xs font-medium text-slate-400">one-time</span></p>
+              </div>
+            </div>
+          )}
+          {!pending && (
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsFormOpen(!isFormOpen)}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#15803d]"
+              >
+                {isFormOpen ? 'Close form' : 'Paid'} {isFormOpen ? <X size={16} /> : <Check size={16} />}
+              </button>
+              <p className="text-xs text-slate-400">Have you sent the ₦2,000 activation payment?</p>
+            </div>
+          )}
+          {isFormOpen && !pending && (
+            <form onSubmit={onSubmit} className="mt-5 grid gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
+              <label className="block text-sm font-semibold text-slate-700">
+                Sender name
+                <input required minLength={2} value={senderName} onChange={(event) => setSenderName(event.target.value)} className="form-control mt-2" placeholder="Name on the transfer" />
+              </label>
+              <label className="block text-sm font-semibold text-slate-700">
+                Transaction reference
+                <input required minLength={3} value={reference} onChange={(event) => setReference(event.target.value)} className="form-control mt-2" placeholder="Payment reference" />
+              </label>
+              <label className="block text-sm font-semibold text-slate-700 sm:col-span-2">
+                Receipt image <span className="font-normal text-slate-400">(JPEG, PNG or WebP · max 5 MB)</span>
+                <input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setReceipt(event.target.files?.[0] ?? null)} className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]" />
+                {receipt && <span className="mt-1 block text-xs font-medium text-[#176b3e]">{receipt.name}</span>}
+              </label>
+              <button disabled={busy || !bank} className="primary-button sm:col-span-2">
+                {busy ? 'Submitting receipt…' : 'Submit for review'} <ArrowRight size={16} />
+              </button>
+            </form>
+          )}
+        </div>
+        {!pending && (
+          <div className="relative hidden overflow-hidden bg-[#173d2d] p-7 text-white lg:flex lg:flex-col lg:justify-between">
+            <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full border border-white/10" />
+            <div className="absolute -bottom-28 -left-20 h-60 w-60 rounded-full bg-[#22573d] blur-2xl" />
+            <div className="relative">
+              <p className="text-xs font-semibold uppercase tracking-[.16em] text-emerald-100/70">Your Fair Buy journey</p>
+              <h3 className="mt-4 max-w-xs text-2xl font-semibold leading-snug tracking-tight">
+                Start with one small step. Unlock a lot more.
+              </h3>
+            </div>
+            <div className="relative space-y-4">
+              {['Browse trusted essentials', 'Build your token wallet', 'Pay over time, your way'].map((feature, index) => (
+                <div key={feature} className="flex items-center gap-3 text-sm text-emerald-50/90">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[#b8f1ce]">{index + 1}</span>
+                  {feature}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function BankField({ label, value, onCopy }: { label: string; value: string; onCopy: (value: string) => void }) {
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white px-4 py-3">
+      <div className="min-w-0">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+        <p className="mt-1 truncate text-sm font-bold text-slate-800">{value}</p>
+      </div>
+      {value !== 'Loading…' && (
+        <button type="button" onClick={() => void onCopy(value)} aria-label={`Copy ${label}`} className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-[#edf7ef] hover:text-[#197b45]">
+          <Copy size={15} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+function SummaryCard({
+  icon: Icon,
+  label,
+  value,
+  footnote,
+  tone,
+}: {
+  icon: typeof Wallet
+  label: string
+  value: string
+  footnote: string
+  tone: 'green' | 'blue' | 'amber'
+}) {
+  const tones = {
+    green: 'bg-[#edf7ef] text-[#197b45]',
+    blue: 'bg-blue-50 text-blue-600',
+    amber: 'bg-amber-50 text-amber-600',
+  }
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold text-slate-500">{label}</p>
+        <span className={`grid h-9 w-9 place-items-center rounded-xl ${tones[tone]}`}>
+          <Icon size={17} />
+        </span>
+      </div>
+      <p className="mt-4 text-2xl font-semibold tracking-tight text-slate-950">{value}</p>
+      <p className="mt-1.5 text-xs text-slate-400">{footnote}</p>
+    </div>
+  )
+}
+
+function CatalogCard({ item, onSelect }: { item: CatalogItem; onSelect: () => void }) {
+  const Icon = item.category.toLowerCase().includes('tv') ? Smartphone : Package
+  return (
+    <article className="group overflow-hidden rounded-2xl border border-slate-100 bg-white transition hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-24px_rgba(27,71,44,.3)]">
+      <div className="relative flex h-36 items-center justify-center bg-gradient-to-br from-[#f3f7f3] to-[#e9f1ea]">
+        {item.imageUrl ? (
+          <img src={item.imageUrl} alt={`${item.brand} ${item.model}`} className="h-full w-full object-contain p-3" />
+        ) : (
+          <span className="grid h-16 w-16 place-items-center rounded-[1.3rem] border border-white/80 bg-white/70 text-[#35794f] shadow-sm">
+            <Icon size={29} strokeWidth={1.5} />
+          </span>
+        )}
+        <span className="absolute left-4 top-4 z-10 rounded-full bg-white/85 px-2.5 py-1 text-[10px] font-bold text-slate-500">
+          {item.category}
+        </span>
+        {item.inStock ? (
+          <span className="absolute right-4 top-4 z-10 flex items-center gap-1 text-[10px] font-semibold text-[#197b45]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" /> In stock
+          </span>
+        ) : (
+          <span className="absolute right-4 top-4 z-10 text-[10px] font-semibold text-slate-400">Out of stock</span>
+        )}
+      </div>
+      <div className="p-4">
+        <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#22804a]">{item.brand} · {item.inchesOrSize} · {item.condition}</p>
+        <h3 className="mt-1.5 truncate text-sm font-semibold text-slate-900">{item.model}</h3>
+        <p className="mt-1.5 line-clamp-2 min-h-9 text-xs leading-5 text-slate-500">{item.specs}</p>
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-4">
+          <div>
+            <p className="text-[10px] text-slate-400">From</p>
+            <p className="mt-0.5 text-base font-bold text-slate-900">{formatNaira(item.priceNgn)}</p>
+          </div>
+          <button
+            disabled={!item.inStock}
+            onClick={onSelect}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#edf7ef] px-3 py-2 text-xs font-bold text-[#176b3e] transition hover:bg-[#dff0e3] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            View plan <ChevronRight size={14} />
+          </button>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: () => void }) {
+  const percent = Math.min(100, Math.round((plan.amountRemittedNgn / plan.totalPriceNgn) * 100))
+  const pending = plan.remittances
+    .filter((entry) => entry.status === 'PENDING')
+    .reduce((sum, entry) => sum + entry.amountNgn, 0)
+  const nextPayment = Math.min(
+    plan.amountPerPeriodNgn,
+    plan.totalPriceNgn - plan.amountRemittedNgn - pending,
+  )
+  return (
+    <article className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#f0f6f1] text-[#267749]">
+            <Package size={20} />
+          </span>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">{plan.item.brand} {plan.item.model}</h3>
+            <p className="mt-1 text-xs text-slate-400">{plan.item.category} · {plan.frequency.toLowerCase()} plan</p>
+          </div>
+        </div>
+        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-slate-100 text-slate-500'}`}>
+          {plan.status === 'ACTIVE' ? 'In progress' : 'Completed'}
+        </span>
+      </div>
+      <div className="mt-6">
+        <div className="mb-2 flex items-center justify-between text-xs">
+          <span className="font-semibold text-slate-700">{formatNaira(plan.amountRemittedNgn)} <span className="font-normal text-slate-400">remitted</span></span>
+          <span className="text-slate-500">{percent}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-full rounded-full bg-[#16A34A] transition-all" style={{ width: `${percent}%` }} />
+        </div>
+        <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+          <span>of {formatNaira(plan.totalPriceNgn)}</span>
+          <span>{Math.max(0, plan.totalPeriods - plan.periodsPaid)} {plan.frequency === 'WEEKLY' ? 'weeks' : 'months'} remaining</span>
+        </div>
+      </div>
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+        <div>
+          <p className="text-[10px] text-slate-400">Next remittance</p>
+          <p className="mt-0.5 text-sm font-bold text-slate-800">
+            {plan.status === 'ACTIVE' ? (pending ? 'Under review' : formatNaira(nextPayment)) : 'All paid'}
+          </p>
+        </div>
+        {plan.status === 'ACTIVE' && (
+          pending ? (
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
+              <Clock3 size={13} /> Receipt pending
+            </span>
+          ) : (
+            <button onClick={onRemit} className="inline-flex items-center gap-1.5 rounded-lg bg-[#16A34A] px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-[#15803d]">
+              Log payment <ArrowRight size={14} />
+            </button>
+          )
+        )}
+      </div>
+    </article>
+  )
+}
+
+function RemittanceHistory({ plans }: { plans: InstallmentPlan[] }) {
+  const remittances = plans
+    .flatMap((plan) =>
+      plan.remittances.map((remittance) => ({
+        ...remittance,
+        item: `${plan.item.brand} ${plan.item.model}`,
+      })),
+    )
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  if (!remittances.length) return null
+  return (
+    <div className="mt-7">
+      <h3 className="mb-3 text-sm font-semibold text-slate-800">Remittance history</h3>
+      <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+        {remittances.map((entry, index) => (
+          <div key={entry.id} className={`flex items-center gap-3 px-4 py-3.5 sm:px-5 ${index ? 'border-t border-slate-100' : ''}`}>
+            <span className={`grid h-9 w-9 place-items-center rounded-xl ${entry.status === 'CONFIRMED' ? 'bg-[#edf7ef] text-[#197b45]' : 'bg-amber-50 text-amber-600'}`}>
+              {entry.status === 'CONFIRMED' ? <CheckCircle2 size={16} /> : <Clock3 size={16} />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-slate-800">{entry.item}</p>
+              <p className="mt-1 text-[10px] text-slate-400">{formatDate(entry.createdAt)}</p>
+            </div>
+            <span className="text-right">
+              <span className="block text-xs font-bold text-slate-800">{formatNaira(entry.amountNgn)}</span>
+              <span className={`text-[10px] ${entry.status === 'CONFIRMED' ? 'text-[#197b45]' : 'text-amber-600'}`}>{entry.status === 'CONFIRMED' ? 'Confirmed' : 'Under review'}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function EmptyState({
+  icon: Icon,
+  title,
+  text,
+  action,
+  onAction,
+}: {
+  icon: typeof Wallet
+  title: string
+  text: string
+  action: string
+  onAction: () => void
+}) {
+  return (
+    <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-10 text-center">
+      <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-[#eff7f0] text-[#197b45]">
+        <Icon size={21} />
+      </span>
+      <h3 className="mt-4 text-sm font-bold text-slate-800">{title}</h3>
+      <p className="mx-auto mt-1.5 max-w-sm text-xs leading-5 text-slate-500">{text}</p>
+      <button onClick={onAction} className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#197b45]">
+        {action} <ArrowRight size={14} />
+      </button>
+    </div>
+  )
+}
+
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]">
+      <section role="dialog" aria-modal="true" className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl sm:p-7">
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <h2 className="text-lg font-semibold tracking-tight text-slate-950">{title}</h2>
+          <button onClick={onClose} aria-label="Close dialog" className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800">
+            <X size={19} />
+          </button>
+        </div>
+        {children}
+      </section>
+    </div>
+  )
+}

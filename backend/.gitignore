@@ -1,0 +1,8 @@
+.env
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+uploads/
+node_modules/
+dist/
+drizzle/
