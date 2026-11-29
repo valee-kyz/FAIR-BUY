@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { AuthenticatedImage } from '../components/AuthenticatedImage'
 import SpecialAccountAdminSection from '../components/SpecialAccountAdminSection'
+import { InstallAppButton } from '../components/InstallAppButton'
 import { api, formatDate, formatNaira } from '../lib/api'
 import type {
   ActivationPayment,
@@ -686,6 +687,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <InstallAppButton />
             <span className="hidden items-center gap-2 rounded-full bg-[#edf7ef] px-3 py-2 text-xs font-bold text-[#176b3e] sm:inline-flex">
               <ShieldCheck size={14} /> Administrator
             </span>

@@ -1,0 +1,4 @@
+project_id = "fair-buy"
+
+[functions.api]
+verify_jwt = false

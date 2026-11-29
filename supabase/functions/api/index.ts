@@ -1,0 +1,1699 @@
+import { create, verify } from 'https://deno.land/x/djwt@v3.0.2/mod.ts'
+import { hash, compare } from 'npm:bcryptjs@3.0.2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { z } from 'npm:zod@3.24.2'
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey',
+}
+
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const JWT_SECRET = Deno.env.get('JWT_SECRET') ?? 'fair-buy-portal-secret-key-change-me'
+
+type UserRole = 'USER' | 'CUSTOMER' | 'AGENT' | 'ADMIN'
+type AuthClaims = { userId: string; role: UserRole }
+
+function adminDb(): SupabaseClient {
+  return createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+}
+
+type Json = Record<string, unknown>
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function fail(message: string, status: number, code?: string): Response {
+  return json(code ? { error: message, code } : { error: message }, status)
+}
+
+function uuid(): string {
+  return crypto.randomUUID()
+}
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+const SPECIAL_ACCOUNT_CREDIT_RATE = 0.005
+const AGENT_COMMISSION_RATE = 0.02
+
+const pinCharacters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+
+function generateSpecialAccountPin(): string {
+  let characters: string[]
+  do {
+    characters = Array.from({ length: 6 }, () => pinCharacters[Math.floor(Math.random() * pinCharacters.length)])
+  } while (
+    !characters.some((character) => /[A-Z]/.test(character)) ||
+    !characters.some((character) => /[0-9]/.test(character))
+  )
+  return characters.join('')
+}
+
+function calculateInstallmentCredit(amountNgn: number): number {
+  return Math.round(amountNgn * SPECIAL_ACCOUNT_CREDIT_RATE * 100) / 100
+}
+
+function calculateAgentPlanCommission(planAmountNgn: number): number {
+  return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
+}
+
+async function createToken(claims: AuthClaims): Promise<string> {
+  return await create(
+    { alg: 'HS256', typ: 'JWT' },
+    { role: claims.role, sub: claims.userId, exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60, iat: Math.floor(Date.now() / 1000) },
+    JWT_SECRET,
+  )
+}
+
+async function verifyAuth(header: string | null): Promise<AuthClaims | null> {
+  if (!header?.startsWith('Bearer ')) return null
+  const token = header.slice(7)
+  try {
+    const [payload] = await verify(token, JWT_SECRET, 'HS256')
+    const sub = payload.sub
+    const role = payload.role
+    if (typeof sub !== 'string' || typeof role !== 'string') return null
+    if (!['USER', 'CUSTOMER', 'AGENT', 'ADMIN'].includes(role)) return null
+    return { userId: sub, role: role as UserRole }
+  } catch {
+    return null
+  }
+}
+
+function safeUser(row: Record<string, unknown>): Record<string, unknown> {
+  const { password_hash: _passwordHash, ...rest } = row
+  return rest
+}
+
+function mapUser(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    username: row.username,
+    role: row.role,
+    activationStatus: row.activation_status,
+    tokenBalance: row.token_balance,
+    agentCode: row.agent_code,
+    commissionBalanceNgn: row.commission_balance_ngn,
+    specialAccountUnlocked: row.special_account_unlocked,
+    specialAccountBalanceNgn: Number(row.special_account_balance_ngn ?? 0),
+    monthlyChargeDueAt: row.monthly_charge_due_at,
+    createdAt: row.created_at,
+  }
+}
+
+function mapPayment(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    amountNgn: row.amount_ngn,
+    senderName: row.sender_name,
+    paymentReference: row.payment_reference,
+    receiptUrl: row.receipt_url,
+    status: row.status,
+    reviewedByAdminId: row.reviewed_by_admin_id,
+    reviewedAt: row.reviewed_at,
+    createdAt: row.created_at,
+  }
+}
+
+function mapPlanRequest(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    catalogItemId: row.catalog_item_id,
+    frequency: row.frequency,
+    totalPriceNgn: row.total_price_ngn,
+    totalPeriods: row.total_periods,
+    amountPerPeriodNgn: row.amount_per_period_ngn,
+    senderName: row.sender_name,
+    paymentReference: row.payment_reference,
+    receiptUrl: row.receipt_url,
+    status: row.status,
+    reviewedByAdminId: row.reviewed_by_admin_id,
+    reviewedAt: row.reviewed_at,
+    createdAt: row.created_at,
+  }
+}
+
+function mapRemittance(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    installmentPlanId: row.installment_plan_id,
+    amountNgn: row.amount_ngn,
+    receiptUrl: row.receipt_url,
+    status: row.status,
+    createdAt: row.created_at,
+  }
+}
+
+function mapCatalogItem(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    category: row.category,
+    brand: row.brand,
+    model: row.model,
+    inchesOrSize: row.inches_or_size,
+    condition: row.condition,
+    priceNgn: row.price_ngn,
+    specs: row.specs,
+    imageUrl: row.image_url,
+    inStock: row.in_stock,
+    createdAt: row.created_at,
+  }
+}
+
+function mapProfile(row: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!row) return null
+  return {
+    userId: row.user_id,
+    gender: row.gender,
+    dateOfBirth: row.date_of_birth,
+    phoneNumber: row.phone_number,
+    residentialAddress: row.residential_address,
+    stateOfOrigin: row.state_of_origin,
+    maritalStatus: row.marital_status,
+    nextOfKinName: row.next_of_kin_name,
+    nextOfKinPhone: row.next_of_kin_phone,
+    nextOfKinRelationship: row.next_of_kin_relationship,
+    bankAccountName: row.bank_account_name,
+    bankName: row.bank_name,
+    bankAccountNumber: row.bank_account_number,
+    agentMarketerCode: row.agent_marketer_code,
+  }
+}
+
+async function getSetting(db: SupabaseClient, key: string): Promise<Record<string, unknown> | null> {
+  const { data, error } = await db.from('app_settings').select('*').eq('key', key).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+async function getStoredFile(db: SupabaseClient, path: string): Promise<Blob | null> {
+  const { data, error } = await db.storage.from('uploads').download(path)
+  if (error) return null
+  return data
+}
+
+const CUSTOMER_SERVICE_CONTACT = {
+  companyName: 'Gastine Supa Trade Limited',
+  phones: [
+    { label: 'Customer Care Phone 1', number: '08108624996' },
+    { label: 'Customer Care Phone 2', number: '08103255249' },
+  ],
+  email: { label: 'Email (Gmail)', address: 'gastinesupatrade@gmail.com' },
+}
+
+const tokenPlans = [
+  { id: 'starter', name: 'Starter', tokens: 10, amountNgn: 2000 },
+  { id: 'plus', name: 'Plus', tokens: 30, amountNgn: 5000 },
+  { id: 'pro', name: 'Pro', tokens: 75, amountNgn: 10000 },
+]
+
+const registerSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  gender: z.enum(['FEMALE', 'MALE', 'OTHER', 'PREFER_NOT_TO_SAY']),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  phoneNumber: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/),
+  email: z.string().email(),
+  residentialAddress: z.string().trim().min(5).max(300),
+  stateOfOrigin: z.string().trim().min(2).max(60),
+  maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'SEPARATED']),
+  nextOfKinName: z.string().trim().min(2).max(100),
+  nextOfKinPhone: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/),
+  nextOfKinRelationship: z.string().trim().min(2).max(60),
+  bankAccountName: z.string().trim().min(2).max(100),
+  bankName: z.string().trim().min(2).max(100),
+  bankAccountNumber: z.string().trim().regex(/^\d{10}$/),
+  username: z.string().trim().min(3).max(32).regex(/^[a-zA-Z0-9._-]+$/).transform((value) => value.toLowerCase()),
+  password: z.string().min(8).max(128),
+  confirmPassword: z.string().min(8).max(128),
+  agentMarketerCode: z.string().regex(/^\d{4}$/),
+  accountType: z.enum(['CUSTOMER', 'AGENT']).default('CUSTOMER'),
+  agentCode: z.string().regex(/^[0-9]{4}$/).optional(),
+}).refine((data) => data.password === data.confirmPassword, {
+  message: 'Passwords do not match.',
+}).refine((data) => data.accountType !== 'AGENT' || Boolean(data.agentCode && data.agentCode !== '0000'), {
+  message: 'Agents must choose a unique four-digit code other than 0000.',
+}).refine((data) => data.accountType !== 'CUSTOMER' || !data.agentCode, {
+  message: 'Only agents may register an agent code.',
+})
+
+Deno.serve(async (req: Request): Promise<Response> => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 200, headers: corsHeaders })
+  }
+
+  const url = new URL(req.url)
+  const path = url.pathname.replace(/^.*\/functions\/v1\/api\/?/, '/').replace(/\/+$/, '') || '/'
+  const db = adminDb()
+
+  try {
+    // ---------- health ----------
+    if (path === '/health' && req.method === 'GET') {
+      return json({ status: 'ok' })
+    }
+
+    // ---------- public settings ----------
+    if (path === '/settings/terms' && req.method === 'GET') {
+      const setting = await getSetting(db, 'TERMS_AND_CONDITIONS')
+      if (!setting) return fail('Terms and conditions are not configured yet.', 503)
+      return json({ content: setting.content, updatedAt: setting.updated_at })
+    }
+    if (path === '/settings/activation-bank' && req.method === 'GET') {
+      const setting = await getSetting(db, 'ACTIVATION_BANK_DETAILS')
+      if (!setting) return fail('Activation bank details are not configured yet.', 503)
+      try {
+        return json(JSON.parse(setting.content))
+      } catch {
+        return fail('Activation bank details are misconfigured.', 503)
+      }
+    }
+    if (path === '/settings/contact' && req.method === 'GET') {
+      const setting = await getSetting(db, 'CUSTOMER_SERVICE_CONTACT')
+      return json(setting ? JSON.parse(setting.content) : CUSTOMER_SERVICE_CONTACT)
+    }
+
+    // ---------- catalog (public read) ----------
+    if (path === '/catalog' && req.method === 'GET') {
+      const category = url.searchParams.get('category') ?? undefined
+      let query = db.from('catalog_items').select('*').order('category').order('brand')
+      if (category) query = query.eq('category', category)
+      const { data, error } = await query
+      if (error) throw error
+      return json({ items: (data ?? []).map(mapCatalogItem) })
+    }
+
+    // ---------- auth ----------
+    if (path === '/auth/register' && req.method === 'POST') {
+      const parsed = registerSchema.safeParse(await req.json())
+      if (!parsed.success) {
+        return fail('Check the registration details and make sure both password fields match.', 400)
+      }
+      const registration = parsed.data
+      const email = registration.email.trim().toLowerCase()
+
+      let referringAgent: { id: string } | null = null
+      if (registration.agentMarketerCode !== '0000') {
+        const { data } = await db
+          .select('id')
+          .from('users')
+          .eq('agent_code', registration.agentMarketerCode)
+          .eq('role', 'AGENT')
+          .maybeSingle()
+        referringAgent = data
+        if (!referringAgent) {
+          return fail('Agent/Marketer Code is not registered. Use 0000 for the default Admin code.', 400)
+        }
+      }
+      if (registration.accountType === 'AGENT') {
+        const { data: existingAgent } = await db
+          .select('id')
+          .from('users')
+          .eq('agent_code', registration.agentCode!)
+          .maybeSingle()
+        if (existingAgent) {
+          return fail('That agent code is already assigned. Choose another four-digit code.', 409)
+        }
+      }
+      const { data: existing } = await db
+        .select('id')
+        .from('users')
+        .or(`email.eq.${email},username.eq.${registration.username}`)
+        .maybeSingle()
+      if (existing) {
+        return fail('An account with this email or username already exists.', 409)
+      }
+
+      const userId = uuid()
+      const { data: user, error: userError } = await db
+        .from('users')
+        .insert({
+          id: userId,
+          full_name: registration.fullName,
+          email,
+          username: registration.username,
+          password_hash: await hash(registration.password, 12),
+          role: registration.accountType === 'AGENT' ? 'AGENT' : 'CUSTOMER',
+          activation_status: 'UNPAID',
+          token_balance: 0,
+          agent_code: registration.accountType === 'AGENT' ? registration.agentCode! : null,
+          commission_balance_ngn: 0,
+          monthly_charge_due_at: null,
+          created_at: nowIso(),
+        })
+        .select()
+        .single()
+      if (userError || !user) throw userError ?? new Error('User insert failed')
+      const { error: profileError } = await db.from('customer_profiles').insert({
+        user_id: userId,
+        gender: registration.gender,
+        date_of_birth: registration.dateOfBirth,
+        phone_number: registration.phoneNumber,
+        residential_address: registration.residentialAddress,
+        state_of_origin: registration.stateOfOrigin,
+        marital_status: registration.maritalStatus,
+        next_of_kin_name: registration.nextOfKinName,
+        next_of_kin_phone: registration.nextOfKinPhone,
+        next_of_kin_relationship: registration.nextOfKinRelationship,
+        bank_account_name: registration.bankAccountName,
+        bank_name: registration.bankName,
+        bank_account_number: registration.bankAccountNumber,
+        agent_marketer_code: registration.agentMarketerCode,
+      })
+      if (profileError) throw profileError
+      return json({
+        token: await createToken({ userId, role: user.role }),
+        user: mapUser(user),
+      }, 201)
+    }
+
+    if ((path === '/auth/login' || path === '/admin/login') && req.method === 'POST') {
+      const adminOnly = path === '/admin/login'
+      const body = await req.json() as { identifier?: string; email?: string; password?: string }
+      const password = body.password ?? ''
+      const identifier = (body.identifier ?? body.email ?? '').trim().toLowerCase()
+      if (!identifier || !password) {
+        return fail(adminOnly ? 'Enter a valid email address and password.' : 'Enter your email address or username.', 400)
+      }
+      const { data: user } = await db
+        .select('*')
+        .from('users')
+        .or(`email.eq.${identifier},username.eq.${identifier}`)
+        .maybeSingle()
+      if (!user || !(await compare(password, user.password_hash))) {
+        return fail('Email/username or password is incorrect.', 401)
+      }
+      if (adminOnly && user.role !== 'ADMIN') {
+        return fail('This account does not have administrator access.', 403)
+      }
+      return json({ token: await createToken({ userId: user.id, role: user.role }), user: mapUser(user) })
+    }
+
+    // ---------- everything below requires auth ----------
+    const claims = await verifyAuth(req.headers.get('authorization'))
+
+    if (path === '/auth/me' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data: user } = await db.from('users').select('*').eq('id', claims.userId).maybeSingle()
+      if (!user) return fail('Account no longer exists.', 401)
+      const { data: profile } = await db.from('customer_profiles').select('*').eq('user_id', claims.userId).maybeSingle()
+      return json({ user: mapUser(user), customerProfile: mapProfile(profile) })
+    }
+
+    if (path === '/agent/summary' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      if (claims.role !== 'AGENT') return fail('Agent dashboard access is required.', 403)
+      const { data: commissions, error: commissionsError } = await db
+        .select('id, amount_ngn, created_at, users!agent_commissions_agent_id_fkey(id), customer:users!agent_commissions_user_id_fkey(full_name)')
+        .from('agent_commissions')
+        .eq('agent_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (commissionsError) throw commissionsError
+      const { data: agent } = await db
+        .select('agent_code, commission_balance_ngn')
+        .from('users')
+        .eq('id', claims.userId)
+        .maybeSingle()
+      return json({
+        agentCode: agent?.agent_code ?? null,
+        commissionBalanceNgn: agent?.commission_balance_ngn ?? 0,
+        commissions: (commissions ?? []).map((row: Record<string, unknown>) => ({
+          id: row.id,
+          amountNgn: row.amount_ngn,
+          createdAt: row.created_at,
+          customerName: (row.customer as Record<string, unknown> | null)?.full_name ?? null,
+        })),
+      })
+    }
+
+    if (path === '/special-account' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data: user } = await db
+        .select('special_account_unlocked, special_account_balance_ngn')
+        .from('users')
+        .eq('id', claims.userId)
+        .maybeSingle()
+      if (!user) return fail('User account not found.', 404)
+      if (!user.special_account_unlocked) {
+        return json({ unlocked: false, balanceNgn: 0, transactions: [] })
+      }
+      const { data: transactions, error } = await db
+        .from('special_account_transactions')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        unlocked: true,
+        balanceNgn: Number(user.special_account_balance_ngn),
+        transactions: (transactions ?? []).map((row: Record<string, unknown>) => ({
+          id: row.id,
+          userId: row.user_id,
+          installmentRemittanceId: row.installment_remittance_id,
+          amountNgn: Number(row.amount_ngn),
+          createdAt: row.created_at,
+        })),
+      })
+    }
+
+    if (path === '/special-account/unlock' && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      const body = await req.json() as { pin?: string }
+      const pin = (body.pin ?? '').trim().toUpperCase()
+      if (!/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/.test(pin)) {
+        return fail('Enter a 6-character PIN containing letters and numbers.', 400)
+      }
+      const { data: user } = await db
+        .select('special_account_unlocked')
+        .from('users')
+        .eq('id', claims.userId)
+        .maybeSingle()
+      if (!user) return fail('User account not found.', 404)
+      if (user.special_account_unlocked) return json({ unlocked: true })
+      const { data: matchedPin, error: pinError } = await db
+        .from('special_account_pins')
+        .select('id')
+        .eq('pin', pin)
+        .eq('assigned_user_id', claims.userId)
+        .is('redeemed_at', null)
+        .is('revoked_at', null)
+        .maybeSingle()
+      if (pinError) throw pinError
+      if (!matchedPin) {
+        return fail('This PIN is invalid, revoked, already used, or assigned to another account.', 400)
+      }
+      const { error: redeemError } = await db
+        .from('special_account_pins')
+        .update({ redeemed_by_user_id: claims.userId, redeemed_at: nowIso() })
+        .eq('id', matchedPin.id)
+      if (redeemError) throw redeemError
+      const { error: unlockError } = await db
+        .from('users')
+        .update({ special_account_unlocked: true })
+        .eq('id', claims.userId)
+      if (unlockError) throw unlockError
+      return json({ unlocked: true })
+    }
+
+    // ---------- uploads ----------
+    const uploadMatch = path.match(/^\/uploads\/([\da-f-]{36}\.(jpg|png|webp))$/i)
+    if (uploadMatch && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const filename = uploadMatch[1]
+      const storagePath = `receipts/${filename}`
+      const url = `/api/uploads/${filename}`
+      const [activation, remittance, tokenPayment, monthlyPayment, planRequest] = await Promise.all([
+        db.select('user_id').from('activation_payments').eq('receipt_url', url).maybeSingle(),
+        db.from('installment_remittances').select('installment_plans(user_id)').eq('receipt_url', url).maybeSingle(),
+
+        db.select('user_id').from('token_payments').eq('receipt_url', url).maybeSingle(),
+        db.select('user_id').from('monthly_payments').eq('receipt_url', url).maybeSingle(),
+        db.select('user_id').from('plan_requests').eq('receipt_url', url).maybeSingle(),
+      ])
+      type OwnerRow = { user_id: string } | null
+      const remittanceOwner = (remittance.data as { installment_plans?: { user_id?: string } } | null)?.installment_plans?.user_id
+      const owners = [
+        activation.data as OwnerRow,
+        remittanceOwner ? { user_id: remittanceOwner } : null,
+        tokenPayment.data as OwnerRow,
+        monthlyPayment.data as OwnerRow,
+        planRequest.data as OwnerRow,
+      ].filter(Boolean) as { user_id: string }[]
+      const ownerId = owners[0]?.user_id
+      if (!ownerId || (claims.role !== 'ADMIN' && claims.userId !== ownerId)) {
+        return fail('Receipt not found.', 404)
+      }
+      const file = await getStoredFile(db, storagePath)
+      if (!file) return fail('Receipt not found.', 404)
+      return new Response(file, {
+        headers: { ...corsHeaders, 'Content-Type': file.type || 'application/octet-stream' },
+      })
+    }
+
+    const catalogImageMatch = path.match(/^\/catalog\/images\/([\da-f-]{36}\.(jpg|png|webp))$/i)
+    if (catalogImageMatch && req.method === 'GET') {
+      const file = await getStoredFile(db, `catalog/${catalogImageMatch[1]}`)
+      if (!file) return fail('Catalog image not found.', 404)
+      return new Response(file, {
+        headers: { ...corsHeaders, 'Content-Type': file.type || 'application/octet-stream' },
+      })
+    }
+
+    // ---------- multipart submissions ----------
+    if ((path === '/activations/submit' || path === '/monthly-payments/submit' || path === '/tokens/purchase' || path === '/plan-requests') && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      const form = await req.formData()
+      const file = form.get('receipt')
+      const senderName = String(form.get('senderName') ?? '').trim()
+      const paymentReference = String(form.get('paymentReference') ?? '').trim()
+      if (!(file instanceof File) || file.size === 0) {
+        return fail('Enter the sender name and transaction reference, and attach a receipt image.', 400)
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        return fail('Uploaded images must be 5 MB or smaller.', 400)
+      }
+      const allowedTypes: Record<string, string> = {
+        'image/jpeg': '.jpg',
+        'image/png': '.png',
+        'image/webp': '.webp',
+      }
+      const extension = allowedTypes[file.type]
+      if (!extension) {
+        return fail('Receipt must be a JPEG, PNG, or WebP image.', 400)
+      }
+      const filename = `${uuid()}${extension}`
+      const storagePath = `receipts/${filename}`
+      const { error: uploadError } = await db.storage
+        .from('uploads')
+        .upload(storagePath, await file.arrayBuffer(), { contentType: file.type, upsert: false })
+      if (uploadError) throw uploadError
+      const receiptUrl = `/api/uploads/${filename}`
+
+      const { data: user } = await db.select('*').from('users').eq('id', claims.userId).maybeSingle()
+      if (!user) return fail('User account not found.', 404)
+
+      if (path === '/activations/submit') {
+        if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 3) {
+          return fail('Enter the sender name and transaction reference, and attach a receipt image.', 400)
+        }
+        if (user.activation_status === 'APPROVED') return fail('Your account is already active.', 409)
+        if (user.activation_status === 'PENDING_APPROVAL') return fail('Your activation receipt is already awaiting review.', 409)
+        const payment = {
+          id: uuid(),
+          user_id: user.id,
+          amount_ngn: 2000,
+          sender_name: senderName,
+          payment_reference: paymentReference,
+          receipt_url: receiptUrl,
+          status: 'PENDING',
+          reviewed_by_admin_id: null,
+          reviewed_at: null,
+          created_at: nowIso(),
+        }
+        const { error: paymentError } = await db.from('activation_payments').insert(payment)
+        if (paymentError) throw paymentError
+        const { error: statusError } = await db
+          .from('users')
+          .update({ activation_status: 'PENDING_APPROVAL' })
+          .eq('id', user.id)
+        if (statusError) throw statusError
+        return json({ payment: mapPayment(payment) }, 201)
+      }
+
+      if (path === '/monthly-payments/submit') {
+        if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 3) {
+          return fail('Enter the sender name and transaction reference, and attach a receipt image.', 400)
+        }
+        if (user.activation_status !== 'APPROVED') {
+          return fail('Activate your account before submitting a monthly payment.', 403)
+        }
+        if (!user.monthly_charge_due_at || user.monthly_charge_due_at > nowIso()) {
+          return fail('Your monthly service charge is not due yet.', 409)
+        }
+        const { data: pending } = await db
+          .select('id')
+          .from('monthly_payments')
+          .eq('user_id', user.id)
+          .eq('status', 'PENDING')
+          .maybeSingle()
+        if (pending) return fail('Your monthly payment receipt is already awaiting Admin review.', 409)
+        const payment = {
+          id: uuid(),
+          user_id: user.id,
+          amount_ngn: 2000,
+          sender_name: senderName,
+          payment_reference: paymentReference,
+          receipt_url: receiptUrl,
+          status: 'PENDING',
+          reviewed_by_admin_id: null,
+          reviewed_at: null,
+          created_at: nowIso(),
+        }
+        const { error: paymentError } = await db.from('monthly_payments').insert(payment)
+        if (paymentError) throw paymentError
+        return json({ payment: mapPayment(payment) }, 201)
+      }
+
+      if (path === '/tokens/purchase') {
+        if (user.activation_status !== 'APPROVED') {
+          return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
+        }
+        const planId = String(form.get('planId') ?? '')
+        const plan = tokenPlans.find((candidate) => candidate.id === planId)
+        if (!plan) {
+          return fail('Choose a token plan and provide the sender name and payment reference.', 400)
+        }
+        if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {
+          return fail('Choose a token plan and provide the sender name and payment reference.', 400)
+        }
+        const payment = {
+          id: uuid(),
+          user_id: claims.userId,
+          tokens_purchased: plan.tokens,
+          amount_ngn: plan.amountNgn,
+          plan_name: plan.name,
+          sender_name: senderName,
+          payment_reference: paymentReference,
+          receipt_url: receiptUrl,
+          status: 'PENDING',
+          reviewed_by_admin_id: null,
+          reviewed_at: null,
+          created_at: nowIso(),
+        }
+        const { error: paymentError } = await db.from('token_payments').insert(payment)
+        if (paymentError) throw paymentError
+        return json({
+          payment: {
+            id: payment.id,
+            userId: payment.user_id,
+            tokensPurchased: payment.tokens_purchased,
+            amountNgn: payment.amount_ngn,
+            planName: payment.plan_name,
+            senderName: payment.sender_name,
+            paymentReference: payment.payment_reference,
+            receiptUrl: payment.receipt_url,
+            status: payment.status,
+            reviewedByAdminId: null,
+            reviewedAt: null,
+            createdAt: payment.created_at,
+          },
+        }, 201)
+      }
+
+      // /plan-requests
+      if (user.activation_status !== 'APPROVED') {
+        return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
+      }
+      const catalogItemId = String(form.get('catalogItemId') ?? '')
+      const frequency = String(form.get('frequency') ?? '')
+      const totalPeriods = Number(form.get('totalPeriods') ?? 0)
+      if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !['WEEKLY', 'MONTHLY'].includes(frequency) || ![3, 6, 12, 24].includes(totalPeriods)) {
+        return fail('Choose an item, a weekly or monthly schedule, 3, 6, 12, or 24 periods, and provide payment details.', 400)
+      }
+      if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {
+        return fail('Choose an item, a weekly or monthly schedule, 3, 6, 12, or 24 periods, and provide payment details.', 400)
+      }
+      const { data: item } = await db.select('*').from('catalog_items').eq('id', catalogItemId).maybeSingle()
+      if (!item || !item.in_stock) return fail('This item is unavailable.', 404)
+      const totalPriceNgn = Math.ceil(item.price_ngn * 1.05)
+      const request = {
+        id: uuid(),
+        user_id: claims.userId,
+        catalog_item_id: item.id,
+        frequency,
+        total_price_ngn: totalPriceNgn,
+        total_periods: totalPeriods,
+        amount_per_period_ngn: Math.ceil(totalPriceNgn / totalPeriods),
+        sender_name: senderName,
+        payment_reference: paymentReference,
+        receipt_url: receiptUrl,
+        status: 'PENDING',
+        reviewed_by_admin_id: null,
+        reviewed_at: null,
+        created_at: nowIso(),
+      }
+      const { error: requestError } = await db.from('plan_requests').insert(request)
+      if (requestError) throw requestError
+      const mapped = {
+        ...mapPlanRequest(request),
+        item: mapCatalogItem(item),
+      }
+      return json({ request: mapped }, 201)
+    }
+
+    // ---------- token plans / listings ----------
+    if (path === '/tokens/plans' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      return json({ plans: tokenPlans })
+    }
+    if (path === '/tokens/transactions' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data, error } = await db
+        .from('token_transactions')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        transactions: (data ?? []).map((row: Record<string, unknown>) => ({
+          id: row.id,
+          userId: row.user_id,
+          tokensPurchased: row.tokens_purchased,
+          amountNgn: row.amount_ngn,
+          planName: row.plan_name,
+          createdAt: row.created_at,
+        })),
+      })
+    }
+    if (path === '/tokens/purchases' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data, error } = await db
+        .from('token_payments')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({ payments: (data ?? []).map(mapPayment) })
+    }
+
+    if (path === '/activations/mine' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data, error } = await db
+        .from('activation_payments')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({ payments: (data ?? []).map(mapPayment) })
+    }
+    if (path === '/monthly-payments/mine' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data, error } = await db
+        .from('monthly_payments')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({ payments: (data ?? []).map(mapPayment) })
+    }
+    if (path === '/plan-requests/mine' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data, error } = await db
+        .from('plan_requests')
+        .select('*, catalog_items(*)')
+        .eq('user_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        requests: (data ?? []).map((row: Record<string, unknown>) => ({
+          request: mapPlanRequest(row),
+          item: row.catalog_items ? mapCatalogItem(row.catalog_items as Record<string, unknown>) : null,
+        })),
+      })
+    }
+    if (path === '/installments' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      let planQuery = db
+        .from('installment_plans')
+        .select('*, catalog_items(*)')
+        .order('created_at', { ascending: false })
+      if (claims.role !== 'ADMIN') planQuery = planQuery.eq('user_id', claims.userId)
+      const { data: plans, error: plansError } = await planQuery
+      if (plansError) throw plansError
+      const ids = (plans ?? []).map((plan: Record<string, unknown>) => plan.id as string)
+      const remittances = ids.length
+        ? (await db.from('installment_remittances').select('*').in('installment_plan_id', ids).order('created_at', { ascending: false })).data ?? []
+        : []
+      return json({
+        plans: (plans ?? []).map((row: Record<string, unknown>) => ({
+          id: row.id,
+          userId: row.user_id,
+          catalogItemId: row.catalog_item_id,
+          frequency: row.frequency,
+          totalPriceNgn: row.total_price_ngn,
+          totalPeriods: row.total_periods,
+          amountPerPeriodNgn: Number(row.amount_per_period_ngn),
+          periodsPaid: row.periods_paid,
+          amountRemittedNgn: row.amount_remitted_ngn,
+          status: row.status,
+          createdAt: row.created_at,
+          item: row.catalog_items ? mapCatalogItem(row.catalog_items as Record<string, unknown>) : null,
+          remittances: remittances
+            .filter((remittance: Record<string, unknown>) => remittance.installment_plan_id === row.id)
+            .map(mapRemittance),
+        })),
+      })
+    }
+    if (path === '/withdrawals/mine' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data, error } = await db
+        .from('withdrawal_requests')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        requests: (data ?? []).map((row: Record<string, unknown>) => ({
+          id: row.id,
+          userId: row.user_id,
+          type: row.type,
+          amountNgn: row.amount_ngn,
+          status: row.status,
+          reviewedByAdminId: row.reviewed_by_admin_id,
+          reviewedAt: row.reviewed_at,
+          createdAt: row.created_at,
+        })),
+      })
+    }
+
+    if (path === '/withdrawals' && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      if (claims.role !== 'ADMIN') {
+        const { data: user } = await db
+          .select('activation_status, monthly_charge_due_at')
+          .from('users')
+          .eq('id', claims.userId)
+          .maybeSingle()
+        if (!user) return fail('Authentication required.', 401)
+        if (user.activation_status !== 'APPROVED') {
+          return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
+        }
+        if (user.monthly_charge_due_at && user.monthly_charge_due_at <= nowIso()) {
+          return fail('Your ₦2,000 monthly service charge is due. Submit payment for Admin approval to restore access.', 403, 'MONTHLY_PAYMENT_REQUIRED')
+        }
+      }
+      const body = await req.json() as { type?: string; amountNgn?: number }
+      if (!['ITEM', 'CASH'].includes(body.type ?? '') || typeof body.amountNgn !== 'number' || !Number.isInteger(body.amountNgn) || body.amountNgn <= 0 || body.amountNgn > 100_000_000) {
+        return fail('Choose item or cash withdrawal and enter a valid amount.', 400)
+      }
+      const request = {
+        id: uuid(),
+        user_id: claims.userId,
+        type: body.type!,
+        amount_ngn: body.amountNgn,
+        status: 'PENDING',
+        reviewed_by_admin_id: null,
+        reviewed_at: null,
+        created_at: nowIso(),
+      }
+      const { error: insertError } = await db.from('withdrawal_requests').insert(request)
+      if (insertError) throw insertError
+      return json({
+        request: {
+          id: request.id,
+          userId: request.user_id,
+          type: request.type,
+          amountNgn: request.amount_ngn,
+          status: request.status,
+          reviewedByAdminId: null,
+          reviewedAt: null,
+          createdAt: request.created_at,
+        },
+      }, 201)
+    }
+
+    if (/^\/installments\/[\da-f-]{36}\/remittances$/.test(path) && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      if (claims.role !== 'ADMIN') {
+        const { data: user } = await db
+          .select('activation_status, monthly_charge_due_at')
+          .from('users')
+          .eq('id', claims.userId)
+          .maybeSingle()
+        if (!user) return fail('Authentication required.', 401)
+        if (user.activation_status !== 'APPROVED') {
+          return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
+        }
+        if (user.monthly_charge_due_at && user.monthly_charge_due_at <= nowIso()) {
+          return fail('Your ₦2,000 monthly service charge is due. Submit payment for Admin approval to restore access.', 403, 'MONTHLY_PAYMENT_REQUIRED')
+        }
+      }
+      const planId = path.split('/')[2]
+      const form = await req.formData()
+      const file = form.get('receipt')
+      const amountNgn = Number(form.get('amountNgn') ?? 0)
+      if (!(file instanceof File) || file.size === 0 || !Number.isInteger(amountNgn) || amountNgn <= 0) {
+        return fail('Enter a valid remittance amount and attach a receipt image.', 400)
+      }
+      if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
+      const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.type]
+      if (!extension) return fail('Receipt must be a JPEG, PNG, or WebP image.', 400)
+      const { data: plan } = await db.select('*').from('installment_plans').eq('id', planId).maybeSingle()
+      if (!plan || (claims.role !== 'ADMIN' && plan.user_id !== claims.userId)) {
+        return fail('Installment plan not found.', 404)
+      }
+      if (plan.status !== 'ACTIVE') return fail('This installment plan is already complete.', 409)
+      const { data: pendingRow } = await db
+        .from('installment_remittances')
+        .select('amount_ngn')
+        .eq('installment_plan_id', plan.id)
+        .eq('status', 'PENDING')
+      const pendingTotal = (pendingRow ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
+      const expected = Math.min(Number(plan.amount_per_period_ngn), plan.total_price_ngn - plan.amount_remitted_ngn - pendingTotal)
+      if (amountNgn !== expected || expected <= 0) {
+        return fail(`The next remittance amount is ₦${Math.max(0, expected).toLocaleString('en-NG')}.`, 400)
+      }
+      const filename = `${uuid()}${extension}`
+      const { error: uploadError } = await db.storage
+        .from('uploads')
+        .upload(`receipts/${filename}`, await file.arrayBuffer(), { contentType: file.type, upsert: false })
+      if (uploadError) throw uploadError
+      const remittance = {
+        id: uuid(),
+        installment_plan_id: plan.id,
+        amount_ngn: amountNgn,
+        receipt_url: `/api/uploads/${filename}`,
+        status: 'PENDING',
+        created_at: nowIso(),
+      }
+      const { error: remittanceError } = await db.from('installment_remittances').insert(remittance)
+      if (remittanceError) throw remittanceError
+      return json({ remittance: mapRemittance(remittance) }, 201)
+    }
+
+    // ---------- admin routes ----------
+    const isAdmin = claims?.role === 'ADMIN'
+
+    if (path === '/admin/overview' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const count = async (table: string, column?: string, value?: string) => {
+        let query = db.from(table).select('*', { count: 'exact', head: true })
+        if (column && value) query = query.eq(column, value)
+        const { count: total, error } = await query
+        if (error) throw error
+        return total ?? 0
+      }
+      const [totalUsers, pendingUsers, approvedUsers, pendingPayments, pendingTokenPayments, activePlans, pendingRemittances] = await Promise.all([
+        count('users'),
+        count('users', 'activation_status', 'PENDING_APPROVAL'),
+        count('users', 'activation_status', 'APPROVED'),
+        count('activation_payments', 'status', 'PENDING'),
+        count('token_payments', 'status', 'PENDING'),
+        count('installment_plans', 'status', 'ACTIVE'),
+        count('installment_remittances', 'status', 'PENDING'),
+      ])
+      return json({
+        totalUsers,
+        pendingUsers,
+        approvedUsers,
+        pendingPayments,
+        pendingTokenPayments,
+        activePlans,
+        pendingRemittances,
+      })
+    }
+
+    if (path === '/admin/activations' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const status = ['APPROVED', 'REJECTED'].includes(url.searchParams.get('status') ?? '') ? url.searchParams.get('status')! : 'PENDING'
+      const { data, error } = await db
+        .from('activation_payments')
+        .select('*, users!inner(full_name, email)')
+        .eq('status', status)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        payments: (data ?? []).map((row: Record<string, unknown>) => ({
+          payment: mapPayment(row),
+          fullName: (row.users as Record<string, unknown>).full_name,
+          email: (row.users as Record<string, unknown>).email,
+        })),
+      })
+    }
+
+    if (/^\/admin\/activations\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { decision?: string }
+      if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject.', 400)
+      const id = path.split('/').pop()!
+      const { data: payment } = await db.select('*').from('activation_payments').eq('id', id).maybeSingle()
+      if (!payment || payment.status !== 'PENDING') return fail('Pending activation receipt not found.', 404)
+      const firstMonthlyDueAt = new Date()
+      firstMonthlyDueAt.setMonth(firstMonthlyDueAt.getMonth() + 1)
+      const { error: updateError } = await db
+        .from('activation_payments')
+        .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
+        .eq('id', payment.id)
+      if (updateError) throw updateError
+      const { error: userError } = await db
+        .from('users')
+        .update({
+          activation_status: body.decision === 'APPROVED' ? 'APPROVED' : 'UNPAID',
+          ...(body.decision === 'APPROVED' ? { monthly_charge_due_at: firstMonthlyDueAt.toISOString() } : {}),
+        })
+        .eq('id', payment.user_id)
+      if (userError) throw userError
+      return json({ id: payment.id, status: body.decision })
+    }
+
+    if (path === '/admin/monthly-payments' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data, error } = await db
+        .from('monthly_payments')
+        .select('*, users!inner(full_name, email), customer_profiles(*)')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        payments: (data ?? []).map((row: Record<string, unknown>) => ({
+          payment: mapPayment(row),
+          fullName: (row.users as Record<string, unknown>).full_name,
+          email: (row.users as Record<string, unknown>).email,
+          customerProfile: mapProfile((row.customer_profiles ?? null) as Record<string, unknown> | null),
+        })),
+      })
+    }
+
+    if (/^\/admin\/monthly-payments\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { decision?: string }
+      if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this monthly payment.', 400)
+      const id = path.split('/').pop()!
+      const { data: payment } = await db.select('*').from('monthly_payments').eq('id', id).maybeSingle()
+      if (!payment || payment.status !== 'PENDING') return fail('Pending monthly payment not found.', 404)
+      const { data: user } = await db
+        .select('monthly_charge_due_at')
+        .from('users')
+        .eq('id', payment.user_id)
+        .maybeSingle()
+      if (!user) return fail('The account for this payment no longer exists.', 404)
+      let nextDueAt: string | null = null
+      if (body.decision === 'APPROVED') {
+        const base = user.monthly_charge_due_at ? new Date(user.monthly_charge_due_at) : new Date()
+        if (base < new Date()) nextDueAt = new Date().toISOString()
+        else nextDueAt = base.toISOString()
+        const date = new Date(nextDueAt)
+        date.setMonth(date.getMonth() + 1)
+        nextDueAt = date.toISOString()
+      }
+      const { error: updateError } = await db
+        .from('monthly_payments')
+        .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
+        .eq('id', payment.id)
+      if (updateError) throw updateError
+      if (nextDueAt) {
+        const { error: userUpdateError } = await db
+          .from('users')
+          .update({ monthly_charge_due_at: nextDueAt })
+          .eq('id', payment.user_id)
+        if (userUpdateError) throw userUpdateError
+      }
+      return json({ id: payment.id, status: body.decision, monthlyChargeDueAt: nextDueAt })
+    }
+
+    if (path === '/admin/token-purchases' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data, error } = await db
+        .from('token_payments')
+        .select('*, users!inner(full_name, email)')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        payments: (data ?? []).map((row: Record<string, unknown>) => ({
+          payment: mapPayment(row),
+          fullName: (row.users as Record<string, unknown>).full_name,
+          email: (row.users as Record<string, unknown>).email,
+        })),
+      })
+    }
+
+    if (/^\/admin\/token-purchases\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { decision?: string }
+      if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this token payment.', 400)
+      const id = path.split('/').pop()!
+      const { data: payment } = await db.select('*').from('token_payments').eq('id', id).maybeSingle()
+      if (!payment || payment.status !== 'PENDING') return fail('Pending token payment not found.', 404)
+      const { error: updateError } = await db
+        .from('token_payments')
+        .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
+        .eq('id', payment.id)
+      if (updateError) throw updateError
+      if (body.decision === 'APPROVED') {
+        const { error: txError } = await db.from('token_transactions').insert({
+          id: uuid(),
+          user_id: payment.user_id,
+          tokens_purchased: payment.tokens_purchased,
+          amount_ngn: payment.amount_ngn,
+          plan_name: payment.plan_name,
+          created_at: nowIso(),
+        })
+        if (txError) throw txError
+        const { data: current } = await db
+          .select('token_balance')
+          .from('users')
+          .eq('id', payment.user_id)
+          .maybeSingle()
+        const { error: balanceError } = await db
+          .from('users')
+          .update({ token_balance: Number(current?.token_balance ?? 0) + payment.tokens_purchased })
+          .eq('id', payment.user_id)
+        if (balanceError) throw balanceError
+      }
+      const { data: refreshed } = await db.select('*').from('users').eq('id', payment.user_id).maybeSingle()
+      return json({
+        payment: {
+          ...mapPayment({ ...payment, status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() }),
+        },
+        user: refreshed ? mapUser(refreshed) : null,
+      })
+    }
+
+    if (path === '/admin/plan-requests' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data, error } = await db
+        .from('plan_requests')
+        .select('*, catalog_items(*), users!inner(full_name, email), customer_profiles(agent_marketer_code)')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        requests: (data ?? []).map((row: Record<string, unknown>) => ({
+          request: mapPlanRequest(row),
+          item: row.catalog_items ? mapCatalogItem(row.catalog_items as Record<string, unknown>) : null,
+          fullName: (row.users as Record<string, unknown>).full_name,
+          email: (row.users as Record<string, unknown>).email,
+          agentMarketerCode: (row.customer_profiles as Record<string, unknown> | null)?.agent_marketer_code ?? null,
+        })),
+      })
+    }
+
+    if (/^\/admin\/plan-requests\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { decision?: string }
+      if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this plan request.', 400)
+      const id = path.split('/').pop()!
+      const { data: request } = await db.select('*').from('plan_requests').eq('id', id).maybeSingle()
+      if (!request || request.status !== 'PENDING') return fail('Pending plan request not found.', 404)
+      const { data: item } = await db.select('*').from('catalog_items').eq('id', request.catalog_item_id).maybeSingle()
+      if (body.decision === 'APPROVED' && (!item || !item.in_stock)) {
+        return fail('This requested item is no longer available.', 409)
+      }
+      const { data: profile } = await db
+        .select('agent_marketer_code')
+        .from('customer_profiles')
+        .eq('user_id', request.user_id)
+        .maybeSingle()
+      let agent: { id: string } | null = null
+      if (profile?.agent_marketer_code && profile.agent_marketer_code !== '0000') {
+        const { data } = await db
+          .select('id')
+          .from('users')
+          .eq('agent_code', profile.agent_marketer_code)
+          .eq('role', 'AGENT')
+          .maybeSingle()
+        agent = data
+      }
+      const reviewedAt = nowIso()
+      const planId = uuid()
+      const firstRemittanceId = uuid()
+      const commissionNgn = agent ? calculateAgentPlanCommission(request.total_price_ngn) : 0
+      const { error: updateError } = await db
+        .from('plan_requests')
+        .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: reviewedAt })
+        .eq('id', request.id)
+        .eq('status', 'PENDING')
+      if (updateError) throw updateError
+      if (body.decision === 'APPROVED' && item) {
+        const { error: planError } = await db.from('installment_plans').insert({
+          id: planId,
+          user_id: request.user_id,
+          catalog_item_id: request.catalog_item_id,
+          frequency: request.frequency,
+          total_price_ngn: request.total_price_ngn,
+          total_periods: request.total_periods,
+          amount_per_period_ngn: request.amount_per_period_ngn,
+          periods_paid: 1,
+          amount_remitted_ngn: request.amount_per_period_ngn,
+          status: 'ACTIVE',
+          created_at: reviewedAt,
+        })
+        if (planError) throw planError
+        const { error: remittanceError } = await db.from('installment_remittances').insert({
+          id: firstRemittanceId,
+          installment_plan_id: planId,
+          amount_ngn: request.amount_per_period_ngn,
+          receipt_url: request.receipt_url,
+          status: 'CONFIRMED',
+          created_at: reviewedAt,
+        })
+        if (remittanceError) throw remittanceError
+        const specialAccountCreditNgn = calculateInstallmentCredit(request.amount_per_period_ngn)
+        if (specialAccountCreditNgn > 0) {
+          const { data: current } = await db
+            .select('special_account_balance_ngn')
+            .from('users')
+            .eq('id', request.user_id)
+            .maybeSingle()
+          const { error: txError } = await db.from('special_account_transactions').insert({
+            id: uuid(),
+            user_id: request.user_id,
+            installment_remittance_id: firstRemittanceId,
+            amount_ngn: specialAccountCreditNgn,
+            created_at: reviewedAt,
+          })
+          if (txError) throw txError
+          const { error: balanceError } = await db
+            .from('users')
+            .update({ special_account_balance_ngn: Number(current?.special_account_balance_ngn ?? 0) + specialAccountCreditNgn })
+            .eq('id', request.user_id)
+          if (balanceError) throw balanceError
+        }
+        if (agent && commissionNgn > 0) {
+          const { data: agentUser } = await db
+            .select('commission_balance_ngn')
+            .from('users')
+            .eq('id', agent.id)
+            .maybeSingle()
+          const { error: commissionError } = await db.from('agent_commissions').insert({
+            id: uuid(),
+            agent_id: agent.id,
+            user_id: request.user_id,
+            installment_remittance_id: firstRemittanceId,
+            amount_ngn: commissionNgn,
+            created_at: reviewedAt,
+          })
+          if (commissionError) throw commissionError
+          const { error: balanceError } = await db
+            .from('users')
+            .update({ commission_balance_ngn: Number(agentUser?.commission_balance_ngn ?? 0) + commissionNgn })
+            .eq('id', agent.id)
+          if (balanceError) throw balanceError
+        }
+      }
+      return json({ id: request.id, status: body.decision, planId: body.decision === 'APPROVED' ? planId : null })
+    }
+
+    if (path === '/admin/special-account-pins' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data: pins, error } = await db
+        .from('special_account_pins')
+        .select('*')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      const { data: members } = await db.from('users').select('id, full_name, email')
+      const memberById = new Map((members ?? []).map((member: Record<string, unknown>) => [member.id as string, member]))
+      return json({
+        pins: (pins ?? []).map((pin: Record<string, unknown>) => ({
+          id: pin.id,
+          pin: pin.pin,
+          assignedUserId: pin.assigned_user_id,
+          redeemedByUserId: pin.redeemed_by_user_id,
+          redeemedAt: pin.redeemed_at,
+          revokedAt: pin.revoked_at,
+          createdAt: pin.created_at,
+          assignedUser: pin.assigned_user_id
+            ? memberById.get(pin.assigned_user_id as string) ?? null
+            : null,
+          redeemedByUser: pin.redeemed_by_user_id
+            ? memberById.get(pin.redeemed_by_user_id as string) ?? null
+            : null,
+        })),
+      })
+    }
+
+    if (path === '/admin/special-account-pins' && req.method === 'POST') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { userId?: string }
+      if (!body.userId) return fail('Select a user account for this PIN.', 400)
+      const { data: member } = await db
+        .select('id, role')
+        .from('users')
+        .eq('id', body.userId)
+        .maybeSingle()
+      if (!member || member.role === 'ADMIN') return fail('Select an existing non-admin user account.', 404)
+      let createdPin: Record<string, unknown> | undefined
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const pin = generateSpecialAccountPin()
+        const { data: existing } = await db
+          .from('special_account_pins')
+          .select('id')
+          .eq('pin', pin)
+          .maybeSingle()
+        if (existing) continue
+        const row = {
+          id: uuid(),
+          pin,
+          assigned_user_id: member.id,
+          created_at: nowIso(),
+        }
+        const { data: inserted, error: pinError } = await db
+          .from('special_account_pins')
+          .insert(row)
+          .select()
+          .single()
+        if (pinError) throw pinError
+        createdPin = inserted
+        break
+      }
+      if (!createdPin) return fail('A unique PIN could not be generated. Please try again.', 503)
+      return json({
+        pin: {
+          id: createdPin.id,
+          pin: createdPin.pin,
+          assignedUserId: createdPin.assigned_user_id,
+          redeemedByUserId: createdPin.redeemed_by_user_id,
+          redeemedAt: createdPin.redeemed_at,
+          revokedAt: createdPin.revoked_at,
+          createdAt: createdPin.created_at,
+        },
+      }, 201)
+    }
+
+    if (/^\/admin\/special-account-pins\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { action?: string; userId?: string }
+      if (!['ASSIGN', 'REVOKE'].includes(body.action ?? '')) return fail('Choose a user to assign the PIN or revoke it.', 400)
+      const id = path.split('/').pop()!
+      const { data: existingPin } = await db
+        .select('*')
+        .from('special_account_pins')
+        .eq('id', id)
+        .maybeSingle()
+      if (!existingPin) return fail('Special Account PIN not found.', 404)
+      if (existingPin.redeemed_at || existingPin.revoked_at) {
+        return fail('Only unused PINs can be assigned or revoked.', 409)
+      }
+      let assignedUserId: string | null = null
+      if (body.action === 'ASSIGN') {
+        const { data: member } = await db
+          .select('id, role, special_account_unlocked')
+          .from('users')
+          .eq('id', body.userId ?? '')
+          .maybeSingle()
+        if (!member || member.role === 'ADMIN') return fail('Select an existing non-admin user account.', 404)
+        if (member.special_account_unlocked) return fail('This user has already unlocked their Special Account.', 409)
+        assignedUserId = member.id
+      }
+      const update = body.action === 'REVOKE'
+        ? { revoked_at: nowIso() }
+        : { assigned_user_id: assignedUserId }
+      const { data: updatedPin, error: updateError } = await db
+        .from('special_account_pins')
+        .update(update)
+        .eq('id', existingPin.id)
+        .is('redeemed_at', null)
+        .is('revoked_at', null)
+        .select()
+        .single()
+      if (updateError || !updatedPin) return fail('This PIN is no longer available to change.', 409)
+      return json({
+        pin: {
+          id: updatedPin.id,
+          pin: updatedPin.pin,
+          assignedUserId: updatedPin.assigned_user_id,
+          redeemedByUserId: updatedPin.redeemed_by_user_id,
+          redeemedAt: updatedPin.redeemed_at,
+          revokedAt: updatedPin.revoked_at,
+          createdAt: updatedPin.created_at,
+        },
+      })
+    }
+
+    if (path === '/admin/users' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data, error } = await db
+        .from('users')
+        .select('*, customer_profiles(*)')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        users: (data ?? []).map((row: Record<string, unknown>) => ({
+          ...mapUser(row),
+          customerProfile: mapProfile((row.customer_profiles ?? null) as Record<string, unknown> | null),
+        })),
+      })
+    }
+
+    if (/^\/admin\/users\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { tokenBalance?: number; role?: string; activationStatus?: string }
+      const updates: Record<string, unknown> = {}
+      if (body.tokenBalance !== undefined) {
+        if (!Number.isInteger(body.tokenBalance) || body.tokenBalance < 0) return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
+        updates.token_balance = body.tokenBalance
+      }
+      if (body.role !== undefined) {
+        if (!['USER', 'CUSTOMER', 'AGENT', 'ADMIN'].includes(body.role)) return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
+        updates.role = body.role
+      }
+      if (body.activationStatus !== undefined) {
+        if (!['UNPAID', 'PENDING_APPROVAL', 'APPROVED'].includes(body.activationStatus)) return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
+        updates.activation_status = body.activationStatus
+      }
+      if (Object.keys(updates).length === 0) return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
+      const userId = path.split('/').pop()!
+      if (userId === claims.userId && updates.role && updates.role !== 'ADMIN') {
+        return fail('You cannot remove your own administrator access.', 400)
+      }
+      const { data: updated, error: updateError } = await db
+        .from('users')
+        .update(updates)
+        .eq('id', userId)
+        .select()
+        .maybeSingle()
+      if (updateError) throw updateError
+      if (!updated) return fail('User not found.', 404)
+      return json({ user: mapUser(updated) })
+    }
+
+    if (path === '/admin/installments' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data: plans, error: plansError } = await db
+        .from('installment_plans')
+        .select('*, catalog_items(*), users!inner(full_name, email)')
+        .order('created_at', { ascending: false })
+      if (plansError) throw plansError
+      const { data: remittances, error: remittancesError } = await db
+        .from('installment_remittances')
+        .select('*, installment_plans!inner(user_id, catalog_items(model), users(full_name))')
+        .order('created_at', { ascending: false })
+      if (remittancesError) throw remittancesError
+      return json({
+        plans: (plans ?? []).map((row: Record<string, unknown>) => ({
+          plan: {
+            id: row.id,
+            userId: row.user_id,
+            catalogItemId: row.catalog_item_id,
+            frequency: row.frequency,
+            totalPriceNgn: row.total_price_ngn,
+            totalPeriods: row.total_periods,
+            amountPerPeriodNgn: Number(row.amount_per_period_ngn),
+            periodsPaid: row.periods_paid,
+            amountRemittedNgn: row.amount_remitted_ngn,
+            status: row.status,
+            createdAt: row.created_at,
+            item: row.catalog_items ? mapCatalogItem(row.catalog_items as Record<string, unknown>) : null,
+          },
+          fullName: (row.users as Record<string, unknown>).full_name,
+          email: (row.users as Record<string, unknown>).email,
+        })),
+        remittances: (remittances ?? []).map((row: Record<string, unknown>) => {
+          const plan = row.installment_plans as Record<string, unknown>
+          return {
+            remittance: mapRemittance(row),
+            userId: plan.user_id,
+            fullName: (plan.users as Record<string, unknown>).full_name,
+            model: (plan.catalog_items as Record<string, unknown>).model,
+          }
+        }),
+      })
+    }
+
+    if (/^\/admin\/remittances\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const id = path.split('/').pop()!
+      const { data: remittance } = await db
+        .select('*')
+        .from('installment_remittances')
+        .eq('id', id)
+        .maybeSingle()
+      if (!remittance || remittance.status !== 'PENDING') return fail('Pending remittance not found.', 404)
+      const { data: plan } = await db
+        .select('*')
+        .from('installment_plans')
+        .eq('id', remittance.installment_plan_id)
+        .maybeSingle()
+      if (!plan || plan.status !== 'ACTIVE') return fail('This installment plan is no longer active.', 409)
+      const amountRemittedNgn = plan.amount_remitted_ngn + remittance.amount_ngn
+      const periodsPaid = Math.min(plan.total_periods, Math.ceil(amountRemittedNgn / Number(plan.amount_per_period_ngn)))
+      const specialAccountCreditNgn = calculateInstallmentCredit(remittance.amount_ngn)
+      const { error: confirmError } = await db
+        .from('installment_remittances')
+        .update({ status: 'CONFIRMED' })
+        .eq('id', remittance.id)
+        .eq('status', 'PENDING')
+      if (confirmError) throw confirmError
+      const { error: planError } = await db
+        .from('installment_plans')
+        .update({
+          amount_remitted_ngn: amountRemittedNgn,
+          periods_paid: periodsPaid,
+          status: amountRemittedNgn >= plan.total_price_ngn ? 'COMPLETED' : 'ACTIVE',
+        })
+        .eq('id', plan.id)
+      if (planError) throw planError
+      if (specialAccountCreditNgn > 0) {
+        const { data: current } = await db
+          .select('special_account_balance_ngn')
+          .from('users')
+          .eq('id', plan.user_id)
+          .maybeSingle()
+        const { error: txError } = await db.from('special_account_transactions').insert({
+          id: uuid(),
+          user_id: plan.user_id,
+          installment_remittance_id: remittance.id,
+          amount_ngn: specialAccountCreditNgn,
+          created_at: nowIso(),
+        })
+        if (txError) throw txError
+        const { error: balanceError } = await db
+          .from('users')
+          .update({ special_account_balance_ngn: Number(current?.special_account_balance_ngn ?? 0) + specialAccountCreditNgn })
+          .eq('id', plan.user_id)
+        if (balanceError) throw balanceError
+      }
+      return json({ id: remittance.id, status: 'CONFIRMED', amountRemittedNgn, periodsPaid })
+    }
+
+    if (path === '/admin/settings' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const terms = await getSetting(db, 'TERMS_AND_CONDITIONS')
+      const bank = await getSetting(db, 'ACTIVATION_BANK_DETAILS')
+      return json({ terms: terms?.content ?? '', bank: bank ? JSON.parse(bank.content) : null })
+    }
+
+    if (path === '/admin/settings/terms' && req.method === 'PUT') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { content?: string }
+      const content = (body.content ?? '').trim()
+      if (content.length < 10 || content.length > 20000) return fail('Terms and conditions must contain at least 10 characters.', 400)
+      const { error } = await db
+        .from('app_settings')
+        .upsert({ key: 'TERMS_AND_CONDITIONS', content, updated_at: nowIso(), updated_by_admin_id: claims.userId }, { onConflict: 'key' })
+      if (error) throw error
+      return json({ content })
+    }
+
+    if (path === '/admin/settings/bank' && req.method === 'PUT') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { bankName?: string; accountName?: string; accountNumber?: string }
+      const bankName = (body.bankName ?? '').trim()
+      const accountName = (body.accountName ?? '').trim()
+      const accountNumber = (body.accountNumber ?? '').trim()
+      if (bankName.length < 2 || accountName.length < 2 || !/^\d{10}$/.test(accountNumber)) {
+        return fail('Provide a bank name, account name, and valid 10-digit account number.', 400)
+      }
+      const content = JSON.stringify({ bankName, accountName, accountNumber })
+      const { error } = await db
+        .from('app_settings')
+        .upsert({ key: 'ACTIVATION_BANK_DETAILS', content, updated_at: nowIso(), updated_by_admin_id: claims.userId }, { onConflict: 'key' })
+      if (error) throw error
+      return json({ bankName, accountName, accountNumber })
+    }
+
+    // ---------- catalog admin ----------
+    if (path === '/admin/catalog' && req.method === 'POST') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const form = await req.formData()
+      const getValue = (key: string) => String(form.get(key) ?? '').trim()
+      const category = getValue('category')
+      const brand = getValue('brand')
+      const model = getValue('model')
+      const inchesOrSize = getValue('inchesOrSize')
+      const condition = getValue('condition') || 'NEW'
+      const priceNgn = Number(form.get('priceNgn') ?? 0)
+      const specs = getValue('specs')
+      const inStock = form.get('inStock') === null ? true : String(form.get('inStock')) === 'true'
+      if (category.length < 2 || brand.length < 1 || model.length < 1 || inchesOrSize.length < 1 || !Number.isInteger(priceNgn) || priceNgn <= 0 || specs.length < 1) {
+        return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
+      }
+      let imageUrl: string | null = null
+      const file = form.get('image')
+      if (file instanceof File && file.size > 0) {
+        if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
+        const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.type]
+        if (!extension) return fail('Catalog image must be a JPEG, PNG, or WebP image.', 400)
+        const filename = `${uuid()}${extension}`
+        const { error: uploadError } = await db.storage
+          .from('uploads')
+          .upload(`catalog/${filename}`, await file.arrayBuffer(), { contentType: file.type, upsert: false })
+        if (uploadError) throw uploadError
+        imageUrl = `/api/catalog/images/${filename}`
+      }
+      const item = {
+        id: uuid(),
+        category,
+        brand,
+        model,
+        inches_or_size: inchesOrSize,
+        condition,
+        price_ngn: priceNgn,
+        specs,
+        image_url: imageUrl,
+        in_stock: inStock,
+        created_at: nowIso(),
+      }
+      const { error: insertError } = await db.from('catalog_items').insert(item)
+      if (insertError) throw insertError
+      return json({ item: mapCatalogItem(item) }, 201)
+    }
+
+    if (/^\/admin\/catalog\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const id = path.split('/').pop()!
+      const form = await req.formData()
+      const updates: Record<string, unknown> = {}
+      const textFields = ['category', 'brand', 'model', 'inchesOrSize', 'condition', 'specs'] as const
+      for (const field of textFields) {
+        const value = form.get(field)
+        if (value !== null) updates[field === 'inchesOrSize' ? 'inches_or_size' : field] = String(value).trim()
+      }
+      if (form.get('priceNgn') !== null) {
+        const price = Number(form.get('priceNgn'))
+        if (!Number.isInteger(price) || price <= 0) return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
+        updates.price_ngn = price
+      }
+      if (form.get('inStock') !== null) updates.in_stock = String(form.get('inStock')) === 'true'
+      const file = form.get('image')
+      if (file instanceof File && file.size > 0) {
+        const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.type]
+        if (!extension) return fail('Catalog image must be a JPEG, PNG, or WebP image.', 400)
+        if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
+        const filename = `${uuid()}${extension}`
+        const { error: uploadError } = await db.storage
+          .from('uploads')
+          .upload(`catalog/${filename}`, await file.arrayBuffer(), { contentType: file.type, upsert: false })
+        if (uploadError) throw uploadError
+        updates.image_url = `/api/catalog/images/${filename}`
+      }
+      if (Object.keys(updates).length === 0) return fail('Provide valid catalog fields to update.', 400)
+      const { data: item, error: updateError } = await db
+        .from('catalog_items')
+        .update(updates)
+        .eq('id', id)
+        .select()
+        .maybeSingle()
+      if (updateError) throw updateError
+      if (!item) return fail('Catalog item not found.', 404)
+      return json({ item: mapCatalogItem(item) })
+    }
+
+    if (/^\/admin\/catalog\/[\da-f-]{36}$/.test(path) && req.method === 'DELETE') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const itemId = path.split('/').pop()!
+      const { data: existingPlan } = await db
+        .select('id')
+        .from('installment_plans')
+        .eq('catalog_item_id', itemId)
+        .maybeSingle()
+      if (existingPlan) {
+        const { data: item, error } = await db
+          .from('catalog_items')
+          .update({ in_stock: false })
+          .eq('id', itemId)
+          .select()
+          .maybeSingle()
+        if (error) throw error
+        if (!item) return fail('Catalog item not found.', 404)
+        return json({ item: mapCatalogItem(item) })
+      }
+      const { error } = await db.from('catalog_items').delete().eq('id', itemId)
+      if (error) throw error
+      return json({ deleted: true })
+    }
+
+    return fail('Not found.', 404)
+  } catch (error) {
+    console.error(error)
+    return fail('An unexpected server error occurred.', 500)
+  }
+})

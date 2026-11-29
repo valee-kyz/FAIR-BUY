@@ -1,4 +1,6 @@
-const API_URL = import.meta.env.VITE_API_URL ?? '/api'
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? ''
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
+const API_URL = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/api`
 
 function apiUrl(path: string): string {
   const base = API_URL.replace(/\/$/, '')
@@ -25,6 +27,7 @@ export async function api<T>(
   init: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(init.headers)
+  if (SUPABASE_ANON_KEY) headers.set('apikey', SUPABASE_ANON_KEY)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (init.body && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
@@ -37,10 +40,7 @@ export async function api<T>(
   try {
     payload = JSON.parse(body)
   } catch {
-    const message = response.status === 502
-      ? 'The Fair Buy API is not running. Start the backend with `npm run dev:backend`, then try again.'
-      : `The Fair Buy API returned an invalid response (HTTP ${response.status}).`
-    throw new ApiError(message, response.status)
+    throw new ApiError(`The Fair Buy API returned an invalid response (HTTP ${response.status}).`, response.status)
   }
   if (!response.ok) {
     const message =
@@ -56,9 +56,10 @@ export async function api<T>(
 }
 
 export async function fetchReceipt(path: string, token: string): Promise<string> {
-  const response = await fetch(apiUrl(path), {
-    headers: { Authorization: `Bearer ${token}` },
-  })
+  const headers = new Headers()
+  if (SUPABASE_ANON_KEY) headers.set('apikey', SUPABASE_ANON_KEY)
+  headers.set('Authorization', `Bearer ${token}`)
+  const response = await fetch(apiUrl(path), { headers })
   if (!response.ok) {
     const body = await response.text()
     let message = 'Receipt could not be opened.'
@@ -66,7 +67,7 @@ export async function fetchReceipt(path: string, token: string): Promise<string>
       const payload = JSON.parse(body) as { error?: string }
       if (payload.error) message = payload.error
     } catch {
-      if (response.status === 502) message = 'The Fair Buy API is not running.'
+      /* non-JSON error body */
     }
     throw new ApiError(message, response.status)
   }

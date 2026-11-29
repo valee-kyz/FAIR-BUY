@@ -37,6 +37,7 @@ import {
 } from 'lucide-react'
 import { api, formatDate, formatNaira } from '../lib/api'
 import SpecialAccountSection from '../components/SpecialAccountSection'
+import { InstallAppButton } from '../components/InstallAppButton'
 import type {
   BankDetails,
   CatalogItem,
@@ -572,6 +573,7 @@ export default function Dashboard({
             Menu
           </button>
           <div className="flex items-center gap-3">
+            <InstallAppButton />
             <button
               type="button"
               onClick={() => setCustomerServiceOpen(true)}

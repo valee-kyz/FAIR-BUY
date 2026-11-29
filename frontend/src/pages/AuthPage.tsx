@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { api } from '../lib/api'
 import type { User } from '../lib/types'
+import { InstallAppButton } from '../components/InstallAppButton'
 
 type AuthMode = 'login' | 'register' | 'admin'
 
@@ -217,10 +218,13 @@ export default function AuthPage({
               <span className="mt-0.5 block text-[10px] font-medium text-slate-400">GASTINE SUPA TRADE LIMITED</span>
             </span>
           </a>
-          <span className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-500 sm:inline-flex">
-            <BadgeCheck size={14} className="text-[#21824b]" />
-            Secure customer portal
-          </span>
+          <div className="flex items-center gap-2">
+            <InstallAppButton />
+            <span className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-500 sm:inline-flex">
+              <BadgeCheck size={14} className="text-[#21824b]" />
+              Secure customer portal
+            </span>
+          </div>
         </header>
 
         <section className="z-10 mb-6 rounded-[1.4rem] border border-slate-200/80 bg-white/85 p-4 shadow-sm backdrop-blur-md sm:sticky sm:top-2 sm:p-5">
