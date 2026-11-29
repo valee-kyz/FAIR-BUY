@@ -120,7 +120,7 @@ export default function SpecialAccountAdminSection({
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><ShieldCheck size={18} /></span>
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Generate a Special Account PIN</h2>
-            <p className="mt-1 text-xs leading-5 text-slate-500">Each six-character alphanumeric PIN is unique, assigned to one member, and redeemable once.</p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">Each PIN contains three letters and three numbers, is unique to one member, and expires permanently once used to unlock a Special Account.</p>
           </div>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row">

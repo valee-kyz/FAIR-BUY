@@ -44,17 +44,13 @@ function nowIso(): string {
 const SPECIAL_ACCOUNT_CREDIT_RATE = 0.005
 const AGENT_COMMISSION_RATE = 0.02
 
-const pinCharacters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+const pinLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+const pinDigits = '0123456789'
 
 function generateSpecialAccountPin(): string {
-  let characters: string[]
-  do {
-    characters = Array.from({ length: 6 }, () => pinCharacters[Math.floor(Math.random() * pinCharacters.length)])
-  } while (
-    !characters.some((character) => /[A-Z]/.test(character)) ||
-    !characters.some((character) => /[0-9]/.test(character))
-  )
-  return characters.join('')
+  const letters = Array.from({ length: 3 }, () => pinLetters[Math.floor(Math.random() * pinLetters.length)])
+  const digits = Array.from({ length: 3 }, () => pinDigits[Math.floor(Math.random() * pinDigits.length)])
+  return [...letters, ...digits].join('')
 }
 
 function calculateInstallmentCredit(amountNgn: number): number {
