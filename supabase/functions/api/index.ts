@@ -91,7 +91,7 @@ async function verifyAuth(header: string | null): Promise<AuthClaims | null> {
       false,
       ['sign', 'verify'],
     )
-    const [payload] = await verify(token, key)
+    const payload = await verify(token, key)
     const sub = payload.sub
     const role = payload.role
     if (typeof sub !== 'string' || typeof role !== 'string') return null
