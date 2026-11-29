@@ -65,6 +65,56 @@ function calculateAgentPlanCommission(planAmountNgn: number): number {
   return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
 }
 
+async function sendWelcomeEmail(db: SupabaseClient, userId: string): Promise<void> {
+  try {
+    const apiKey = Deno.env.get('RESEND_API_KEY')
+    if (!apiKey) {
+      console.warn('RESEND_API_KEY is not configured; welcome email skipped.')
+      return
+    }
+    const { data: user } = await db
+      .from('users')
+      .select('full_name, email')
+      .eq('id', userId)
+      .maybeSingle()
+    if (!user?.email) return
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: 'Fair Buy <onboarding@resend.dev>',
+        to: [user.email],
+        subject: 'Welcome to Fair Buy — your account is active!',
+        html: `
+          <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#0f172a">
+            <div style="background:#173d2d;border-radius:16px;padding:28px;text-align:center">
+              <h1 style="color:#ffffff;margin:0;font-size:22px">Welcome to Fair Buy, ${user.full_name}!</h1>
+            </div>
+            <div style="padding:24px 8px">
+              <p style="font-size:15px;line-height:1.6">Your ₦2,000 activation payment has been confirmed and your account is now <strong>active</strong>.</p>
+              <p style="font-size:15px;line-height:1.6">You can now browse the catalog, buy tokens, and set up weekly or monthly installment plans for the things you need.</p>
+              <p style="font-size:15px;line-height:1.6;margin-bottom:4px"><strong>What happens next:</strong></p>
+              <ul style="font-size:14px;line-height:1.7;padding-left:20px">
+                <li>A ₦2,000 monthly service charge applies; we will notify you when it is due.</li>
+                <li>Pay on time to keep your account access uninterrupted.</li>
+              </ul>
+              <p style="font-size:15px;line-height:1.6">Thank you for choosing Gastine Supa Trade Limited. Good things, within reach!</p>
+            </div>
+          </div>
+        `,
+      }),
+    })
+    if (!response.ok) {
+      console.error('Welcome email failed:', await response.text())
+    }
+  } catch (issue) {
+    console.error('Welcome email error:', issue)
+  }
+}
+
 async function createToken(claims: AuthClaims): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
@@ -1091,6 +1141,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         })
         .eq('id', payment.user_id)
       if (userError) throw userError
+      if (body.decision === 'APPROVED') {
+        void sendWelcomeEmail(db, payment.user_id)
+      }
       return json({ id: payment.id, status: body.decision })
     }
 
