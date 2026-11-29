@@ -1151,16 +1151,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
         .from('monthly_payments')
-        .select('*, users!monthly_payments_user_id_fkey(full_name, email), customer_profiles(*)')
+        .select('*, users!monthly_payments_user_id_fkey(full_name, email, customer_profiles(*))')
         .order('created_at', { ascending: false })
       if (error) throw error
       return json({
-        payments: (data ?? []).map((row: Record<string, unknown>) => ({
-          payment: mapPayment(row),
-          fullName: (row.users as Record<string, unknown>).full_name,
-          email: (row.users as Record<string, unknown>).email,
-          customerProfile: mapProfile((row.customer_profiles ?? null) as Record<string, unknown> | null),
-        })),
+        payments: (data ?? []).map((row: Record<string, unknown>) => {
+          const user = row.users as Record<string, unknown>
+          const profileList = user.customer_profiles as Record<string, unknown>[] | null
+          return {
+            payment: mapPayment(row),
+            fullName: user.full_name,
+            email: user.email,
+            customerProfile: mapProfile(profileList?.[0] ?? null),
+          }
+        }),
       })
     }
 
@@ -1326,17 +1330,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
         .from('plan_requests')
-        .select('*, catalog_items(*), users!plan_requests_user_id_fkey(full_name, email), customer_profiles(agent_marketer_code)')
+        .select('*, catalog_items(*), users!plan_requests_user_id_fkey(full_name, email, customer_profiles(agent_marketer_code))')
         .order('created_at', { ascending: false })
       if (error) throw error
       return json({
-        requests: (data ?? []).map((row: Record<string, unknown>) => ({
-          request: mapPlanRequest(row),
-          item: row.catalog_items ? mapCatalogItem(row.catalog_items as Record<string, unknown>) : null,
-          fullName: (row.users as Record<string, unknown>).full_name,
-          email: (row.users as Record<string, unknown>).email,
-          agentMarketerCode: (row.customer_profiles as Record<string, unknown> | null)?.agent_marketer_code ?? null,
-        })),
+        requests: (data ?? []).map((row: Record<string, unknown>) => {
+          const user = row.users as Record<string, unknown>
+          const profileList = user.customer_profiles as Record<string, unknown>[] | null
+          return {
+            request: mapPlanRequest(row),
+            item: row.catalog_items ? mapCatalogItem(row.catalog_items as Record<string, unknown>) : null,
+            fullName: user.full_name,
+            email: user.email,
+            agentMarketerCode: profileList?.[0]?.agent_marketer_code ?? null,
+          }
+        }),
       })
     }
 
