@@ -801,8 +801,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const catalogItemId = String(form.get('catalogItemId') ?? '')
       const frequency = String(form.get('frequency') ?? '')
       const totalPeriods = Number(form.get('totalPeriods') ?? 0)
-      if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !['WEEKLY', 'MONTHLY'].includes(frequency) || ![3, 6, 12, 24].includes(totalPeriods)) {
-        return fail('Choose an item, a weekly or monthly schedule, 3, 6, 12, or 24 periods, and provide payment details.', 400)
+      const validPeriods: Record<string, number[]> = { DAILY: [7, 14, 30, 60], WEEKLY: [3, 6, 12, 24], MONTHLY: [3, 6, 12, 24] }
+      if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !(frequency in validPeriods) || !validPeriods[frequency].includes(totalPeriods)) {
+        return fail('Choose an item, a schedule, a valid number of payments, and provide payment details.', 400)
       }
       if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {
         return fail('Choose an item, a weekly or monthly schedule, 3, 6, 12, or 24 periods, and provide payment details.', 400)

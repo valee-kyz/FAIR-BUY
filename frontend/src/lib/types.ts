@@ -107,7 +107,7 @@ export interface InstallmentPlan {
   id: string
   userId: string
   catalogItemId: string
-  frequency: 'WEEKLY' | 'MONTHLY'
+  frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY'
   totalPriceNgn: number
   totalPeriods: number
   amountPerPeriodNgn: number
@@ -123,7 +123,7 @@ export interface PlanRequest {
   id: string
   userId: string
   catalogItemId: string
-  frequency: 'WEEKLY' | 'MONTHLY'
+  frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY'
   totalPriceNgn: number
   totalPeriods: number
   amountPerPeriodNgn: number

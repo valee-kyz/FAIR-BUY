@@ -105,6 +105,20 @@ interface AgentSummary {
 
 type DashboardTab = 'Overview' | 'Shop' | 'Installments' | 'Wallet' | 'Special Account' | 'Profile' | 'Earnings'
 
+type PaymentFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY'
+
+const frequencyPeriodOptions: Record<PaymentFrequency, number[]> = {
+  DAILY: [7, 14, 30, 60],
+  WEEKLY: [3, 6, 12, 24],
+  MONTHLY: [3, 6, 12, 24],
+}
+
+const frequencyLabel: Record<PaymentFrequency, string> = {
+  DAILY: 'daily',
+  WEEKLY: 'weekly',
+  MONTHLY: 'monthly',
+}
+
 const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
   { name: 'Shop', icon: ShoppingBag },
@@ -154,7 +168,7 @@ export default function Dashboard({
   const [planRequestReceipt, setPlanRequestReceipt] = useState<File | null>(null)
   const [planSenderName, setPlanSenderName] = useState('')
   const [planPaymentReference, setPlanPaymentReference] = useState('')
-  const [frequency, setFrequency] = useState<'WEEKLY' | 'MONTHLY'>('MONTHLY')
+  const [frequency, setFrequency] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('MONTHLY')
   const [periods, setPeriods] = useState(12)
   const [remittancePlan, setRemittancePlan] = useState<InstallmentPlan | null>(null)
   const [remittanceReceipt, setRemittanceReceipt] = useState<File | null>(null)
@@ -1472,22 +1486,29 @@ export default function Dashboard({
               Payment frequency
               <select
                 value={frequency}
-                onChange={(event) => setFrequency(event.target.value as 'WEEKLY' | 'MONTHLY')}
+                onChange={(event) => {
+                  const nextFrequency = event.target.value as PaymentFrequency
+                  setFrequency(nextFrequency)
+                  const options = frequencyPeriodOptions[nextFrequency]
+                  setPeriods((current) => (options.includes(current) ? current : options[Math.floor(options.length / 2) - 1]))
+                }}
                 className="form-control mt-2"
               >
                 <option value="MONTHLY">Monthly</option>
                 <option value="WEEKLY">Weekly</option>
+                <option value="DAILY">Daily</option>
               </select>
             </label>
             <label className="block text-sm font-semibold text-slate-700">
               Number of payments
               <select
+                key={frequency}
                 value={periods}
                 onChange={(event) => setPeriods(Number(event.target.value))}
                 className="form-control mt-2"
               >
-                {[3, 6, 12, 24].map((period) => (
-                  <option key={period} value={period}>{period} {frequency.toLowerCase()} payments</option>
+                {frequencyPeriodOptions[frequency].map((period) => (
+                  <option key={period} value={period}>{period} {frequencyLabel[frequency]} payments</option>
                 ))}
               </select>
             </label>
@@ -2090,7 +2111,7 @@ function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: ()
         </div>
         <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
           <span>of {formatNaira(plan.totalPriceNgn)}</span>
-          <span>{Math.max(0, plan.totalPeriods - plan.periodsPaid)} {plan.frequency === 'WEEKLY' ? 'weeks' : 'months'} remaining</span>
+          <span>{Math.max(0, plan.totalPeriods - plan.periodsPaid)} {plan.frequency === 'DAILY' ? 'days' : plan.frequency === 'WEEKLY' ? 'weeks' : 'months'} remaining</span>
         </div>
       </div>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
