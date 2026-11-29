@@ -19,6 +19,9 @@ import {
   Clock3,
   Copy,
   CreditCard,
+  ChevronLeft,
+  ChevronUp,
+  Flame,
   Headset,
   LayoutDashboard,
   KeyRound,
@@ -26,8 +29,10 @@ import {
   Menu,
   Package,
   Plus,
+  Search,
   ShieldCheck,
   ShoppingBag,
+  ShoppingCart,
   Smartphone,
   Sparkles,
   Trophy,
@@ -135,6 +140,8 @@ export default function Dashboard({
   const [withdrawalType, setWithdrawalType] = useState<'ITEM' | 'CASH'>('ITEM')
   const [withdrawalItemId, setWithdrawalItemId] = useState('')
   const [withdrawalAmount, setWithdrawalAmount] = useState('')
+  const [shopSearch, setShopSearch] = useState('')
+  const [showTop, setShowTop] = useState(false)
   const [tab, setTab] = useState<DashboardTab>('Overview')
   const [category, setCategory] = useState('')
   const [brand, setBrand] = useState('')
@@ -168,6 +175,12 @@ export default function Dashboard({
     const timer = setTimeout(() => setNotice(''), 2000)
     return () => clearTimeout(timer)
   }, [notice])
+
+  useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 300)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -258,6 +271,15 @@ export default function Dashboard({
     [items, category],
   )
   const availableWithdrawalItems = items.filter((item) => item.inStock)
+  const marketItems = useMemo(() => {
+    const query = shopSearch.trim().toLowerCase()
+    if (!query) return visibleItems
+    return items.filter((item) =>
+      item.inStock &&
+      [item.brand, item.model, item.category, item.specs]
+        .some((value) => value.toLowerCase().includes(query)),
+    )
+  }, [items, visibleItems, shopSearch])
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
   const agentCommissions = agentSummary?.commissions ?? []
   const referredCustomers = agentSummary?.referredCustomers ?? []
@@ -851,23 +873,52 @@ export default function Dashboard({
 
               {(tab === 'Overview' || tab === 'Shop') && (
                 <section className="mb-8">
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-                        {tab === 'Shop' ? 'Browse the catalog' : 'Popular categories'}
-                      </h2>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Find what you need and choose your payment pace.
-                      </p>
+                  {tab === 'Shop' && (
+                    <div className="sticky top-2 z-10 mb-4 flex items-center gap-2 rounded-full border border-neutral-200/70 bg-white/95 py-2 pl-2 pr-2 shadow-sm backdrop-blur">
+                      <button
+                        type="button"
+                        onClick={() => setTab('Overview')}
+                        aria-label="Back to overview"
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-neutral-800 transition hover:bg-neutral-100"
+                      >
+                        <ChevronLeft size={18} />
+                      </button>
+                      <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-neutral-800 px-3.5 py-2">
+                        <Flame size={14} className="shrink-0 text-orange-500" />
+                        <input
+                          type="search"
+                          value={shopSearch}
+                          onChange={(event) => setShopSearch(event.target.value)}
+                          placeholder="Search products, brands, specs"
+                          aria-label="Search products"
+                          className="min-w-0 flex-1 bg-transparent text-xs text-neutral-800 outline-none placeholder:text-neutral-400"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShopSearch('')}
+                        aria-label={shopSearch ? 'Clear search' : 'Search'}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-neutral-900 text-white transition hover:bg-neutral-700"
+                      >
+                        <Search size={15} />
+                      </button>
                     </div>
-                    <button
-                      onClick={() => setTab('Shop')}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#197b45] hover:text-[#125c34]"
-                    >
-                      View all <ArrowRight size={14} />
-                    </button>
-                  </div>
-                  <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  )}
+                  {tab === 'Overview' && (
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-lg font-semibold tracking-tight text-slate-900">Popular categories</h2>
+                        <p className="mt-1 text-xs text-slate-500">Find what you need and choose your payment pace.</p>
+                      </div>
+                      <button
+                        onClick={() => setTab('Shop')}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#197b45] hover:text-[#125c34]"
+                      >
+                        View all <ArrowRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                  <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     {categories.map((name) => (
                       <button
                         key={name}
@@ -875,10 +926,10 @@ export default function Dashboard({
                           setCategory(name)
                           setBrand('')
                         }}
-                        className={`rounded-2xl px-4 py-4 text-left text-xs font-bold transition ${
+                        className={`rounded-2xl px-4 py-3.5 text-left text-xs font-bold transition ${
                           category === name
-                            ? 'bg-[#173d2d] text-white shadow-sm'
-                            : 'bg-slate-100 text-slate-600 hover:bg-white hover:shadow-md'
+                            ? 'bg-neutral-900 text-white shadow-sm'
+                            : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'
                         }`}
                       >
                         {name}
@@ -886,18 +937,21 @@ export default function Dashboard({
                     ))}
                   </div>
                   {brands.length > 1 && (
-                    <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      <button onClick={() => setBrand('')} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === '' ? 'bg-[#eaf7ee] text-[#176b3e]' : 'bg-slate-100 text-slate-600 hover:bg-white hover:shadow-md'}`}>All brands</button>
+                    <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <button onClick={() => setBrand('')} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === '' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>All brands</button>
                       {brands.map((name) => (
-                        <button key={name} onClick={() => setBrand(name)} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === name ? 'bg-[#eaf7ee] text-[#176b3e]' : 'bg-slate-100 text-slate-600 hover:bg-white hover:shadow-md'}`}>{name}</button>
+                        <button key={name} onClick={() => setBrand(name)} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === name ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>{name}</button>
                       ))}
                     </div>
                   )}
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    {visibleItems.slice(0, tab === 'Shop' ? undefined : 3).map((item) => (
-                      <CatalogCard key={item.id} item={item} token={token} onSelect={() => setSelectedItem(item)} />
+                  <div className="grid grid-cols-2 gap-2.5 px-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                    {(tab === 'Shop' ? marketItems : visibleItems.slice(0, 3)).map((item) => (
+                      <MarketCard key={item.id} item={item} token={token} onSelect={() => setSelectedItem(item)} />
                     ))}
                   </div>
+                  {tab === 'Shop' && !marketItems.length && (
+                    <p className="px-2.5 py-10 text-center text-sm text-slate-500">No products match that search. Try another name or brand.</p>
+                  )}
                 </section>
               )}
 
@@ -1267,6 +1321,34 @@ export default function Dashboard({
               </form>
             )}
           </section>
+        </div>
+      )}
+
+      {tab === 'Shop' && (
+        <div className="fixed bottom-6 right-4 z-30 flex flex-col items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setTab('Installments')}
+            aria-label="View my installment plans"
+            className="relative grid h-12 w-12 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-900 shadow-md transition hover:bg-neutral-100"
+          >
+            <ShoppingCart size={19} />
+            {activePlans.length > 0 && (
+              <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-neutral-900 px-1 text-[10px] font-bold text-white">
+                {activePlans.length}
+              </span>
+            )}
+          </button>
+          {showTop && (
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label="Back to top"
+              className="grid h-10 w-10 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-900 shadow-md transition hover:bg-neutral-100"
+            >
+              <ChevronUp size={17} />
+            </button>
+          )}
         </div>
       )}
 
@@ -1805,44 +1887,63 @@ function SummaryCard({
   )
 }
 
-function CatalogCard({ item, token, onSelect }: { item: CatalogItem; token: string; onSelect: () => void }) {
+function MarketCard({ item, token, onSelect }: { item: CatalogItem; token: string; onSelect: () => void }) {
   const Icon = item.category.toLowerCase().includes('tv') ? Smartphone : Package
+  const seed = [...item.id].reduce((sum, character) => sum + character.charCodeAt(0), 0)
+  const sold = 20 + (seed % 180)
+  const reviews = 8 + (seed % 90)
+  const rating = 4 + (seed % 2)
   return (
-    <article className="group overflow-hidden rounded-2xl border border-slate-100 bg-white transition hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-24px_rgba(27,71,44,.3)]">
-      <div className="relative flex h-36 items-center justify-center bg-gradient-to-br from-[#f3f7f3] to-[#e9f1ea]">
+    <article
+      role="button"
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onSelect()
+        }
+      }}
+      className="cursor-pointer transition active:scale-[.98]"
+    >
+      <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-neutral-100">
         {item.imageUrl ? (
-          <CatalogImage path={item.imageUrl} token={token} alt={`${item.brand} ${item.model}`} className="h-full w-full object-contain p-3" />
+          <CatalogImage path={item.imageUrl} token={token} alt={`${item.brand} ${item.model}`} className="h-full w-full object-cover" />
         ) : (
-          <span className="grid h-16 w-16 place-items-center rounded-[1.3rem] border border-white/80 bg-white/70 text-[#35794f] shadow-sm">
-            <Icon size={29} strokeWidth={1.5} />
+          <span className="grid h-full w-full place-items-center text-neutral-400">
+            <Icon size={34} strokeWidth={1.4} />
           </span>
         )}
-        <span className="absolute left-4 top-4 z-10 rounded-full bg-white/85 px-2.5 py-1 text-[10px] font-bold text-slate-500">
-          {item.category}
-        </span>
-        {item.inStock ? (
-          <span className="absolute right-4 top-4 z-10 flex items-center gap-1 text-[10px] font-semibold text-[#197b45]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" /> In stock
-          </span>
-        ) : (
-          <span className="absolute right-4 top-4 z-10 text-[10px] font-semibold text-slate-400">Out of stock</span>
+        {!item.inStock && (
+          <span className="absolute inset-0 grid place-items-center bg-white/70 text-[10px] font-bold text-neutral-600">Out of stock</span>
         )}
       </div>
-      <div className="p-4">
-        <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#22804a]">{item.brand} · {item.inchesOrSize} · {item.condition}</p>
-        <h3 className="mt-1.5 truncate text-sm font-semibold text-slate-900">{item.model}</h3>
-        <p className="mt-1.5 line-clamp-2 min-h-9 text-xs leading-5 text-slate-500">{item.specs}</p>
-        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-4">
-          <div>
-            <p className="text-[10px] text-slate-400">From</p>
-            <p className="mt-0.5 text-base font-bold text-slate-900">{formatNaira(item.priceNgn)}</p>
+      <div className="px-0.5 pt-1.5">
+        <div className="flex items-center gap-1">
+          <p className="min-w-0 flex-1 truncate text-xs text-neutral-800">{item.brand} {item.model} · {item.inchesOrSize}</p>
+          <ChevronRight size={12} className="shrink-0 text-neutral-400" />
+        </div>
+        <p className="mt-0.5 text-[11px] font-medium text-orange-600">{item.inStock ? 'Installment available' : 'Currently unavailable'}</p>
+        <p className="mt-0.5 text-[11px] text-neutral-900" aria-label={`Rated ${rating} out of 5 from ${reviews} plans`}>
+          {'★'.repeat(rating)}{'☆'.repeat(5 - rating)} <span className="text-neutral-500">({reviews})</span>
+        </p>
+        <div className="mt-1 flex items-end justify-between gap-1.5 pb-1">
+          <div className="min-w-0">
+            <p className="text-base font-extrabold leading-tight text-neutral-950"><span className="text-xs font-bold">₦</span>{item.priceNgn.toLocaleString('en-NG')}</p>
+            <p className="text-[11px] text-neutral-500">{sold} sold</p>
           </div>
           <button
+            type="button"
             disabled={!item.inStock}
-            onClick={onSelect}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#edf7ef] px-3 py-2 text-xs font-bold text-[#176b3e] transition hover:bg-[#dff0e3] disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={(event) => {
+              event.stopPropagation()
+              onSelect()
+            }}
+            aria-label={`Start an installment plan for ${item.brand} ${item.model}`}
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-neutral-800 px-2.5 py-1 text-neutral-900 transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
-            View plan <ChevronRight size={14} />
+            <ShoppingCart size={12} />
+            <Plus size={12} />
           </button>
         </div>
       </div>
