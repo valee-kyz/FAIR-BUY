@@ -5,7 +5,9 @@ import {
   ArrowRight,
   BadgeCheck,
   Banknote,
+  Bell,
   Check,
+  Send,
   Clock3,
   Eye,
   FileText,
@@ -30,6 +32,7 @@ import { InstallAppButton } from '../components/InstallAppButton'
 import { api, formatDate, formatNaira } from '../lib/api'
 import type {
   ActivationPayment,
+  AppNotification,
   BankDetails,
   CatalogItem,
   CustomerProfile,
@@ -47,7 +50,7 @@ interface AdminDashboardProps {
   onLogout: () => void
 }
 
-type AdminTab = 'Overview' | 'Activations' | 'Plan Requests' | 'Monthly Remittance' | 'Withdrawal Requests' | 'Token Payments' | 'Catalog' | 'Installments' | 'Special Account' | 'Users' | 'Settings'
+type AdminTab = 'Overview' | 'Activations' | 'Plan Requests' | 'Monthly Remittance' | 'Withdrawal Requests' | 'Token Payments' | 'Catalog' | 'Installments' | 'Special Account' | 'Users' | 'Messages' | 'Settings'
 
 interface AdminPayment extends ActivationPayment {
   fullName: string
@@ -187,6 +190,7 @@ const sections: { name: AdminTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Catalog', icon: ShoppingBag },
   { name: 'Installments', icon: Banknote },
   { name: 'Users', icon: Users },
+  { name: 'Messages', icon: Bell },
   { name: 'Settings', icon: Settings },
 ]
 
@@ -226,6 +230,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [sentMessages, setSentMessages] = useState<AppNotification[]>([])
+  const [messageTitle, setMessageTitle] = useState('')
+  const [messageBody, setMessageBody] = useState('')
+  const [messageBusy, setMessageBusy] = useState(false)
+  const [messageError, setMessageError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -280,6 +289,20 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       }
     }
     void load()
+    return () => {
+      active = false
+    }
+  }, [token])
+
+  useEffect(() => {
+    let active = true
+    api<{ notifications: AppNotification[] }>('/admin/notifications', token)
+      .then((data) => {
+        if (active) setSentMessages(data.notifications)
+      })
+      .catch(() => {
+        /* the Messages tab simply starts empty when history cannot load */
+      })
     return () => {
       active = false
     }
@@ -770,7 +793,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             <div>
               <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#A67C00]">Fair Buy Operations</p>
               <h1 className="text-3xl font-semibold tracking-[-.04em] text-slate-950">
-                {tab === 'Overview' ? 'Your overview' : tab === 'Activations' ? 'Activation reviews' : tab === 'Plan Requests' ? 'Plan request reviews' : tab === 'Monthly Remittance' ? 'Monthly payment reviews' : tab === 'Withdrawal Requests' ? 'Withdrawal reviews' : tab === 'Token Payments' ? 'Token payment reviews' : tab === 'Catalog' ? 'Product catalog' : tab === 'Installments' ? 'Installment activity' : tab === 'Special Account' ? 'Special Account PINs' : tab === 'Users' ? 'Account management' : 'Portal settings'}
+                {tab === 'Overview' ? 'Your overview' : tab === 'Activations' ? 'Activation reviews' : tab === 'Plan Requests' ? 'Plan request reviews' : tab === 'Monthly Remittance' ? 'Monthly payment reviews' : tab === 'Withdrawal Requests' ? 'Withdrawal reviews' : tab === 'Token Payments' ? 'Token payment reviews' : tab === 'Catalog' ? 'Product catalog' : tab === 'Installments' ? 'Installment activity' : tab === 'Special Account' ? 'Special Account PINs' : tab === 'Users' ? 'Account management' : tab === 'Messages' ? 'Member messages' : 'Portal settings'}
               </h1>
               <p className="mt-2 text-sm text-slate-500">
                 {tab === 'Overview' ? 'A quick pulse on the Fair Buy community.' : 'Keep your marketplace and member accounts up to date.'}
@@ -1187,6 +1210,96 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
           {tab === 'Special Account' && (
             <SpecialAccountAdminSection token={token} users={users} />
+          )}
+
+          {tab === 'Messages' && (
+            <div className="grid gap-5 xl:grid-cols-2">
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+                <div className="mb-5 flex items-start gap-3">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><Send size={18} /></span>
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">Send a message to all members</h2>
+                    <p className="mt-1 text-xs leading-5 text-slate-400">The message appears instantly inside every member's notification bell.</p>
+                  </div>
+                </div>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    setMessageError('')
+                    if (messageTitle.trim().length < 3 || messageBody.trim().length < 3) {
+                      setMessageError('Enter a title and a message of at least 3 characters.')
+                      return
+                    }
+                    setMessageBusy(true)
+                    api<{ notification: AppNotification }>('/admin/notifications', token, {
+                      method: 'POST',
+                      body: JSON.stringify({ title: messageTitle.trim(), body: messageBody.trim() }),
+                    })
+                      .then((data) => {
+                        setSentMessages((current) => [data.notification, ...current])
+                        setMessageTitle('')
+                        setMessageBody('')
+                        setNotice('Message sent to all members.')
+                      })
+                      .catch((issue) => {
+                        setMessageError(issue instanceof Error ? issue.message : 'The message could not be sent.')
+                      })
+                      .finally(() => setMessageBusy(false))
+                  }}
+                  className="space-y-4"
+                >
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-bold text-slate-700">Title</span>
+                    <input
+                      type="text"
+                      value={messageTitle}
+                      onChange={(event) => setMessageTitle(event.target.value)}
+                      className="form-control"
+                      maxLength={120}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-bold text-slate-700">Message</span>
+                    <textarea
+                      value={messageBody}
+                      onChange={(event) => setMessageBody(event.target.value)}
+                      rows={5}
+                      className="form-control resize-y"
+                      maxLength={2000}
+                    />
+                  </label>
+                  {messageError && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-xs text-rose-700">{messageError}</p>}
+                  <button disabled={messageBusy} className="primary-button">
+                    <Send size={15} /> {messageBusy ? 'Sending…' : 'Send to all members'}
+                  </button>
+                </form>
+              </section>
+
+              <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+                <div className="border-b border-slate-100 px-5 py-4">
+                  <h2 className="text-sm font-semibold text-slate-900">Sent messages</h2>
+                  <p className="mt-1 text-xs text-slate-400">The latest 50 broadcasts, newest first.</p>
+                </div>
+                <div className="max-h-[480px] overflow-y-auto divide-y divide-slate-100">
+                  {sentMessages.length ? (
+                    sentMessages.map((message) => (
+                      <article key={message.id} className="px-5 py-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#0B2545]">{message.title}</p>
+                            <p className="mt-1 text-xs leading-5 text-slate-600">{message.body}</p>
+                            <p className="mt-1.5 text-[10px] text-slate-400">{formatDate(message.createdAt)}</p>
+                          </div>
+                          <Bell size={15} className="shrink-0 text-[#A67C00]" />
+                        </div>
+                      </article>
+                    ))
+                  ) : (
+                    <p className="px-5 py-10 text-center text-xs text-slate-500">No messages sent yet.</p>
+                  )}
+                </div>
+              </section>
+            </div>
           )}
 
           {tab === 'Users' && (

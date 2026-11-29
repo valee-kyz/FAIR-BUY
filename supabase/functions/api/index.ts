@@ -1890,6 +1890,114 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ deleted: true })
     }
 
+    // ---------- notifications ----------
+    if (path === '/notifications' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data, error } = await db
+        .from('notifications')
+        .select('*')
+        .or(`user_id.eq.${claims.userId},user_id.is.null`)
+        .order('created_at', { ascending: false })
+        .limit(50)
+      if (error) throw error
+      const { data: readRows } = await db
+        .from('notifications')
+        .select('id, read_at')
+        .eq('user_id', claims.userId)
+      const readMap = new Map((readRows ?? []).map((row: Record<string, unknown>) => [row.id, row.read_at]))
+      return json({
+        notifications: (data ?? [])
+          .map((row: Record<string, unknown>) => ({
+            id: row.id,
+            title: row.title,
+            body: row.body,
+            readAt: readMap.get(row.id) ?? (row.user_id ? row.read_at : null),
+            createdAt: row.created_at,
+          }))
+          .filter((item: { id: string }) => {
+            // Broadcast rows carry no read state of their own; read copies live as per-user rows.
+            return true
+          }),
+      })
+    }
+
+    if (path === '/notifications/read' && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      const body = await req.json() as { ids?: string[] }
+      const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string') : []
+      if (!ids.length) return fail('Provide the notification ids to mark as read.', 400)
+      const { data: broadcasts } = await db
+        .from('notifications')
+        .select('id, title, body, created_by_admin_id, created_at')
+        .in('id', ids)
+        .is('user_id', null)
+      const { error: directError } = await db
+        .from('notifications')
+        .update({ read_at: nowIso() })
+        .in('id', ids)
+        .eq('user_id', claims.userId)
+        .is('read_at', null)
+      if (directError) throw directError
+      if ((broadcasts ?? []).length) {
+        const { error: copyError } = await db.from('notifications').insert(
+          (broadcasts as Record<string, unknown>[]).map((row) => ({
+            id: uuid(),
+            user_id: claims.userId,
+            title: row.title,
+            body: row.body,
+            read_at: nowIso(),
+            created_by_admin_id: row.created_by_admin_id,
+            created_at: row.created_at,
+          })),
+        )
+        if (copyError) throw copyError
+      }
+      return json({ ok: true })
+    }
+
+    if (path === '/admin/notifications' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data, error } = await db
+        .from('notifications')
+        .select('*')
+        .is('user_id', null)
+        .order('created_at', { ascending: false })
+        .limit(50)
+      if (error) throw error
+      return json({
+        notifications: (data ?? []).map((row: Record<string, unknown>) => ({
+          id: row.id,
+          title: row.title,
+          body: row.body,
+          createdAt: row.created_at,
+        })),
+      })
+    }
+
+    if (path === '/admin/notifications' && req.method === 'POST') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { title?: string; body?: string }
+      const title = (body.title ?? '').trim()
+      const message = (body.body ?? '').trim()
+      if (title.length < 3 || message.length < 3) {
+        return fail('Enter a title and a message of at least 3 characters.', 400)
+      }
+      const { data: sent, error: insertError } = await db
+        .from('notifications')
+        .insert({
+          id: uuid(),
+          user_id: null,
+          title,
+          body: message,
+          created_by_admin_id: claims.userId,
+          created_at: nowIso(),
+        })
+        .select()
+        .single()
+      if (insertError) throw insertError
+      return json({ notification: { id: sent.id, title: sent.title, body: sent.body, createdAt: sent.created_at } }, 201)
+    }
+
     return fail('Not found.', 404)
   } catch (error) {
     console.error(error)

@@ -161,3 +161,11 @@ export interface WithdrawalRequest {
   reviewedAt: string | null
   createdAt: string
 }
+
+export interface AppNotification {
+  id: string
+  title: string
+  body: string
+  readAt: string | null
+  createdAt: string
+}

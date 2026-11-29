@@ -46,6 +46,7 @@ import ReceiptInput from '../components/ReceiptInput'
 import CatalogImage from '../components/CatalogImage'
 import { InstallAppButton } from '../components/InstallAppButton'
 import type {
+  AppNotification,
   BankDetails,
   CatalogItem,
   CustomerServiceContact,
@@ -169,6 +170,11 @@ export default function Dashboard({
   const [customerServiceOpen, setCustomerServiceOpen] = useState(false)
   const [copiedContact, setCopiedContact] = useState('')
   const [contactCopyError, setContactCopyError] = useState('')
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [notifOpen, setNotifOpen] = useState(false)
+  const [submittedSearch, setSubmittedSearch] = useState('')
+
+  const unreadCount = notifications.filter((item) => !item.readAt).length
 
   useEffect(() => {
     if (!notice) return
@@ -272,14 +278,15 @@ export default function Dashboard({
   )
   const availableWithdrawalItems = items.filter((item) => item.inStock)
   const marketItems = useMemo(() => {
-    const query = shopSearch.trim().toLowerCase()
-    if (!query) return visibleItems
+    const liveQuery = shopSearch.trim().toLowerCase()
+    if (!liveQuery) return visibleItems
+    const query = (submittedSearch || liveQuery).toLowerCase()
     return items.filter((item) =>
       item.inStock &&
       [item.brand, item.model, item.category, item.specs]
         .some((value) => value.toLowerCase().includes(query)),
     )
-  }, [items, visibleItems, shopSearch])
+  }, [items, visibleItems, shopSearch, submittedSearch])
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
   const agentCommissions = agentSummary?.commissions ?? []
   const referredCustomers = agentSummary?.referredCustomers ?? []
@@ -297,6 +304,33 @@ export default function Dashboard({
     setUser(next)
     onUserUpdate(next)
   }
+
+  async function fetchNotifications() {
+    try {
+      const data = await api<{ notifications: AppNotification[] }>('/notifications', token)
+      setNotifications(data.notifications)
+    } catch {
+      /* the bell simply shows nothing when messages cannot load */
+    }
+  }
+
+  useEffect(() => {
+    void fetchNotifications()
+  }, [token])
+
+  useEffect(() => {
+    if (!notifOpen) return
+    const unread = notifications.filter((item) => !item.readAt).map((item) => item.id)
+    if (!unread.length) return
+    void (async () => {
+      try {
+        await api('/notifications/read', token, { method: 'POST', body: JSON.stringify({ ids: unread }) })
+        setNotifications((current) => current.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })))
+      } catch {
+        /* leave unread on failure; retried next open */
+      }
+    })()
+  }, [notifOpen, token])
 
   async function submitActivation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -740,15 +774,61 @@ export default function Dashboard({
             <div className="hidden rounded-full bg-[#F5EBCC] px-3 py-2 text-xs font-bold text-[#A67C00] sm:flex sm:items-center sm:gap-2">
               <Sparkles size={14} /> {user.tokenBalance} tokens
             </div>
-            <button
-              aria-label="Notifications"
-              className="relative rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50"
-            >
-              <Bell size={17} />
-              {user.activationStatus === 'PENDING_APPROVAL' && (
-                <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-amber-500" />
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifOpen((open) => !open)}
+                aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+                className={`relative rounded-xl border p-2.5 transition ${
+                  notifOpen
+                    ? 'border-[#C9A227] bg-[#F5EBCC] text-[#8a6d00]'
+                    : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <Bell size={17} />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#0B2545] px-1 text-[10px] font-bold text-white">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </button>
+              {notifOpen && (
+                <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
               )}
-            </button>
+              {notifOpen && (
+                <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                    <p className="text-sm font-bold text-[#0B2545]">Notifications</p>
+                    <span className="rounded-full bg-[#F5EBCC] px-2 py-0.5 text-[10px] font-bold text-[#A67C00]">
+                      {notifications.length} message{notifications.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <div className="max-h-80 overflow-y-auto">
+                    {notifications.length ? (
+                      notifications.map((item) => (
+                        <div
+                          key={item.id}
+                          className={`border-b border-slate-100 px-4 py-3 last:border-0 ${item.readAt ? '' : 'bg-[#F5EBCC]/40'}`}
+                        >
+                          <div className="flex items-start gap-2">
+                            {!item.readAt && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#C9A227]" />}
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#0B2545]">{item.title}</p>
+                              <p className="mt-1 text-xs leading-5 text-slate-600">{item.body}</p>
+                              <p className="mt-1.5 text-[10px] text-slate-400">{formatDate(item.createdAt)}</p>
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="px-4 py-8 text-center text-xs text-slate-500">
+                        No messages from Admin yet.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="flex items-center gap-2.5 border-l border-slate-100 pl-3 sm:pl-4">
               <div className="grid h-9 w-9 place-items-center rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00]">
                 {user.fullName
@@ -896,8 +976,8 @@ export default function Dashboard({
                       </div>
                       <button
                         type="button"
-                        onClick={() => setShopSearch('')}
-                        aria-label={shopSearch ? 'Clear search' : 'Search'}
+                        onClick={() => setSubmittedSearch(shopSearch.trim())}
+                        aria-label="Search"
                         className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-neutral-900 text-white transition hover:bg-neutral-700"
                       >
                         <Search size={15} />
@@ -950,7 +1030,31 @@ export default function Dashboard({
                     ))}
                   </div>
                   {tab === 'Shop' && !marketItems.length && (
-                    <p className="px-2.5 py-10 text-center text-sm text-slate-500">No products match that search. Try another name or brand.</p>
+                    <div className="mx-2.5 rounded-2xl border border-slate-100 bg-white px-6 py-12 text-center">
+                      <span className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#F5EBCC]">
+                        <Search size={20} className="text-[#A67C00]" />
+                      </span>
+                      <p className="text-sm font-bold text-[#0B2545]">
+                        {shopSearch.trim() ? `Item not found: “${shopSearch.trim()}”` : 'Item not found'}
+                      </p>
+                      <p className="mt-2 text-xs leading-5 text-slate-500">
+                        {submittedSearch || shopSearch.trim()
+                          ? 'This product is not available right now. It may be out of stock — check back soon or browse the categories above.'
+                          : 'No products are available right now. Please check back soon.'}
+                      </p>
+                      {(submittedSearch || shopSearch.trim()) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShopSearch('')
+                            setSubmittedSearch('')
+                          }}
+                          className="primary-button mt-5 rounded-full px-5 py-2.5 text-xs font-bold"
+                        >
+                          Clear search
+                        </button>
+                      )}
+                    </div>
                   )}
                 </section>
               )}
