@@ -946,7 +946,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!claims) return fail('Authentication required.', 401)
       const { data, error } = await db
         .from('withdrawal_requests')
-        .select('*')
+        .select('*, catalog_items(*)')
         .eq('user_id', claims.userId)
         .order('created_at', { ascending: false })
       if (error) throw error
@@ -955,6 +955,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
           id: row.id,
           userId: row.user_id,
           type: row.type,
+          catalogItemId: row.catalog_item_id,
+          item: row.catalog_items ? mapCatalogItem(row.catalog_items as Record<string, unknown>) : null,
           amountNgn: row.amount_ngn,
           status: row.status,
           reviewedByAdminId: row.reviewed_by_admin_id,
@@ -980,14 +982,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
           return fail('Your ₦2,000 monthly service charge is due. Submit payment for Admin approval to restore access.', 403, 'MONTHLY_PAYMENT_REQUIRED')
         }
       }
-      const body = await req.json() as { type?: string; amountNgn?: number }
+      const body = await req.json() as { type?: string; amountNgn?: number; catalogItemId?: string | null }
       if (!['ITEM', 'CASH'].includes(body.type ?? '') || typeof body.amountNgn !== 'number' || !Number.isInteger(body.amountNgn) || body.amountNgn <= 0 || body.amountNgn > 100_000_000) {
         return fail('Choose item or cash withdrawal and enter a valid amount.', 400)
+      }
+      let catalogItem: Record<string, unknown> | null = null
+      if (body.type === 'ITEM') {
+        if (typeof body.catalogItemId !== 'string' || !/^[\da-f-]{36}$/.test(body.catalogItemId)) {
+          return fail('Choose an available item for an item withdrawal.', 400)
+        }
+        const { data: selectedItem } = await db
+          .from('catalog_items')
+          .select('*')
+          .eq('id', body.catalogItemId)
+          .eq('in_stock', true)
+          .maybeSingle()
+        if (!selectedItem) return fail('That item is no longer available. Choose another item.', 409)
+        catalogItem = selectedItem
       }
       const request = {
         id: uuid(),
         user_id: claims.userId,
         type: body.type!,
+        catalog_item_id: body.type === 'ITEM' ? body.catalogItemId : null,
         amount_ngn: body.amountNgn,
         status: 'PENDING',
         reviewed_by_admin_id: null,
@@ -1001,6 +1018,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
           id: request.id,
           userId: request.user_id,
           type: request.type,
+          catalogItemId: request.catalog_item_id,
+          item: catalogItem ? mapCatalogItem(catalogItem) : null,
           amountNgn: request.amount_ngn,
           status: request.status,
           reviewedByAdminId: null,
@@ -1209,7 +1228,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
         .from('withdrawal_requests')
-        .select('*, users!withdrawal_requests_user_id_fkey(full_name, email, role, commission_balance_ngn)')
+        .select('*, catalog_items(*), users!withdrawal_requests_user_id_fkey(full_name, email, role, commission_balance_ngn)')
         .order('created_at', { ascending: false })
       if (error) throw error
       const { data: profiles, error: profilesError } = await db.from('customer_profiles').select('*')
@@ -1223,6 +1242,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
               id: row.id,
               userId: row.user_id,
               type: row.type,
+              catalogItemId: row.catalog_item_id,
+              item: row.catalog_items ? mapCatalogItem(row.catalog_items as Record<string, unknown>) : null,
               amountNgn: row.amount_ngn,
               status: row.status,
               reviewedByAdminId: row.reviewed_by_admin_id,

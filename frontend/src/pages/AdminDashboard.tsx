@@ -957,6 +957,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       </div>
                       <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-3">
                         <InfoField label="Claim amount" value={formatNaira(entry.request.amountNgn)} />
+                        {entry.request.type === 'ITEM' && <InfoField label="Selected item" value={entry.request.item ? `${entry.request.item.brand} ${entry.request.item.model}` : 'Not provided'} />}
                         <InfoField label="Bank account" value={entry.customerProfile?.bankAccountNumber ?? 'Not provided'} />
                         <InfoField label="Account name" value={entry.customerProfile?.bankAccountName ?? 'Not provided'} />
                         <InfoField label="Bank" value={entry.customerProfile?.bankName ?? 'Not provided'} />

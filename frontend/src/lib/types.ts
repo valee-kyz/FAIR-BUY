@@ -154,6 +154,8 @@ export interface WithdrawalRequest {
   id: string
   userId: string
   type: 'ITEM' | 'CASH'
+  catalogItemId: string | null
+  item: CatalogItem | null
   amountNgn: number
   status: 'PENDING' | 'RELEASED' | 'REJECTED'
   reviewedAt: string | null

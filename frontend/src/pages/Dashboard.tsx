@@ -132,6 +132,7 @@ export default function Dashboard({
   const [monthlySenderName, setMonthlySenderName] = useState('')
   const [monthlyReference, setMonthlyReference] = useState('')
   const [withdrawalType, setWithdrawalType] = useState<'ITEM' | 'CASH'>('ITEM')
+  const [withdrawalItemId, setWithdrawalItemId] = useState('')
   const [withdrawalAmount, setWithdrawalAmount] = useState('')
   const [tab, setTab] = useState<DashboardTab>('Overview')
   const [category, setCategory] = useState('')
@@ -255,6 +256,7 @@ export default function Dashboard({
     () => [...new Set(items.filter((item) => item.category === category).map((item) => item.brand))],
     [items, category],
   )
+  const availableWithdrawalItems = items.filter((item) => item.inStock)
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
   const agentCommissions = agentSummary?.commissions ?? []
   const referredCustomers = agentSummary?.referredCustomers ?? []
@@ -359,6 +361,10 @@ export default function Dashboard({
   async function submitWithdrawal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const amountNgn = Number(withdrawalAmount)
+    if (withdrawalType === 'ITEM' && !withdrawalItemId) {
+      setError('Choose an available item for your item withdrawal.')
+      return
+    }
     if (!Number.isSafeInteger(amountNgn) || amountNgn <= 0) {
       setError('Enter a valid withdrawal amount.')
       return
@@ -368,10 +374,15 @@ export default function Dashboard({
     try {
       const result = await api<{ request: WithdrawalRequest }>('/withdrawals', token, {
         method: 'POST',
-        body: JSON.stringify({ type: withdrawalType, amountNgn }),
+        body: JSON.stringify({
+          type: withdrawalType,
+          amountNgn,
+          catalogItemId: withdrawalType === 'ITEM' ? withdrawalItemId : null,
+        }),
       })
       setWithdrawalRequests((current) => [result.request, ...current])
       setWithdrawalAmount('')
+      setWithdrawalItemId('')
       setNotice('Your withdrawal claim has been sent to Admin for review.')
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'Withdrawal request could not be submitted.')
@@ -1166,25 +1177,42 @@ export default function Dashboard({
               <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
                 <h2 className="text-base font-semibold text-slate-900">Withdrawal / Claim</h2>
                 <p className="mt-1 text-xs leading-5 text-slate-500">Submit an item or cash claim for Admin review. Your registered bank details are shared with the review team.</p>
-                <form onSubmit={submitWithdrawal} className="mt-5 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <form onSubmit={submitWithdrawal} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
                   <label className="block text-xs font-semibold text-slate-700">
                     Withdrawal type
-                    <select value={withdrawalType} onChange={(event) => setWithdrawalType(event.target.value as 'ITEM' | 'CASH')} className="form-control mt-2">
+                    <select value={withdrawalType} onChange={(event) => {
+                      const nextType = event.target.value as 'ITEM' | 'CASH'
+                      setWithdrawalType(nextType)
+                      if (nextType === 'CASH') setWithdrawalItemId('')
+                    }} className="form-control mt-2">
                       <option value="ITEM">Item Withdrawal</option>
                       <option value="CASH">Cash Withdrawal</option>
                     </select>
                   </label>
+                  {withdrawalType === 'ITEM' && (
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Available item
+                      <select required value={withdrawalItemId} onChange={(event) => setWithdrawalItemId(event.target.value)} className="form-control mt-2">
+                        <option value="">Choose an available item</option>
+                        {availableWithdrawalItems.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.brand} {item.model} · {item.inchesOrSize} · {formatNaira(item.priceNgn)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="block text-xs font-semibold text-slate-700">
                     Amount (₦)
                     <input type="number" min="1" step="1" required value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} className="form-control mt-2" placeholder="Enter amount" />
                   </label>
-                  <button disabled={busy || !approved} className="primary-button"><Banknote size={15} /> Claim</button>
+                  <button disabled={busy || !approved || (withdrawalType === 'ITEM' && !withdrawalItemId)} className="primary-button"><Banknote size={15} /> Claim</button>
                 </form>
                 {withdrawalRequests.length > 0 && (
                   <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
                     {withdrawalRequests.map((request) => (
                       <div key={request.id} className="flex items-center justify-between gap-3 py-3 text-xs">
-                        <span className="font-semibold text-slate-700">{request.type} · {formatNaira(request.amountNgn)}</span>
+                        <span className="font-semibold text-slate-700">{request.type === 'ITEM' && request.item ? `${request.item.brand} ${request.item.model} · ` : ''}{formatNaira(request.amountNgn)}</span>
                         <span className={request.status === 'RELEASED' ? 'font-bold text-[#197b45]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
                       </div>
                     ))}
