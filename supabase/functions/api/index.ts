@@ -254,7 +254,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const url = new URL(req.url)
-  const path = url.pathname.replace(/^.*\/functions\/v1\/api\/?/, '/').replace(/\/+$/, '') || '/'
+  // Normalize whatever URL shape the gateway gives us down to the route path:
+  // strip everything up to "/api", or fall back to the last two segments.
+  let route = url.pathname
+  const apiIndex = route.indexOf('/api')
+  if (apiIndex >= 0) route = route.slice(apiIndex + 4)
+  route = '/' + route.replace(/\/+$/, '').replace(/^\/+/, '')
+  const path = route === '/' ? '/' : route
   const db = adminDb()
 
   try {

@@ -33,23 +33,31 @@ export async function api<T>(
     headers.set('Content-Type', 'application/json')
   }
 
-  const response = await fetch(apiUrl(path), { ...init, headers })
+  const endpoint = apiUrl(path)
+  const response = await fetch(endpoint, { ...init, headers })
   if (response.status === 204) return undefined as T
   const body = await response.text()
   let payload: unknown
   try {
     payload = JSON.parse(body)
   } catch {
-    throw new ApiError(`The Fair Buy API returned an invalid response (HTTP ${response.status}).`, response.status)
+    throw new ApiError(
+      `The server could not process the request to ${path} (HTTP ${response.status}). Check your internet connection and try again.`,
+      response.status,
+    )
   }
   if (!response.ok) {
+    const fallback =
+      response.status === 404
+        ? `The service for ${path} is unavailable right now (HTTP 404). If this keeps happening, contact support.`
+        : 'The request could not be completed.'
     const message =
       typeof payload === 'object' &&
       payload !== null &&
       'error' in payload &&
       typeof payload.error === 'string'
         ? payload.error
-        : 'The request could not be completed.'
+        : fallback
     throw new ApiError(message, response.status)
   }
   return payload as T

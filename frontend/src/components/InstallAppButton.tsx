@@ -6,23 +6,50 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
+type NavigatorWithStandalone = Navigator & { standalone?: boolean }
+
+function isRunningInstalled(): boolean {
+  const standaloneQuery = window.matchMedia('(display-mode: standalone)').matches
+  const fullscreenQuery = window.matchMedia('(display-mode: fullscreen)').matches
+  const iosStandalone = (window.navigator as NavigatorWithStandalone).standalone === true
+  return standaloneQuery || fullscreenQuery || iosStandalone
+}
+
 export function InstallAppButton() {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null)
   const [popupOpen, setPopupOpen] = useState(false)
-  const [installed, setInstalled] = useState(false)
+  const [installed, setInstalled] = useState(isRunningInstalled)
 
   useEffect(() => {
+    if (isRunningInstalled()) {
+      setInstalled(true)
+      setPromptEvent(null)
+      return
+    }
+    const mediaQueries = ['(display-mode: standalone)', '(display-mode: fullscreen)'].map((query) =>
+      window.matchMedia(query),
+    )
+    const handleDisplayModeChange = () => {
+      if (isRunningInstalled()) {
+        setInstalled(true)
+        setPromptEvent(null)
+        setPopupOpen(false)
+      }
+    }
     const handlePrompt = (event: Event) => {
       event.preventDefault()
-      setPromptEvent(event as BeforeInstallPromptEvent)
+      if (!isRunningInstalled()) setPromptEvent(event as BeforeInstallPromptEvent)
     }
     const handleInstalled = () => {
       setInstalled(true)
+      setPromptEvent(null)
       setPopupOpen(false)
     }
+    mediaQueries.forEach((query) => query.addEventListener('change', handleDisplayModeChange))
     window.addEventListener('beforeinstallprompt', handlePrompt)
     window.addEventListener('appinstalled', handleInstalled)
     return () => {
+      mediaQueries.forEach((query) => query.removeEventListener('change', handleDisplayModeChange))
       window.removeEventListener('beforeinstallprompt', handlePrompt)
       window.removeEventListener('appinstalled', handleInstalled)
     }
@@ -34,6 +61,7 @@ export function InstallAppButton() {
     if (promptEvent) {
       await promptEvent.prompt()
       const choice = await promptEvent.userChoice
+      setPromptEvent(null)
       if (choice.outcome === 'accepted') setInstalled(true)
       setPopupOpen(false)
       return
