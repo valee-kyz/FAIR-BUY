@@ -737,6 +737,42 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
           {tab === 'Overview' && overview && (
             <>
+              <section className="mb-7 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                <div className="mb-5 flex items-center gap-3">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><LayoutDashboard size={19} /></span>
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">Account summary</h2>
+                    <p className="mt-1 text-xs text-slate-400">A snapshot of every account on the platform.</p>
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="rounded-xl bg-slate-50 p-4">
+                    <p className="text-xs font-semibold text-slate-500">Total accounts</p>
+                    <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">{users.length.toLocaleString('en-NG')}</p>
+                    <p className="mt-1 text-[11px] text-slate-400">{overview.approvedUsers} activated · {overview.pendingUsers} awaiting approval</p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-4">
+                    <p className="text-xs font-semibold text-slate-500">Active roles</p>
+                    <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">{new Set(users.map((user) => user.role)).size}</p>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      {(['CUSTOMER', 'AGENT', 'ADMIN', 'USER'] as const)
+                        .map((role) => {
+                          const count = users.filter((user) => user.role === role).length
+                          return count ? `${count} ${role.toLowerCase()}${count === 1 ? '' : 's'}` : ''
+                        })
+                        .filter(Boolean)
+                        .join(' · ') || 'No accounts yet'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-4">
+                    <p className="text-xs font-semibold text-slate-500">Recent signups</p>
+                    <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+                      {users.filter((user) => Date.now() - new Date(user.createdAt).getTime() < 30 * 24 * 60 * 60 * 1000).length.toLocaleString('en-NG')}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-400">New accounts in the last 30 days</p>
+                  </div>
+                </div>
+              </section>
               <section className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                 <MetricCard icon={Users} label="Total members" value={overview.totalUsers} note={`${overview.approvedUsers} active accounts`} tone="green" />
                 <MetricCard icon={Clock3} label="Activation reviews" value={overview.pendingPayments} note="Receipts waiting for review" tone="amber" />
