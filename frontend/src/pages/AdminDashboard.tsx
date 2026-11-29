@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { AuthenticatedImage } from '../components/AuthenticatedImage'
+import CatalogImage from '../components/CatalogImage'
 import SpecialAccountAdminSection from '../components/SpecialAccountAdminSection'
 import { InstallAppButton } from '../components/InstallAppButton'
 import { api, formatDate, formatNaira } from '../lib/api'
@@ -1098,7 +1099,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                           <td className="px-5 py-4">
                             <button type="button" onClick={() => setSelectedCatalogItem(item)} className="flex items-center gap-3 text-left">
                               <span className="grid h-12 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50">
-                                {item.imageUrl ? <img src={item.imageUrl} alt="" className="h-full w-full object-contain" /> : <Package size={18} className="text-slate-400" />}
+                                {item.imageUrl ? <CatalogImage path={item.imageUrl} token={token} alt="" className="h-full w-full object-contain" /> : <Package size={18} className="text-slate-400" />}
                               </span>
                               <span>
                                 <span className="block text-xs font-bold text-slate-800">{item.brand} {item.model}</span>
@@ -1492,8 +1493,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           <div className="grid gap-5 lg:grid-cols-[.9fr_1.1fr]">
             <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-xl bg-slate-50 p-4">
               {selectedCatalogItem.imageUrl ? (
-                <img
-                  src={selectedCatalogItem.imageUrl}
+                <CatalogImage
+                  path={selectedCatalogItem.imageUrl}
+                  token={token}
                   alt={`${selectedCatalogItem.brand} ${selectedCatalogItem.model}`}
                   className="max-h-80 w-full object-contain"
                 />

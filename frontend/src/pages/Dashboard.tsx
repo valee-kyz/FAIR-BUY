@@ -38,6 +38,7 @@ import {
 import { api, formatDate, formatNaira, validateReceipt } from '../lib/api'
 import SpecialAccountSection from '../components/SpecialAccountSection'
 import ReceiptInput from '../components/ReceiptInput'
+import CatalogImage from '../components/CatalogImage'
 import { InstallAppButton } from '../components/InstallAppButton'
 import type {
   BankDetails,
@@ -894,7 +895,7 @@ export default function Dashboard({
                   )}
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {visibleItems.slice(0, tab === 'Shop' ? undefined : 3).map((item) => (
-                      <CatalogCard key={item.id} item={item} onSelect={() => setSelectedItem(item)} />
+                      <CatalogCard key={item.id} item={item} token={token} onSelect={() => setSelectedItem(item)} />
                     ))}
                   </div>
                 </section>
@@ -1804,13 +1805,13 @@ function SummaryCard({
   )
 }
 
-function CatalogCard({ item, onSelect }: { item: CatalogItem; onSelect: () => void }) {
+function CatalogCard({ item, token, onSelect }: { item: CatalogItem; token: string; onSelect: () => void }) {
   const Icon = item.category.toLowerCase().includes('tv') ? Smartphone : Package
   return (
     <article className="group overflow-hidden rounded-2xl border border-slate-100 bg-white transition hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-24px_rgba(27,71,44,.3)]">
       <div className="relative flex h-36 items-center justify-center bg-gradient-to-br from-[#f3f7f3] to-[#e9f1ea]">
         {item.imageUrl ? (
-          <img src={item.imageUrl} alt={`${item.brand} ${item.model}`} className="h-full w-full object-contain p-3" />
+          <CatalogImage path={item.imageUrl} token={token} alt={`${item.brand} ${item.model}`} className="h-full w-full object-contain p-3" />
         ) : (
           <span className="grid h-16 w-16 place-items-center rounded-[1.3rem] border border-white/80 bg-white/70 text-[#35794f] shadow-sm">
             <Icon size={29} strokeWidth={1.5} />
