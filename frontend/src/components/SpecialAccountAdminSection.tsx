@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Check, Copy, KeyRound, Plus, ShieldCheck, X } from 'lucide-react'
 import { api, formatDate } from '../lib/api'
-import type { SpecialAccountPin } from '../lib/types'
+import type { SpecialAccountPin, UserRole } from '../lib/types'
 
 interface MemberOption {
   id: string
   fullName: string
   email: string
+  role: UserRole
   specialAccountUnlocked: boolean
 }
 
