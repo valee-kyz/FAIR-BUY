@@ -1056,7 +1056,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const status = ['APPROVED', 'REJECTED'].includes(url.searchParams.get('status') ?? '') ? url.searchParams.get('status')! : 'PENDING'
       const { data, error } = await db
         .from('activation_payments')
-        .select('*, users!inner(full_name, email)')
+        .select('*, users!activation_payments_user_id_fkey(full_name, email)')
         .eq('status', status)
         .order('created_at', { ascending: false })
       if (error) throw error
@@ -1098,7 +1098,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
         .from('monthly_payments')
-        .select('*, users!inner(full_name, email), customer_profiles(*)')
+        .select('*, users!monthly_payments_user_id_fkey(full_name, email), customer_profiles(*)')
         .order('created_at', { ascending: false })
       if (error) throw error
       return json({
@@ -1152,7 +1152,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
         .from('token_payments')
-        .select('*, users!inner(full_name, email)')
+        .select('*, users!token_payments_user_id_fkey(full_name, email)')
         .order('created_at', { ascending: false })
       if (error) throw error
       return json({
@@ -1210,7 +1210,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
         .from('plan_requests')
-        .select('*, catalog_items(*), users!inner(full_name, email), customer_profiles(agent_marketer_code)')
+        .select('*, catalog_items(*), users!plan_requests_user_id_fkey(full_name, email), customer_profiles(agent_marketer_code)')
         .order('created_at', { ascending: false })
       if (error) throw error
       return json({
@@ -1507,7 +1507,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data: plans, error: plansError } = await db
         .from('installment_plans')
-        .select('*, catalog_items(*), users!inner(full_name, email)')
+        .select('*, catalog_items(*), users!installment_plans_user_id_fkey(full_name, email)')
         .order('created_at', { ascending: false })
       if (plansError) throw plansError
       const { data: remittances, error: remittancesError } = await db

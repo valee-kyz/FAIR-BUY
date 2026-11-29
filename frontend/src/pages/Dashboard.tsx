@@ -162,6 +162,12 @@ export default function Dashboard({
   const [contactCopyError, setContactCopyError] = useState('')
 
   useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 2000)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  useEffect(() => {
     let active = true
     async function load() {
       try {
@@ -207,6 +213,32 @@ export default function Dashboard({
       active = false
     }
   }, [token, initialUser.role, onUserUpdate])
+
+  const activationStatus = user.activationStatus
+  useEffect(() => {
+    if (activationStatus === 'APPROVED') return
+    let active = true
+    const interval = setInterval(() => {
+      void (async () => {
+        try {
+          const profile = await api<{ user: User }>('/auth/me', token)
+          if (active && profile.user.activationStatus !== activationStatus) {
+            setUser(profile.user)
+            onUserUpdate(profile.user)
+            if (profile.user.activationStatus === 'APPROVED') {
+              setNotice('Your account has been activated. Welcome to Fair Buy!')
+            }
+          }
+        } catch {
+          /* keep polling; a missed check is retried on the next tick */
+        }
+      })()
+    }, 15000)
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
+  }, [activationStatus, token, onUserUpdate])
 
   const categories = useMemo(
     () => [...new Set([...items.map((item) => item.category), 'FAIR BUY'])],
