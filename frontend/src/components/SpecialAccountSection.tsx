@@ -62,7 +62,7 @@ export default function SpecialAccountSection({ token }: { token: string }) {
   return (
     <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
       <div className="flex items-start gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#edf7ef] text-[#176b3e]">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
           <ShieldCheck size={20} />
         </span>
         <div>
@@ -79,7 +79,7 @@ export default function SpecialAccountSection({ token }: { token: string }) {
         <p className="mt-5 text-sm text-slate-500">Loading Special Account…</p>
       ) : account.unlocked ? (
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
-          <div className="rounded-2xl bg-[#173d2d] p-5 text-white">
+          <div className="rounded-2xl bg-[#0B2545] p-5 text-white">
             <p className="text-xs font-semibold uppercase tracking-wide text-emerald-50/70">Available credit</p>
             <p className="mt-2 text-3xl font-semibold tracking-tight">{formatSpecialBalance(account.balanceNgn)}</p>
             <p className="mt-3 flex items-center gap-2 text-xs text-emerald-50/75">
@@ -92,14 +92,14 @@ export default function SpecialAccountSection({ token }: { token: string }) {
               <div className="mt-3 divide-y divide-slate-100">
                 {account.transactions.map((transaction) => (
                   <div key={transaction.id} className="flex items-center gap-3 py-3 first:pt-0">
-                    <span className="grid h-9 w-9 place-items-center rounded-full bg-[#edf7ef] text-[#176b3e]">
+                    <span className="grid h-9 w-9 place-items-center rounded-full bg-[#F5EBCC] text-[#A67C00]">
                       <ArrowDownLeft size={16} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-slate-800">Installment credit · 0.5%</p>
                       <p className="mt-1 text-[10px] text-slate-400">{formatDate(transaction.createdAt)}</p>
                     </div>
-                    <span className="text-sm font-bold text-[#176b3e]">+{formatSpecialBalance(transaction.amountNgn)}</span>
+                    <span className="text-sm font-bold text-[#A67C00]">+{formatSpecialBalance(transaction.amountNgn)}</span>
                   </div>
                 ))}
               </div>

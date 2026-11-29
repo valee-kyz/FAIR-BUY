@@ -117,7 +117,7 @@ export default function SpecialAccountAdminSection({
     <div className="space-y-5">
       <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
         <div className="mb-5 flex items-start gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><ShieldCheck size={18} /></span>
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><ShieldCheck size={18} /></span>
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Generate a Special Account PIN</h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">Each PIN contains three letters and three numbers, is unique to one member, and expires permanently once used to unlock a Special Account.</p>
@@ -203,12 +203,12 @@ export default function SpecialAccountAdminSection({
                     )}
                   </div>
                   <div className="flex items-center gap-3 lg:justify-end">
-                    <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${status === 'Unused' ? 'bg-amber-50 text-amber-700' : status === 'Redeemed' ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-slate-100 text-slate-500'}`}>
+                    <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${status === 'Unused' ? 'bg-amber-50 text-amber-700' : status === 'Redeemed' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>
                       {status}
                     </span>
                     {unused && (
                       <>
-                        <button type="button" disabled={busyPinId === pin.id || !assignmentDrafts[pin.id]} onClick={() => void changePin(pin, 'ASSIGN')} className="rounded-lg bg-[#edf7ef] px-3 py-2 text-[10px] font-bold text-[#176b3e] disabled:opacity-50">
+                        <button type="button" disabled={busyPinId === pin.id || !assignmentDrafts[pin.id]} onClick={() => void changePin(pin, 'ASSIGN')} className="rounded-lg bg-[#F5EBCC] px-3 py-2 text-[10px] font-bold text-[#A67C00] disabled:opacity-50">
                           <Check size={12} className="mr-1 inline" /> Assign
                         </button>
                         <button type="button" disabled={busyPinId === pin.id} onClick={() => void changePin(pin, 'REVOKE')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-600 disabled:opacity-50">Revoke</button>

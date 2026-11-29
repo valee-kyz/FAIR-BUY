@@ -248,7 +248,7 @@ export default function AuthPage({
       <div className="mx-auto max-w-5xl">
         <header className="mb-8 flex items-center justify-between">
           <a href="/" className="flex items-center gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#173d2d] p-2">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#0B2545] p-2">
               <img src="/use_this_2026-11-22_at_6.44.36_AM%20copy.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
             </span>
             <span className="min-w-0">
@@ -259,7 +259,7 @@ export default function AuthPage({
           <div className="flex items-center gap-2">
             <InstallAppButton />
             <span className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-500 sm:inline-flex">
-              <BadgeCheck size={14} className="text-[#21824b]" />
+              <BadgeCheck size={14} className="text-[#A67C00]" />
               Secure customer portal
             </span>
           </div>
@@ -307,11 +307,11 @@ export default function AuthPage({
               </button>
             )}
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]">
+              <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
                 {isRegister ? <UserRound size={19} /> : mode === 'admin' ? <ShieldCheck size={19} /> : <LockKeyhole size={19} />}
               </span>
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[.17em] text-[#21824b]">
+                <p className="text-[10px] font-bold uppercase tracking-[.17em] text-[#A67C00]">
                   {mode === 'admin' ? 'Administrator portal' : isRegister ? 'Customer registration' : 'Customer portal'}
                 </p>
                 <h1 className="mt-1 text-2xl font-semibold tracking-[-.035em] text-slate-950 sm:text-[28px]">
@@ -508,7 +508,7 @@ export default function AuthPage({
                 <button
                   type="button"
                   onClick={() => changeMode(isRegister ? 'login' : 'register')}
-                  className="font-bold text-[#197b45] hover:text-[#125c34]"
+                  className="font-bold text-[#A67C00] hover:text-[#A67C00]"
                 >
                   {isRegister ? 'Sign in' : 'Create an account'}
                 </button>
@@ -542,7 +542,7 @@ export default function AuthPage({
           >
             <header className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-8">
               <div className="flex items-start gap-3">
-                <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]">
+                <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
                   <FileText size={19} />
                 </span>
                 <div>
@@ -595,7 +595,7 @@ export default function AuthPage({
                 type="button"
                 disabled={!termsAccepted || busy}
                 onClick={() => void acceptAgreement()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#197b45] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#14683b] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#197b45] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#12335c] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Check size={17} />
                 {busy
@@ -628,12 +628,12 @@ function FormSection({
   return (
     <section className="rounded-2xl border border-slate-200 bg-[#FBFCFD] p-4 sm:p-5">
       <div className="mb-4 flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[#21824b] shadow-sm ring-1 ring-slate-100">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[#A67C00] shadow-sm ring-1 ring-slate-100">
           {icon}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-bold tracking-[.13em] text-[#21824b]">{number}</span>
+            <span className="text-[10px] font-bold tracking-[.13em] text-[#A67C00]">{number}</span>
             <h2 className="text-sm font-bold text-slate-900">{title}</h2>
           </div>
           <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>

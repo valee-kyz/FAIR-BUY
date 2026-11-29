@@ -660,7 +660,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     <div className="min-h-screen bg-[#f6f8f6] text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] flex-col overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 lg:flex">
         <div className="mb-9 flex items-center gap-3 px-2">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#173d2d] p-1.5">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0B2545] p-1.5">
             <img src="/use_this_2026-11-22_at_6.44.36_AM%20copy.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
           </div>
           <span className="min-w-0 leading-tight">
@@ -668,9 +668,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             <span className="mt-0.5 block text-[9px] font-medium uppercase tracking-wide text-slate-400">Gastine Supa Trade Limited</span>
           </span>
         </div>
-        <div className="mb-6 rounded-xl bg-[#173d2d] px-4 py-3.5 text-white">
+        <div className="mb-6 rounded-xl bg-[#0B2545] px-4 py-3.5 text-white">
           <div className="flex items-center gap-2 text-xs font-bold">
-            <BadgeCheck size={16} className="text-[#b8f1ce]" /> Admin workspace
+            <BadgeCheck size={16} className="text-[#F0E3B8]" /> Admin workspace
           </div>
           <p className="mt-1.5 text-[10px] text-emerald-50/65">Manage your Fair Buy community</p>
         </div>
@@ -681,7 +681,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               key={name}
               onClick={() => setTab(name)}
               className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
-                tab === name ? 'bg-[#edf7ef] text-[#176b3e]' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+                tab === name ? 'bg-[#F5EBCC] text-[#A67C00]' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
               }`}
             >
               <Icon size={18} />
@@ -691,7 +691,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               (name === 'Monthly Remittance' && monthlyPayments.filter((payment) => payment.status === 'PENDING').length) ||
               (name === 'Withdrawal Requests' && withdrawals.filter((entry) => entry.request.status === 'PENDING').length) ||
               (name === 'Token Payments' && overview?.pendingTokenPayments) ? (
-                <span className="ml-auto rounded-full bg-[#16A34A] px-2 py-0.5 text-[10px] text-white">
+                <span className="ml-auto rounded-full bg-[#0B2545] px-2 py-0.5 text-[10px] text-white">
                   {name === 'Activations'
                     ? overview?.pendingPayments
                     : name === 'Monthly Remittance'
@@ -706,7 +706,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             </button>
           ))}
         </nav>
-        <div className="mt-auto rounded-2xl bg-[#f3f7f3] p-4">
+        <div className="mt-auto rounded-2xl bg-[#F5EBCC] p-4">
           <p className="text-xs font-bold text-slate-800">Keep the community moving</p>
           <p className="mt-1.5 text-[11px] leading-5 text-slate-500">Review receipts and remit payments promptly.</p>
         </div>
@@ -734,7 +734,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           </div>
           <div className="flex items-center gap-3">
             <InstallAppButton />
-            <span className="hidden items-center gap-2 rounded-full bg-[#edf7ef] px-3 py-2 text-xs font-bold text-[#176b3e] sm:inline-flex">
+            <span className="hidden items-center gap-2 rounded-full bg-[#F5EBCC] px-3 py-2 text-xs font-bold text-[#A67C00] sm:inline-flex">
               <ShieldCheck size={14} /> Administrator
             </span>
             <button onClick={onLogout} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50">
@@ -750,7 +750,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               type="button"
               onClick={() => setTab(name)}
               className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${
-                tab === name ? 'bg-[#edf7ef] text-[#176b3e]' : 'text-slate-500 hover:bg-slate-50'
+                tab === name ? 'bg-[#F5EBCC] text-[#A67C00]' : 'text-slate-500 hover:bg-slate-50'
               }`}
             >
               <Icon size={15} /> {name}
@@ -768,7 +768,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
           <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#21824b]">Fair Buy Operations</p>
+              <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#A67C00]">Fair Buy Operations</p>
               <h1 className="text-3xl font-semibold tracking-[-.04em] text-slate-950">
                 {tab === 'Overview' ? 'Your overview' : tab === 'Activations' ? 'Activation reviews' : tab === 'Plan Requests' ? 'Plan request reviews' : tab === 'Monthly Remittance' ? 'Monthly payment reviews' : tab === 'Withdrawal Requests' ? 'Withdrawal reviews' : tab === 'Token Payments' ? 'Token payment reviews' : tab === 'Catalog' ? 'Product catalog' : tab === 'Installments' ? 'Installment activity' : tab === 'Special Account' ? 'Special Account PINs' : tab === 'Users' ? 'Account management' : 'Portal settings'}
               </h1>
@@ -787,7 +787,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             <>
               <section className="mb-7 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
                 <div className="mb-5 flex items-center gap-3">
-                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><LayoutDashboard size={19} /></span>
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><LayoutDashboard size={19} /></span>
                   <div>
                     <h2 className="text-base font-semibold text-slate-900">Account summary</h2>
                     <p className="mt-1 text-xs text-slate-400">A snapshot of every account on the platform.</p>
@@ -835,11 +835,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       <h2 className="text-base font-semibold text-slate-900">Activation queue</h2>
                       <p className="mt-1 text-xs text-slate-400">Review ₦2,000 payments to unlock accounts.</p>
                     </div>
-                    <button onClick={() => setTab('Activations')} className="text-xs font-bold text-[#197b45]">View queue <ArrowRight size={13} className="ml-1 inline" /></button>
+                    <button onClick={() => setTab('Activations')} className="text-xs font-bold text-[#A67C00]">View queue <ArrowRight size={13} className="ml-1 inline" /></button>
                   </div>
                   {payments.filter((payment) => payment.status === 'PENDING').slice(0, 4).map((payment) => (
                     <div key={payment.id} className="flex items-center gap-3 border-t border-slate-100 py-3.5 first:border-0">
-                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#eff7f0] text-[#237e4a]"><Users size={16} /></span>
+                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><Users size={16} /></span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-semibold text-slate-800">{payment.fullName}</p>
                         <p className="mt-1 truncate text-[10px] text-slate-400">{payment.email}</p>
@@ -849,8 +849,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                   ))}
                   {!payments.some((payment) => payment.status === 'PENDING') && <QuietEmpty text="No activation receipts need review." />}
                 </section>
-                <section className="rounded-2xl bg-[#173d2d] p-6 text-white">
-                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10 text-[#b8f1ce]"><ArrowDownRight size={19} /></span>
+                <section className="rounded-2xl bg-[#0B2545] p-6 text-white">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10 text-[#F0E3B8]"><ArrowDownRight size={19} /></span>
                   <p className="mt-6 text-xs font-semibold uppercase tracking-[.15em] text-emerald-50/65">Needs your attention</p>
                   <h2 className="mt-2 text-2xl font-semibold tracking-tight">{overview.pendingRemittances} remittance{overview.pendingRemittances === 1 ? '' : 's'} to confirm</h2>
                   <p className="mt-2 text-sm leading-6 text-emerald-50/75">Confirm a member’s payment to update their installment progress.</p>
@@ -865,7 +865,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           {tab === 'Activations' && (
             <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
               <div className="mb-5 flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><ShieldCheck size={19} /></span>
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><ShieldCheck size={19} /></span>
                 <div>
                   <h2 className="text-base font-semibold text-slate-900">Activation payment review</h2>
                   <p className="mt-1 text-xs text-slate-400">Open a receipt to review payment details and update account access.</p>
@@ -882,7 +882,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       onClick={() => setActivationFilter(status)}
                       className={`rounded-full px-3.5 py-2 text-xs font-bold transition ${
                         activationFilter === status
-                          ? 'bg-[#173d2d] text-white'
+                          ? 'bg-[#0B2545] text-white'
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                       }`}
                     >
@@ -904,7 +904,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                           payment.status === 'PENDING'
                             ? 'bg-amber-50 text-amber-700'
                             : payment.status === 'APPROVED'
-                              ? 'bg-[#edf7ef] text-[#176b3e]'
+                              ? 'bg-[#F5EBCC] text-[#A67C00]'
                               : 'bg-rose-50 text-rose-700'
                         }`}>{payment.status === 'APPROVED' ? 'Confirmed' : payment.status}</span>
                       </div>
@@ -922,7 +922,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                         {payment.status === 'PENDING' && (
                           <>
                             <button disabled={busy} onClick={() => void reviewActivation(payment, 'REJECTED')} className="rounded-xl border border-slate-200 px-3 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Reject</button>
-                            <button disabled={busy} onClick={() => void reviewActivation(payment, 'APPROVED')} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment &amp; activate</button>
+                            <button disabled={busy} onClick={() => void reviewActivation(payment, 'APPROVED')} className="flex-1 rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white hover:bg-[#12335c] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment &amp; activate</button>
                           </>
                         )}
                       </div>
@@ -945,7 +945,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     <article key={entry.request.id} className="rounded-xl border border-slate-100 p-4">
                       <div className="flex items-start justify-between gap-3">
                         <div><h3 className="text-sm font-bold text-slate-800">{entry.item.brand} {entry.item.model}</h3><p className="mt-1 text-xs text-slate-400">{entry.fullName} · {entry.email}</p></div>
-                        <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${entry.request.status === 'APPROVED' ? 'bg-[#edf7ef] text-[#176b3e]' : entry.request.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{entry.request.status}</span>
+                        <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${entry.request.status === 'APPROVED' ? 'bg-[#F5EBCC] text-[#A67C00]' : entry.request.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{entry.request.status}</span>
                       </div>
                       <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
                         <InfoField label="Schedule" value={`${entry.request.frequency} · ${entry.request.totalPeriods} payments`} />
@@ -976,7 +976,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     <button key={payment.id} type="button" onClick={() => setSelectedMonthlyPayment(payment)} className="grid w-full gap-3 rounded-xl border border-slate-100 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/30 sm:grid-cols-[1fr_auto_auto] sm:items-center">
                       <span><span className="block text-sm font-bold text-slate-800">{payment.fullName}</span><span className="mt-1 block text-xs text-slate-400">{payment.email} · {formatDate(payment.createdAt)}</span></span>
                       <span className="text-sm font-bold text-slate-800">{formatNaira(payment.amountNgn)}</span>
-                      <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${payment.status === 'APPROVED' ? 'bg-[#edf7ef] text-[#176b3e]' : payment.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{payment.status}</span>
+                      <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${payment.status === 'APPROVED' ? 'bg-[#F5EBCC] text-[#A67C00]' : payment.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{payment.status}</span>
                     </button>
                   ))}
                 </div>
@@ -1009,7 +1009,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       </div>
                       {entry.request.status === 'PENDING' && <div className="mt-4 flex justify-end gap-2">
                         <button disabled={busy} onClick={() => void reviewWithdrawal(entry, 'REJECTED')} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 disabled:opacity-50">Reject</button>
-                        <button disabled={busy} onClick={() => void reviewWithdrawal(entry, 'RELEASED')} className="rounded-xl bg-[#16A34A] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Release</button>
+                        <button disabled={busy} onClick={() => void reviewWithdrawal(entry, 'RELEASED')} className="rounded-xl bg-[#0B2545] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Release</button>
                       </div>}
                     </article>
                   ))}
@@ -1021,7 +1021,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           {tab === 'Token Payments' && (
             <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
               <div className="mb-5 flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><Banknote size={19} /></span>
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><Banknote size={19} /></span>
                 <div>
                   <h2 className="text-base font-semibold text-slate-900">Token purchase review</h2>
                   <p className="mt-1 text-xs text-slate-400">Confirm a transfer to credit the exact token amount purchased.</p>
@@ -1037,7 +1037,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                           <h3 className="text-sm font-bold text-slate-900">{payment.fullName}</h3>
                           <p className="mt-1 text-xs text-slate-400">{payment.email}</p>
                         </div>
-                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${payment.status === 'PENDING' ? 'bg-amber-50 text-amber-700' : payment.status === 'APPROVED' ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-rose-50 text-rose-700'}`}>
+                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${payment.status === 'PENDING' ? 'bg-amber-50 text-amber-700' : payment.status === 'APPROVED' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-rose-50 text-rose-700'}`}>
                           {payment.status === 'APPROVED' ? 'Confirmed' : payment.status}
                         </span>
                       </div>
@@ -1057,7 +1057,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                         {payment.status === 'PENDING' && (
                           <>
                             <button type="button" disabled={busy} onClick={() => void reviewTokenPayment(payment, 'REJECTED')} className="rounded-xl border border-slate-200 px-3 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Reject</button>
-                            <button type="button" disabled={busy} onClick={() => void reviewTokenPayment(payment, 'APPROVED')} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm &amp; credit {payment.tokensPurchased}</button>
+                            <button type="button" disabled={busy} onClick={() => void reviewTokenPayment(payment, 'APPROVED')} className="flex-1 rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white hover:bg-[#12335c] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm &amp; credit {payment.tokensPurchased}</button>
                           </>
                         )}
                       </div>
@@ -1071,7 +1071,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           {tab === 'Catalog' && (
             <div className="space-y-5">
               {catalogFormOpen && (
-                <section className="rounded-2xl border border-[#d6eadb] bg-white p-5 sm:p-7">
+                <section className="rounded-2xl border border-[#E5D9A8] bg-white p-5 sm:p-7">
                   <div className="mb-5 flex items-center justify-between">
                     <div>
                       <h2 className="font-semibold text-slate-900">{editingItem ? 'Edit catalog item' : 'Add catalog item'}</h2>
@@ -1113,7 +1113,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         onChange={(event) => setCatalogImage(event.target.files?.[0] ?? null)}
-                        className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]"
+                        className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5EBCC] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#A67C00]"
                       />
                       <span className="mt-1 block text-[10px] font-normal text-slate-400">JPEG, PNG or WebP, up to 5 MB.</span>
                     </label>
@@ -1173,7 +1173,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                           <td className="px-5 py-4 text-xs text-slate-600">{item.category}</td>
                           <td className="px-5 py-4 text-xs text-slate-600">{item.inchesOrSize}</td>
                           <td className="px-5 py-4 text-xs font-bold text-slate-800">{formatNaira(item.priceNgn)}</td>
-                          <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${item.inStock ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-slate-100 text-slate-500'}`}>{item.inStock ? 'In stock' : 'Unavailable'}</span></td>
+                          <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${item.inStock ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>{item.inStock ? 'In stock' : 'Unavailable'}</span></td>
                           <td className="px-5 py-4"><div className="flex gap-2"><button onClick={() => setSelectedCatalogItem(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50">Details</button><button onClick={() => editCatalog(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50">Edit</button><button disabled={busy} onClick={() => void deleteCatalog(item)} aria-label={`Remove ${item.model}`} className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:text-rose-600"><Trash2 size={14} /></button></div></td>
                         </tr>
                       ))}
@@ -1220,16 +1220,16 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                         <tr key={user.id}>
                           <td className="px-5 py-4">
                             <button type="button" onClick={() => setSelectedMember(user)} className="text-left">
-                              <span className="block text-xs font-bold text-slate-800 hover:text-[#176b3e]">{user.fullName}</span>
+                              <span className="block text-xs font-bold text-slate-800 hover:text-[#A67C00]">{user.fullName}</span>
                               <span className="mt-1 block text-[10px] text-slate-400">{user.email}</span>
-                              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#176b3e]"><Eye size={11} /> View full profile</span>
+                              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#A67C00]"><Eye size={11} /> View full profile</span>
                             </button>
                           </td>
                           <td className="px-5 py-4"><select value={draft.role} onChange={(event) => setUserDrafts({ ...userDrafts, [user.id]: { ...draft, role: event.target.value as User['role'] } })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700"><option value="USER">User</option><option value="CUSTOMER">Customer</option><option value="AGENT">Agent</option><option value="ADMIN">Admin</option></select></td>
                           <td className="px-5 py-4"><select value={draft.activationStatus} onChange={(event) => setUserDrafts({ ...userDrafts, [user.id]: { ...draft, activationStatus: event.target.value as User['activationStatus'] } })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700"><option value="UNPAID">Unpaid</option><option value="PENDING_APPROVAL">Pending</option><option value="APPROVED">Approved</option></select></td>
                           <td className="px-5 py-4"><input type="number" min="0" step="1" value={draft.tokenBalance} onChange={(event) => setUserDrafts({ ...userDrafts, [user.id]: { ...draft, tokenBalance: event.target.value } })} className="w-24 rounded-lg border border-slate-200 px-2.5 py-2 text-xs" /></td>
                           <td className="px-5 py-4 text-xs text-slate-500">{formatDate(user.createdAt)}</td>
-                          <td className="px-5 py-4"><button disabled={busy} onClick={() => void saveUser(user)} className="rounded-lg bg-[#edf7ef] px-3 py-2 text-[10px] font-bold text-[#176b3e] hover:bg-[#dff0e3] disabled:opacity-50">Save changes</button></td>
+                          <td className="px-5 py-4"><button disabled={busy} onClick={() => void saveUser(user)} className="rounded-lg bg-[#F5EBCC] px-3 py-2 text-[10px] font-bold text-[#A67C00] hover:bg-[#EDDCA8] disabled:opacity-50">Save changes</button></td>
                         </tr>
                       )
                     })}
@@ -1254,7 +1254,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     <tbody className="divide-y divide-slate-100">
                       {plans.map(({ plan, item, fullName, email }) => {
                         const percent = Math.min(100, Math.round(plan.amountRemittedNgn / plan.totalPriceNgn * 100))
-                        return <tr key={plan.id}><td className="px-5 py-4"><p className="text-xs font-bold text-slate-800">{fullName}</p><p className="mt-1 text-[10px] text-slate-400">{email}</p><p className="mt-1.5 text-[11px] text-slate-600">{item.brand} {item.model}</p></td><td className="px-5 py-4 text-xs text-slate-600">{plan.frequency.toLowerCase()} · {plan.totalPeriods} periods</td><td className="px-5 py-4 text-xs font-bold text-slate-800">{formatNaira(plan.amountRemittedNgn)} / {formatNaira(plan.totalPriceNgn)}</td><td className="px-5 py-4"><div className="flex items-center gap-2"><div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#16A34A]" style={{ width: `${percent}%` }} /></div><span className="text-[10px] text-slate-500">{percent}%</span></div></td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-slate-100 text-slate-500'}`}>{plan.status}</span></td></tr>
+                        return <tr key={plan.id}><td className="px-5 py-4"><p className="text-xs font-bold text-slate-800">{fullName}</p><p className="mt-1 text-[10px] text-slate-400">{email}</p><p className="mt-1.5 text-[11px] text-slate-600">{item.brand} {item.model}</p></td><td className="px-5 py-4 text-xs text-slate-600">{plan.frequency.toLowerCase()} · {plan.totalPeriods} periods</td><td className="px-5 py-4 text-xs font-bold text-slate-800">{formatNaira(plan.amountRemittedNgn)} / {formatNaira(plan.totalPriceNgn)}</td><td className="px-5 py-4"><div className="flex items-center gap-2"><div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#0B2545]" style={{ width: `${percent}%` }} /></div><span className="text-[10px] text-slate-500">{percent}%</span></div></td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>{plan.status}</span></td></tr>
                       })}
                     </tbody>
                   </table>
@@ -1276,10 +1276,10 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                           <div>
                             <p className="text-xs font-bold text-slate-800">{entry.fullName} · {entry.model}</p>
                             <p className="mt-1.5 text-xs text-slate-500">{formatNaira(entry.remittance.amountNgn)} · {formatDate(entry.remittance.createdAt)}</p>
-                            <p className={`mt-2 text-[10px] font-bold ${entry.remittance.status === 'PENDING' ? 'text-amber-600' : 'text-[#197b45]'}`}>{entry.remittance.status === 'PENDING' ? 'Awaiting confirmation' : 'Confirmed'}</p>
+                            <p className={`mt-2 text-[10px] font-bold ${entry.remittance.status === 'PENDING' ? 'text-amber-600' : 'text-[#A67C00]'}`}>{entry.remittance.status === 'PENDING' ? 'Awaiting confirmation' : 'Confirmed'}</p>
                           </div>
                         </div>
-                        {entry.remittance.status === 'PENDING' && <button disabled={busy} onClick={() => void confirmRemittance(entry)} className="rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment</button>}
+                        {entry.remittance.status === 'PENDING' && <button disabled={busy} onClick={() => void confirmRemittance(entry)} className="rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white hover:bg-[#12335c] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment</button>}
                       </article>
                     ))}
                   </div>
@@ -1292,7 +1292,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             <div className="grid gap-5 xl:grid-cols-2">
               <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
                 <div className="mb-5 flex items-start gap-3">
-                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><FileText size={18} /></span>
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><FileText size={18} /></span>
                   <div><h2 className="text-base font-semibold text-slate-900">Terms &amp; Conditions</h2><p className="mt-1 text-xs leading-5 text-slate-400">Members see the latest version before signing in or creating an account.</p></div>
                 </div>
                 <p className="mb-4 line-clamp-5 whitespace-pre-wrap rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs leading-5 text-slate-600">
@@ -1305,7 +1305,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
               <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
                 <div className="mb-5 flex items-start gap-3">
-                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf7ef] text-[#197b45]"><Banknote size={18} /></span>
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><Banknote size={18} /></span>
                   <div><h2 className="text-base font-semibold text-slate-900">Activation bank account</h2><p className="mt-1 text-xs leading-5 text-slate-400">These details are shown on the ₦2,000 activation card.</p></div>
                 </div>
                 <form onSubmit={saveBank} className="space-y-4">
@@ -1348,7 +1348,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               {selectedPlanRequest.request.status === 'PENDING' ? (
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <button type="button" disabled={busy} onClick={() => void reviewPlanRequest(selectedPlanRequest, 'REJECTED')} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 disabled:opacity-50">Reject request</button>
-                  <button type="button" disabled={busy} onClick={() => void reviewPlanRequest(selectedPlanRequest, 'APPROVED')} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Accept &amp; Fund</button>
+                  <button type="button" disabled={busy} onClick={() => void reviewPlanRequest(selectedPlanRequest, 'APPROVED')} className="flex-1 rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Accept &amp; Fund</button>
                 </div>
               ) : <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">This plan request has already been reviewed.</p>}
             </div>
@@ -1381,7 +1381,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               {selectedMonthlyPayment.status === 'PENDING' ? (
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <button type="button" disabled={busy} onClick={() => void reviewMonthlyPayment(selectedMonthlyPayment, 'REJECTED')} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 disabled:opacity-50">Reject receipt</button>
-                  <button type="button" disabled={busy} onClick={() => void reviewMonthlyPayment(selectedMonthlyPayment, 'APPROVED')} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Approve &amp; restore access</button>
+                  <button type="button" disabled={busy} onClick={() => void reviewMonthlyPayment(selectedMonthlyPayment, 'APPROVED')} className="flex-1 rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Approve &amp; restore access</button>
                 </div>
               ) : <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">This monthly payment has already been reviewed.</p>}
             </div>
@@ -1425,7 +1425,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     type="button"
                     disabled={busy}
                     onClick={() => void reviewActivation(selectedPayment, 'APPROVED')}
-                    className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"
+                    className="flex-1 rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white hover:bg-[#12335c] disabled:opacity-50"
                   >
                     <Check size={14} className="mr-1 inline" /> Confirm payment &amp; activate
                   </button>
@@ -1479,7 +1479,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     type="button"
                     disabled={busy}
                     onClick={() => void reviewTokenPayment(selectedTokenPayment, 'APPROVED')}
-                    className="flex-1 rounded-xl bg-[#16A34A] px-4 py-3 text-xs font-bold text-white hover:bg-[#15803d] disabled:opacity-50"
+                    className="flex-1 rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white hover:bg-[#12335c] disabled:opacity-50"
                   >
                     <Check size={14} className="mr-1 inline" /> Confirm &amp; credit {selectedTokenPayment.tokensPurchased} tokens
                   </button>
@@ -1740,7 +1740,7 @@ function MetricCard({
   tone: 'green' | 'amber' | 'blue' | 'violet'
 }) {
   const styles = {
-    green: 'bg-[#edf7ef] text-[#197b45]',
+    green: 'bg-[#F5EBCC] text-[#A67C00]',
     amber: 'bg-amber-50 text-amber-600',
     blue: 'bg-blue-50 text-blue-600',
     violet: 'bg-violet-50 text-violet-600',

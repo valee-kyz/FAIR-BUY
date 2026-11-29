@@ -631,7 +631,7 @@ export default function Dashboard({
         }`}
       >
         <a href="/dashboard" className="mb-10 flex items-center gap-3 px-2">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#173d2d] p-1.5">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0B2545] p-1.5">
             <img src="/use_this_2026-11-22_at_6.44.36_AM%20copy.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
           </div>
           <span className="min-w-0 leading-tight">
@@ -653,7 +653,7 @@ export default function Dashboard({
               }}
               className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
                 tab === name
-                  ? 'bg-[#edf7ef] text-[#176b3e]'
+                  ? 'bg-[#F5EBCC] text-[#A67C00]'
                   : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
               }`}
             >
@@ -668,7 +668,7 @@ export default function Dashboard({
           ))}
         </nav>
 
-        <div className="mt-auto rounded-2xl bg-[#f3f7f3] p-4">
+        <div className="mt-auto rounded-2xl bg-[#F5EBCC] p-4">
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-[#1e7a48] shadow-sm">
             <CircleHelp size={18} />
           </span>
@@ -679,7 +679,7 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => setCustomerServiceOpen(true)}
-            className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#197b45]"
+            className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#A67C00]"
           >
             Contact support <ArrowRight size={13} />
           </button>
@@ -732,7 +732,7 @@ export default function Dashboard({
               onClick={() => setCustomerServiceOpen(true)}
               aria-label="Customer Service"
               title="Customer Service"
-              className="inline-flex items-center gap-2 rounded-full bg-[#173d2d] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#22573d] sm:px-4"
+              className="inline-flex items-center gap-2 rounded-full bg-[#0B2545] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#22573d] sm:px-4"
             >
               <Headset size={16} />
               <span className="hidden sm:inline">Customer Service</span>
@@ -790,7 +790,7 @@ export default function Dashboard({
 
           <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#21824b]">
+              <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#A67C00]">
                 {new Intl.DateTimeFormat('en-NG', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)}
               </p>
               <h1 className="text-[28px] font-semibold tracking-[-.04em] text-slate-950 sm:text-3xl">
@@ -884,7 +884,7 @@ export default function Dashboard({
                         <ChevronLeft size={18} />
                       </button>
                       <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-neutral-800 px-3.5 py-2">
-                        <Flame size={14} className="shrink-0 text-orange-500" />
+                        <Flame size={14} className="shrink-0 text-[#C9A227]" />
                         <input
                           type="search"
                           value={shopSearch}
@@ -912,7 +912,7 @@ export default function Dashboard({
                       </div>
                       <button
                         onClick={() => setTab('Shop')}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[#197b45] hover:text-[#125c34]"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#A67C00] hover:text-[#A67C00]"
                       >
                         View all <ArrowRight size={14} />
                       </button>
@@ -967,7 +967,7 @@ export default function Dashboard({
                               <p className="text-xs font-bold text-slate-800">{request.item.brand} {request.item.model}</p>
                               <p className="mt-1 text-[11px] text-slate-400">{request.frequency.toLowerCase()} · first payment {formatNaira(request.amountPerPeriodNgn)}</p>
                             </div>
-                            <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${request.status === 'APPROVED' ? 'bg-[#edf7ef] text-[#176b3e]' : request.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{request.status}</span>
+                            <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${request.status === 'APPROVED' ? 'bg-[#F5EBCC] text-[#A67C00]' : request.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{request.status}</span>
                           </div>
                         ))}
                       </div>
@@ -985,7 +985,7 @@ export default function Dashboard({
                     {tab === 'Overview' && (
                       <button
                         onClick={() => setTab('Installments')}
-                        className="text-xs font-bold text-[#197b45]"
+                        className="text-xs font-bold text-[#A67C00]"
                       >
                         See all
                       </button>
@@ -1026,7 +1026,7 @@ export default function Dashboard({
                       <p className="mt-1 text-xs text-slate-500">A clear view of your wallet top-ups.</p>
                     </div>
                     {tab === 'Overview' && (
-                      <button onClick={() => setTab('Wallet')} className="text-xs font-bold text-[#197b45]">
+                      <button onClick={() => setTab('Wallet')} className="text-xs font-bold text-[#A67C00]">
                         Wallet details
                       </button>
                     )}
@@ -1050,7 +1050,7 @@ export default function Dashboard({
                             index ? 'border-t border-slate-100' : ''
                           }`}
                         >
-                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eff8f1] text-[#25834d]">
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
                             <ArrowDownLeft size={17} />
                           </span>
                           <div className="min-w-0 flex-1">
@@ -1090,7 +1090,7 @@ export default function Dashboard({
                         <div key={payment.id} className="flex flex-wrap items-center gap-3 py-4 first:pt-0 last:pb-0">
                           <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${
                             payment.status === 'APPROVED'
-                              ? 'bg-[#edf7ef] text-[#176b3e]'
+                              ? 'bg-[#F5EBCC] text-[#A67C00]'
                               : payment.status === 'REJECTED'
                                 ? 'bg-rose-50 text-rose-600'
                                 : 'bg-amber-50 text-amber-600'
@@ -1103,7 +1103,7 @@ export default function Dashboard({
                           </div>
                           <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${
                             payment.status === 'APPROVED'
-                              ? 'bg-[#edf7ef] text-[#176b3e]'
+                              ? 'bg-[#F5EBCC] text-[#A67C00]'
                               : payment.status === 'REJECTED'
                                 ? 'bg-rose-50 text-rose-700'
                                 : 'bg-amber-50 text-amber-700'
@@ -1155,7 +1155,7 @@ export default function Dashboard({
                       <div className="divide-y divide-slate-100">
                         {referredCustomers.map((customer) => (
                           <div key={customer.userId} className="flex items-center gap-3 py-4 first:pt-0 last:pb-0">
-                            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eff8f1] text-[#25834d]">
+                            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
                               <UserRound size={17} />
                             </span>
                             <div className="min-w-0 flex-1">
@@ -1164,7 +1164,7 @@ export default function Dashboard({
                             </div>
                             <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${
                               customer.activationStatus === 'APPROVED'
-                                ? 'bg-[#edf7ef] text-[#176b3e]'
+                                ? 'bg-[#F5EBCC] text-[#A67C00]'
                                 : customer.activationStatus === 'PENDING_APPROVAL'
                                   ? 'bg-amber-50 text-amber-700'
                                   : 'bg-slate-100 text-slate-500'
@@ -1206,7 +1206,7 @@ export default function Dashboard({
                             <p className="truncate text-sm font-semibold text-slate-800">{commission.customerName}</p>
                             <p className="mt-1 text-xs text-slate-400">{formatDate(commission.createdAt)} · 2% commission</p>
                           </div>
-                          <span className="text-sm font-bold text-[#176b3e]">+{formatNaira(commission.amountNgn)}</span>
+                          <span className="text-sm font-bold text-[#A67C00]">+{formatNaira(commission.amountNgn)}</span>
                         </div>
                       ))}
                     </div>
@@ -1268,7 +1268,7 @@ export default function Dashboard({
                     {withdrawalRequests.map((request) => (
                       <div key={request.id} className="flex items-center justify-between gap-3 py-3 text-xs">
                         <span className="font-semibold text-slate-700">{request.type === 'ITEM' && request.item ? `${request.item.brand} ${request.item.model} · ` : ''}{formatNaira(request.amountNgn)}</span>
-                        <span className={request.status === 'RELEASED' ? 'font-bold text-[#197b45]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
+                        <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
                       </div>
                     ))}
                   </div>
@@ -1280,10 +1280,10 @@ export default function Dashboard({
       </main>
 
       <nav aria-label="Quick navigation" className="fixed bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-5 rounded-full border border-slate-200/80 bg-white/90 px-5 py-3 shadow-lg backdrop-blur-md lg:hidden">
-        <button onClick={() => setTab('Overview')} className={`text-xs font-bold ${tab === 'Overview' ? 'text-[#176b3e]' : 'text-slate-500'}`}>Home</button>
-        <button onClick={() => setTab('Shop')} aria-label="Open catalog" className="grid h-12 w-12 place-items-center rounded-full bg-[#16A34A] text-white shadow-md"><Plus size={22} /></button>
-        <button onClick={() => setTab('Special Account')} className={`text-xs font-bold ${tab === 'Special Account' ? 'text-[#176b3e]' : 'text-slate-500'}`}>Special</button>
-        <button onClick={() => setTab('Profile')} className={`text-xs font-bold ${tab === 'Profile' ? 'text-[#176b3e]' : 'text-slate-500'}`}>Profile</button>
+        <button onClick={() => setTab('Overview')} className={`text-xs font-bold ${tab === 'Overview' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Home</button>
+        <button onClick={() => setTab('Shop')} aria-label="Open catalog" className="grid h-12 w-12 place-items-center rounded-full bg-[#0B2545] text-white shadow-md"><Plus size={22} /></button>
+        <button onClick={() => setTab('Special Account')} className={`text-xs font-bold ${tab === 'Special Account' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Special</button>
+        <button onClick={() => setTab('Profile')} className={`text-xs font-bold ${tab === 'Profile' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Profile</button>
       </nav>
 
       {monthlyDue && (
@@ -1354,13 +1354,13 @@ export default function Dashboard({
 
       {selectedItem && (
         <Modal title="Choose your payment plan" onClose={() => setSelectedItem(null)}>
-          <div className="mb-5 rounded-xl bg-[#f5f8f5] p-4">
+          <div className="mb-5 rounded-xl bg-[#F5EBCC] p-4">
             <p className="text-xs font-semibold text-slate-500">{selectedItem.brand} · {selectedItem.category}</p>
             <p className="mt-1 font-semibold text-slate-900">{selectedItem.model}</p>
             <dl className="mt-3 space-y-1.5 border-t border-slate-200 pt-3 text-xs">
               <div className="flex justify-between"><dt className="text-slate-500">Base amount</dt><dd className="font-semibold text-slate-700">{formatNaira(selectedItem.priceNgn)}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">5% charge</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.ceil(selectedItem.priceNgn * 0.05))}</dd></div>
-              <div className="flex justify-between text-sm"><dt className="font-bold text-slate-800">Total payable balance</dt><dd className="font-bold text-[#176b3e]">{formatNaira(Math.ceil(selectedItem.priceNgn * 1.05))}</dd></div>
+              <div className="flex justify-between text-sm"><dt className="font-bold text-slate-800">Total payable balance</dt><dd className="font-bold text-[#A67C00]">{formatNaira(Math.ceil(selectedItem.priceNgn * 1.05))}</dd></div>
             </dl>
           </div>
           <form onSubmit={createPlan} className="space-y-4">
@@ -1387,9 +1387,9 @@ export default function Dashboard({
                 ))}
               </select>
             </label>
-            <div className="flex items-center justify-between rounded-xl bg-[#edf7ef] px-4 py-3">
+            <div className="flex items-center justify-between rounded-xl bg-[#F5EBCC] px-4 py-3">
               <span className="text-sm font-medium text-slate-600">Per payment</span>
-              <span className="text-sm font-bold text-[#176b3e]">
+              <span className="text-sm font-bold text-[#A67C00]">
                 {formatNaira(Math.ceil(Math.ceil(selectedItem.priceNgn * 1.05) / periods))}
               </span>
             </div>
@@ -1397,7 +1397,7 @@ export default function Dashboard({
               <div className="rounded-xl border border-slate-200 p-3 text-xs">
                 <p className="font-bold text-slate-700">First payment to {bank.accountName}</p>
                 <p className="mt-1 text-slate-500">{bank.accountNumber} · {bank.bankName}</p>
-                <p className="mt-2 font-bold text-[#176b3e]">First installment: {formatNaira(Math.ceil(Math.ceil(selectedItem.priceNgn * 1.05) / periods))}</p>
+                <p className="mt-2 font-bold text-[#A67C00]">First installment: {formatNaira(Math.ceil(Math.ceil(selectedItem.priceNgn * 1.05) / periods))}</p>
               </div>
             ) : <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">Company payment details are unavailable.</p>}
             <label className="block text-xs font-semibold text-slate-700">Sender name<input required minLength={2} maxLength={100} value={planSenderName} onChange={(event) => setPlanSenderName(event.target.value)} className="form-control mt-2" /></label>
@@ -1424,10 +1424,10 @@ export default function Dashboard({
                   setSelectedTokenPlan(plan)
                   setBuyingTokens(false)
                 }}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition hover:border-[#79ba8e] hover:bg-[#f7fbf8] disabled:opacity-60"
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left transition hover:border-[#C9A227] hover:bg-[#F5EBCC] disabled:opacity-60"
               >
                 <span className="flex items-center gap-3">
-                  <span className={`grid h-10 w-10 place-items-center rounded-xl ${index === 2 ? 'bg-[#173d2d] text-white' : 'bg-[#eff8f1] text-[#237e4a]'}`}>
+                  <span className={`grid h-10 w-10 place-items-center rounded-xl ${index === 2 ? 'bg-[#0B2545] text-white' : 'bg-[#F5EBCC] text-[#A67C00]'}`}>
                     <Sparkles size={18} />
                   </span>
                   <span>
@@ -1444,8 +1444,8 @@ export default function Dashboard({
 
       {selectedTokenPlan && (
         <Modal title={`Pay for ${selectedTokenPlan.name} tokens`} onClose={() => setSelectedTokenPlan(null)}>
-          <div className="mb-5 rounded-xl bg-[#edf7ef] p-4">
-            <p className="text-sm font-bold text-[#176b3e]">{selectedTokenPlan.tokens} tokens</p>
+          <div className="mb-5 rounded-xl bg-[#F5EBCC] p-4">
+            <p className="text-sm font-bold text-[#A67C00]">{selectedTokenPlan.tokens} tokens</p>
             <p className="mt-1 text-xs text-slate-600">Transfer exactly {formatNaira(selectedTokenPlan.amountNgn)} to the Fair Buy company account.</p>
           </div>
           {bank ? (
@@ -1508,7 +1508,7 @@ export default function Dashboard({
             setContactCopyError('')
           }}
         >
-          <div className="mb-5 rounded-xl bg-[#f3f7f3] p-4">
+          <div className="mb-5 rounded-xl bg-[#F5EBCC] p-4">
             <p className="text-sm font-bold text-slate-900">{customerServiceContact.companyName}</p>
             <p className="mt-1 text-xs leading-5 text-slate-500">Contact our customer care team for help with your Fair Buy account.</p>
           </div>
@@ -1517,8 +1517,8 @@ export default function Dashboard({
               <div key={number} className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] font-semibold text-slate-500">{label}</p>
-                  <a href={`tel:${number}`} className="mt-1 inline-block text-sm font-bold text-[#176b3e]">{number}</a>
-                  {copiedContact === number && <p role="status" className="mt-1 text-[11px] text-[#176b3e]">Copied to clipboard.</p>}
+                  <a href={`tel:${number}`} className="mt-1 inline-block text-sm font-bold text-[#A67C00]">{number}</a>
+                  {copiedContact === number && <p role="status" className="mt-1 text-[11px] text-[#A67C00]">Copied to clipboard.</p>}
                 </div>
                 <button
                   type="button"
@@ -1533,8 +1533,8 @@ export default function Dashboard({
             <div className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold text-slate-500">{customerServiceContact.email.label}</p>
-                <a href={`mailto:${customerServiceContact.email.address}`} className="mt-1 inline-block break-all text-sm font-bold text-[#176b3e]">{customerServiceContact.email.address}</a>
-                {copiedContact === customerServiceContact.email.address && <p role="status" className="mt-1 text-[11px] text-[#176b3e]">Copied to clipboard.</p>}
+                <a href={`mailto:${customerServiceContact.email.address}`} className="mt-1 inline-block break-all text-sm font-bold text-[#A67C00]">{customerServiceContact.email.address}</a>
+                {copiedContact === customerServiceContact.email.address && <p role="status" className="mt-1 text-[11px] text-[#A67C00]">Copied to clipboard.</p>}
               </div>
               <button
                 type="button"
@@ -1555,7 +1555,7 @@ export default function Dashboard({
           <p className="mb-4 text-sm leading-6 text-slate-500">
             Submit your payment receipt for <strong>{remittancePlan.item.brand} {remittancePlan.item.model}</strong>.
           </p>
-          <p className="mb-4 rounded-xl bg-[#edf7ef] px-4 py-3 text-sm font-semibold text-[#176b3e]">
+          <p className="mb-4 rounded-xl bg-[#F5EBCC] px-4 py-3 text-sm font-semibold text-[#A67C00]">
             Amount due: {formatNaira(
               Math.min(
                 remittancePlan.amountPerPeriodNgn,
@@ -1606,7 +1606,7 @@ function ProfilePanel({
     <div className="space-y-5">
       <section className="flex flex-col gap-5 rounded-2xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
         <div className="flex items-center gap-4">
-          <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#edf7ef] text-lg font-bold text-[#176b3e]">
+          <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#F5EBCC] text-lg font-bold text-[#A67C00]">
             {user.fullName
               .split(' ')
               .map((part) => part[0])
@@ -1617,7 +1617,7 @@ function ProfilePanel({
           <div>
             <h2 className="text-lg font-semibold text-slate-950">{user.fullName}</h2>
             <p className="mt-1 text-sm text-slate-500">{user.email}</p>
-            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#edf7ef] px-2.5 py-1 text-[10px] font-bold text-[#176b3e]">
+            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#F5EBCC] px-2.5 py-1 text-[10px] font-bold text-[#A67C00]">
               <ShieldCheck size={12} /> Read-only profile
             </span>
           </div>
@@ -1754,11 +1754,11 @@ function ActivationCard({
       <div className="grid lg:grid-cols-[1fr_.85fr]">
         <div className="p-5 sm:p-7">
           <div className="flex items-start gap-4">
-            <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${pending ? 'bg-amber-100 text-amber-700' : 'bg-[#eaf7ee] text-[#197b45]'}`}>
+            <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${pending ? 'bg-amber-100 text-amber-700' : 'bg-[#F5EBCC] text-[#A67C00]'}`}>
               {pending ? <Clock3 size={21} /> : <ShieldCheck size={21} />}
             </span>
             <div>
-              <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-[.12em] ${pending ? 'bg-amber-100 text-amber-800' : 'bg-[#edf7ef] text-[#176b3e]'}`}>
+              <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-[.12em] ${pending ? 'bg-amber-100 text-amber-800' : 'bg-[#F5EBCC] text-[#A67C00]'}`}>
                 {pending ? 'Under review' : 'One-time activation'}
               </span>
               <h2 className="mt-3 text-xl font-semibold tracking-tight text-slate-950">
@@ -1787,7 +1787,7 @@ function ActivationCard({
               <button
                 type="button"
                 onClick={() => setIsFormOpen(!isFormOpen)}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#15803d]"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#0B2545] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#12335c]"
               >
                 {isFormOpen ? 'Close form' : 'Paid'} {isFormOpen ? <X size={16} /> : <Check size={16} />}
               </button>
@@ -1815,7 +1815,7 @@ function ActivationCard({
           )}
         </div>
         {!pending && (
-          <div className="relative hidden overflow-hidden bg-[#173d2d] p-7 text-white lg:flex lg:flex-col lg:justify-between">
+          <div className="relative hidden overflow-hidden bg-[#0B2545] p-7 text-white lg:flex lg:flex-col lg:justify-between">
             <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full border border-white/10" />
             <div className="absolute -bottom-28 -left-20 h-60 w-60 rounded-full bg-[#22573d] blur-2xl" />
             <div className="relative">
@@ -1827,7 +1827,7 @@ function ActivationCard({
             <div className="relative space-y-4">
               {['Browse trusted essentials', 'Build your token wallet', 'Pay over time, your way'].map((feature, index) => (
                 <div key={feature} className="flex items-center gap-3 text-sm text-emerald-50/90">
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[#b8f1ce]">{index + 1}</span>
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[#F0E3B8]">{index + 1}</span>
                   {feature}
                 </div>
               ))}
@@ -1847,7 +1847,7 @@ function BankField({ label, value, onCopy }: { label: string; value: string; onC
         <p className="mt-1 truncate text-sm font-bold text-slate-800">{value}</p>
       </div>
       {value !== 'Loading…' && (
-        <button type="button" onClick={() => void onCopy(value)} aria-label={`Copy ${label}`} className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-[#edf7ef] hover:text-[#197b45]">
+        <button type="button" onClick={() => void onCopy(value)} aria-label={`Copy ${label}`} className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-[#F5EBCC] hover:text-[#A67C00]">
           <Copy size={15} />
         </button>
       )}
@@ -1869,7 +1869,7 @@ function SummaryCard({
   tone: 'green' | 'blue' | 'amber'
 }) {
   const tones = {
-    green: 'bg-[#edf7ef] text-[#197b45]',
+    green: 'bg-[#F5EBCC] text-[#A67C00]',
     blue: 'bg-blue-50 text-blue-600',
     amber: 'bg-amber-50 text-amber-600',
   }
@@ -1923,7 +1923,7 @@ function MarketCard({ item, token, onSelect }: { item: CatalogItem; token: strin
           <p className="min-w-0 flex-1 truncate text-xs text-neutral-800">{item.brand} {item.model} · {item.inchesOrSize}</p>
           <ChevronRight size={12} className="shrink-0 text-neutral-400" />
         </div>
-        <p className="mt-0.5 text-[11px] font-medium text-orange-600">{item.inStock ? 'Installment available' : 'Currently unavailable'}</p>
+        <p className="mt-0.5 text-[11px] font-medium text-[#A67C00]">{item.inStock ? 'Installment available' : 'Currently unavailable'}</p>
         <p className="mt-0.5 text-[11px] text-neutral-900" aria-label={`Rated ${rating} out of 5 from ${reviews} plans`}>
           {'★'.repeat(rating)}{'☆'.repeat(5 - rating)} <span className="text-neutral-500">({reviews})</span>
         </p>
@@ -1964,7 +1964,7 @@ function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: ()
     <article className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#f0f6f1] text-[#267749]">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
             <Package size={20} />
           </span>
           <div>
@@ -1972,7 +1972,7 @@ function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: ()
             <p className="mt-1 text-xs text-slate-400">{plan.item.category} · {plan.frequency.toLowerCase()} plan</p>
           </div>
         </div>
-        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#edf7ef] text-[#176b3e]' : 'bg-slate-100 text-slate-500'}`}>
+        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>
           {plan.status === 'ACTIVE' ? 'In progress' : 'Completed'}
         </span>
       </div>
@@ -1982,7 +1982,7 @@ function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: ()
           <span className="text-slate-500">{percent}%</span>
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-          <div className="h-full rounded-full bg-[#16A34A] transition-all" style={{ width: `${percent}%` }} />
+          <div className="h-full rounded-full bg-[#0B2545] transition-all" style={{ width: `${percent}%` }} />
         </div>
         <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
           <span>of {formatNaira(plan.totalPriceNgn)}</span>
@@ -2002,7 +2002,7 @@ function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: ()
               <Clock3 size={13} /> Receipt pending
             </span>
           ) : (
-            <button onClick={onRemit} className="inline-flex items-center gap-1.5 rounded-lg bg-[#16A34A] px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-[#15803d]">
+            <button onClick={onRemit} className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B2545] px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-[#12335c]">
               Log payment <ArrowRight size={14} />
             </button>
           )
@@ -2028,7 +2028,7 @@ function RemittanceHistory({ plans }: { plans: InstallmentPlan[] }) {
       <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
         {remittances.map((entry, index) => (
           <div key={entry.id} className={`flex items-center gap-3 px-4 py-3.5 sm:px-5 ${index ? 'border-t border-slate-100' : ''}`}>
-            <span className={`grid h-9 w-9 place-items-center rounded-xl ${entry.status === 'CONFIRMED' ? 'bg-[#edf7ef] text-[#197b45]' : 'bg-amber-50 text-amber-600'}`}>
+            <span className={`grid h-9 w-9 place-items-center rounded-xl ${entry.status === 'CONFIRMED' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-amber-50 text-amber-600'}`}>
               {entry.status === 'CONFIRMED' ? <CheckCircle2 size={16} /> : <Clock3 size={16} />}
             </span>
             <div className="min-w-0 flex-1">
@@ -2037,7 +2037,7 @@ function RemittanceHistory({ plans }: { plans: InstallmentPlan[] }) {
             </div>
             <span className="text-right">
               <span className="block text-xs font-bold text-slate-800">{formatNaira(entry.amountNgn)}</span>
-              <span className={`text-[10px] ${entry.status === 'CONFIRMED' ? 'text-[#197b45]' : 'text-amber-600'}`}>{entry.status === 'CONFIRMED' ? 'Confirmed' : 'Under review'}</span>
+              <span className={`text-[10px] ${entry.status === 'CONFIRMED' ? 'text-[#A67C00]' : 'text-amber-600'}`}>{entry.status === 'CONFIRMED' ? 'Confirmed' : 'Under review'}</span>
             </span>
           </div>
         ))}
@@ -2061,13 +2061,13 @@ function EmptyState({
 }) {
   return (
     <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-10 text-center">
-      <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-[#eff7f0] text-[#197b45]">
+      <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-[#F5EBCC] text-[#A67C00]">
         <Icon size={21} />
       </span>
       <h3 className="mt-4 text-sm font-bold text-slate-800">{title}</h3>
       <p className="mx-auto mt-1.5 max-w-sm text-xs leading-5 text-slate-500">{text}</p>
       {action && onAction && (
-        <button onClick={onAction} className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#197b45]">
+        <button onClick={onAction} className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#A67C00]">
           {action} <ArrowRight size={14} />
         </button>
       )}
