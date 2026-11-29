@@ -35,6 +35,19 @@ export class ApiError extends Error {
   }
 }
 
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024
+
+export function validateReceipt(file: File): string | null {
+  const allowed = ['image/jpeg', 'image/png', 'image/webp']
+  if (!allowed.includes(file.type)) {
+    return 'Receipt must be a JPEG, PNG, or WebP image.'
+  }
+  if (file.size > MAX_RECEIPT_BYTES) {
+    return 'Receipt is too large. Please choose an image 5 MB or smaller.'
+  }
+  return null
+}
+
 export async function api<T>(
   path: string,
   token?: string,
@@ -48,7 +61,15 @@ export async function api<T>(
   }
 
   const endpoint = apiUrl(path)
-  const response = await fetch(endpoint, { ...init, headers })
+  let response: Response
+  try {
+    response = await fetch(endpoint, { ...init, headers })
+  } catch {
+    throw new ApiError(
+      'We could not reach the Fair Buy service. Check your internet connection and try again.',
+      0,
+    )
+  }
   if (response.status === 204) return undefined as T
   const body = await response.text()
   let payload: unknown

@@ -35,7 +35,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { api, formatDate, formatNaira } from '../lib/api'
+import { api, formatDate, formatNaira, validateReceipt } from '../lib/api'
 import SpecialAccountSection from '../components/SpecialAccountSection'
 import { InstallAppButton } from '../components/InstallAppButton'
 import type {
@@ -245,6 +245,11 @@ export default function Dashboard({
       setError('Select a receipt image to continue.')
       return
     }
+    const receiptProblem = validateReceipt(receipt)
+    if (receiptProblem) {
+      setError(receiptProblem)
+      return
+    }
     setBusy(true)
     setError('')
     const form = new FormData()
@@ -267,6 +272,11 @@ export default function Dashboard({
     event.preventDefault()
     if (!monthlyReceipt) {
       setError('Select a receipt image to continue.')
+      return
+    }
+    const monthlyReceiptProblem = validateReceipt(monthlyReceipt)
+    if (monthlyReceiptProblem) {
+      setError(monthlyReceiptProblem)
       return
     }
     setBusy(true)
@@ -342,6 +352,11 @@ export default function Dashboard({
       setError('Upload a receipt for the first installment payment.')
       return
     }
+    const planReceiptProblem = validateReceipt(planRequestReceipt)
+    if (planReceiptProblem) {
+      setError(planReceiptProblem)
+      return
+    }
     setBusy(true)
     setError('')
     const form = new FormData()
@@ -374,6 +389,11 @@ export default function Dashboard({
     event.preventDefault()
     if (!remittancePlan || !remittanceReceipt) {
       setError('Choose a receipt image to submit this remittance.')
+      return
+    }
+    const remittanceReceiptProblem = validateReceipt(remittanceReceipt)
+    if (remittanceReceiptProblem) {
+      setError(remittanceReceiptProblem)
       return
     }
     const pendingAmount = remittancePlan.remittances
@@ -435,6 +455,11 @@ export default function Dashboard({
     event.preventDefault()
     if (!selectedTokenPlan || !tokenReceipt) {
       setError('Choose a receipt image to submit your token payment.')
+      return
+    }
+    const tokenReceiptProblem = validateReceipt(tokenReceipt)
+    if (tokenReceiptProblem) {
+      setError(tokenReceiptProblem)
       return
     }
     setBusy(true)
