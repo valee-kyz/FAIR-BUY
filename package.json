@@ -7,6 +7,7 @@
     "dev:backend": "npm --prefix backend run dev",
     "build:frontend": "npm --prefix frontend run build",
     "build:backend": "npm --prefix backend run build",
+    "build": "npm --prefix frontend run build",
     "db:push": "npm --prefix backend run db:push",
     "db:seed": "npm --prefix backend run db:seed"
   },
