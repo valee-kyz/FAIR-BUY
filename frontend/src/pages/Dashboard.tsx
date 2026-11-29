@@ -293,6 +293,7 @@ export default function Dashboard({
       await api('/activations/submit', token, { method: 'POST', body: form })
       updateUser({ ...user, activationStatus: 'PENDING_APPROVAL' })
       setActivationForm(false)
+      playSuccessChime()
       setNotice('Payment receipt submitted. We’ll notify you as soon as it has been reviewed.')
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'Your receipt could not be submitted.')
@@ -544,6 +545,31 @@ export default function Dashboard({
   function dismissNotices() {
     setError('')
     setNotice('')
+  }
+
+  function playSuccessChime() {
+    try {
+      const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtor) return
+      const context = new AudioCtor()
+      const start = context.currentTime
+      const gain = context.createGain()
+      gain.gain.setValueAtTime(0.0001, start)
+      gain.gain.exponentialRampToValueAtTime(0.09, start + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.7)
+      gain.connect(context.destination)
+      for (const [index, frequency] of [523.25, 783.99].entries()) {
+        const oscillator = context.createOscillator()
+        oscillator.type = 'sine'
+        oscillator.frequency.setValueAtTime(frequency, start + index * 0.12)
+        oscillator.connect(gain)
+        oscillator.start(start + index * 0.12)
+        oscillator.stop(start + 0.7)
+      }
+      window.setTimeout(() => void context.close(), 900)
+    } catch {
+      /* a missed chime must never block the submission flow */
+    }
   }
 
   return (
