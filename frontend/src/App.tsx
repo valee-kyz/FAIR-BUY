@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { LogOut } from 'lucide-react'
 import AdminDashboard from './pages/AdminDashboard'
 import AuthPage from './pages/AuthPage'
 import Dashboard from './pages/Dashboard'
@@ -20,6 +21,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(Boolean(readStoredToken()))
   const [path, setPath] = useState(window.location.pathname)
+  const [showExitPrompt, setShowExitPrompt] = useState(false)
 
   useEffect(() => {
     if (!token) {
@@ -46,9 +48,34 @@ export default function App() {
   }, [token])
 
   useEffect(() => {
-    const handlePopState = () => setPath(window.location.pathname)
+    const handlePopState = () => {
+      setPath(window.location.pathname)
+      setShowExitPrompt(true)
+    }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  useEffect(() => {
+    const state = window.history.state as { exitGuard?: boolean } | null
+    if (!state?.exitGuard) {
+      window.history.replaceState({ ...(state ?? {}), exitGuard: true }, '')
+      window.history.pushState({ exitGuard: true }, '')
+    }
+  }, [path, token])
+
+  const stayOnPage = useCallback(() => {
+    const state = window.history.state as { exitGuard?: boolean } | null
+    if (!state?.exitGuard) {
+      window.history.pushState({ exitGuard: true }, '')
+    }
+    setShowExitPrompt(false)
+  }, [])
+
+  const exitApp = useCallback(() => {
+    setShowExitPrompt(false)
+    window.close()
+    window.setTimeout(() => window.history.back(), 120)
   }, [])
 
   const handleUserUpdate = useCallback((updatedUser: User) => setUser(updatedUser), [])
@@ -74,31 +101,76 @@ export default function App() {
     return (
       <main className="grid min-h-screen place-items-center bg-[#f7f8fa]">
         <div className="flex items-center gap-3 text-sm font-semibold text-slate-500">
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#E5D9A8] border-t-[#197b45]" />
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#E5D9A8] border-t-[#C9A227]" />
           Loading your Fair Buy account…
         </div>
       </main>
     )
   }
 
+  const exitDialog = showExitPrompt ? (
+    <div
+      className="fixed inset-0 z-[100] grid place-items-center bg-[#0B2545]/70 px-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="exit-dialog-title"
+    >
+      <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
+        <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#F5EBCC]">
+          <LogOut className="h-6 w-6 text-[#8a6d00]" />
+        </div>
+        <h2 id="exit-dialog-title" className="text-lg font-bold text-[#0B2545]">
+          Exit Fair Buy?
+        </h2>
+        <p className="mt-2 text-sm text-slate-600">
+          Do you want to exit this page?
+        </p>
+        <div className="mt-6 flex gap-3">
+          <button
+            type="button"
+            onClick={stayOnPage}
+            className="primary-button flex-1 rounded-xl px-4 py-3 text-sm font-bold"
+          >
+            No, stay
+          </button>
+          <button
+            type="button"
+            onClick={exitApp}
+            className="flex-1 rounded-xl border-2 border-[#E5D9A8] bg-white px-4 py-3 text-sm font-bold text-[#0B2545] transition hover:bg-[#F5EBCC]"
+          >
+            Yes, exit
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
   if (token && user) {
-    return user.role === 'ADMIN' ? (
-      <AdminDashboard token={token} onLogout={signOut} />
-    ) : (
-      <Dashboard
-        token={token}
-        initialUser={user}
-        onUserUpdate={handleUserUpdate}
-        onLogout={signOut}
-      />
+    return (
+      <>
+        {user.role === 'ADMIN' ? (
+          <AdminDashboard token={token} onLogout={signOut} />
+        ) : (
+          <Dashboard
+            token={token}
+            initialUser={user}
+            onUserUpdate={handleUserUpdate}
+            onLogout={signOut}
+          />
+        )}
+        {exitDialog}
+      </>
     )
   }
 
   return (
-    <AuthPage
-      key={path.startsWith('/admin') ? 'admin-auth' : 'member-auth'}
-      startAdmin={path.startsWith('/admin')}
-      onAuthenticated={signIn}
-    />
+    <>
+      <AuthPage
+        key={path.startsWith('/admin') ? 'admin-auth' : 'member-auth'}
+        startAdmin={path.startsWith('/admin')}
+        onAuthenticated={signIn}
+      />
+      {exitDialog}
+    </>
   )
 }
