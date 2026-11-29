@@ -253,7 +253,7 @@ const registerSchema = z.object({
   confirmPassword: z.string().min(8).max(128),
   agentMarketerCode: z.string().regex(/^\d{4}$/),
   accountType: z.enum(['CUSTOMER', 'AGENT']).default('CUSTOMER'),
-  agentCode: z.string().regex(/^[0-9]{4}$/).optional(),
+  agentCode: z.union([z.string().regex(/^[0-9]{4}$/), z.literal('')]).optional(),
 }).refine((data) => data.password === data.confirmPassword, {
   message: 'Passwords do not match.',
 }).refine((data) => data.accountType !== 'AGENT' || Boolean(data.agentCode && data.agentCode !== '0000'), {
