@@ -226,6 +226,7 @@ export default function Dashboard({
             setUser(profile.user)
             onUserUpdate(profile.user)
             if (profile.user.activationStatus === 'APPROVED') {
+              playCelebrationChime()
               setNotice('Your account has been activated. Welcome to Fair Buy!')
             }
           }
@@ -547,7 +548,7 @@ export default function Dashboard({
     setNotice('')
   }
 
-  function playSuccessChime() {
+  function playChime(frequencies: number[], duration = 0.7, volume = 0.09) {
     try {
       const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
       if (!AudioCtor) return
@@ -555,21 +556,30 @@ export default function Dashboard({
       const start = context.currentTime
       const gain = context.createGain()
       gain.gain.setValueAtTime(0.0001, start)
-      gain.gain.exponentialRampToValueAtTime(0.09, start + 0.02)
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.7)
+      gain.gain.exponentialRampToValueAtTime(volume, start + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
       gain.connect(context.destination)
-      for (const [index, frequency] of [523.25, 783.99].entries()) {
+      const step = duration / (frequencies.length + 1)
+      frequencies.forEach((frequency, index) => {
         const oscillator = context.createOscillator()
         oscillator.type = 'sine'
-        oscillator.frequency.setValueAtTime(frequency, start + index * 0.12)
+        oscillator.frequency.setValueAtTime(frequency, start + index * step)
         oscillator.connect(gain)
-        oscillator.start(start + index * 0.12)
-        oscillator.stop(start + 0.7)
-      }
-      window.setTimeout(() => void context.close(), 900)
+        oscillator.start(start + index * step)
+        oscillator.stop(start + duration)
+      })
+      window.setTimeout(() => void context.close(), (duration + 0.3) * 1000)
     } catch {
       /* a missed chime must never block the submission flow */
     }
+  }
+
+  function playSuccessChime() {
+    playChime([523.25, 783.99])
+  }
+
+  function playCelebrationChime() {
+    playChime([523.25, 659.25, 783.99, 1046.5], 1.1, 0.1)
   }
 
   return (
