@@ -80,7 +80,22 @@ interface AgentCommission {
   customerName: string
 }
 
-type DashboardTab = 'Overview' | 'Shop' | 'Installments' | 'Wallet' | 'Special Account' | 'Profile'
+interface ReferredCustomer {
+  userId: string
+  fullName: string | null
+  activationStatus: string | null
+  joinedAt: string
+}
+
+interface AgentSummary {
+  agentCode: string | null
+  commissionBalanceNgn: number
+  totalEarnedNgn: number
+  commissions: AgentCommission[]
+  referredCustomers: ReferredCustomer[]
+}
+
+type DashboardTab = 'Overview' | 'Shop' | 'Installments' | 'Wallet' | 'Special Account' | 'Profile' | 'Earnings'
 
 const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
@@ -89,6 +104,7 @@ const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Wallet', icon: Wallet },
   { name: 'Special Account', icon: KeyRound },
   { name: 'Profile', icon: UserRound },
+  { name: 'Earnings', icon: Trophy },
 ]
 
 export default function Dashboard({
@@ -102,7 +118,7 @@ export default function Dashboard({
   const [now] = useState(() => new Date())
   const [bank, setBank] = useState<BankDetails | null>(null)
   const [customerServiceContact, setCustomerServiceContact] = useState<CustomerServiceContact | null>(null)
-  const [agentCommissions, setAgentCommissions] = useState<AgentCommission[]>([])
+  const [agentSummary, setAgentSummary] = useState<AgentSummary | null>(null)
   const [items, setItems] = useState<CatalogItem[]>([])
   const [plans, setPlans] = useState<InstallmentPlan[]>([])
   const [planRequests, setPlanRequests] = useState<PlanRequest[]>([])
@@ -162,7 +178,7 @@ export default function Dashboard({
             api<{ payments: MonthlyPayment[] }>('/monthly-payments/mine', token),
             api<{ requests: WithdrawalRequest[] }>('/withdrawals/mine', token),
             initialUser.role === 'AGENT'
-              ? api<{ commissions: AgentCommission[] }>('/agent/summary', token)
+              ? api<AgentSummary>('/agent/summary', token)
               : Promise.resolve(null),
           ])
         if (!active) return
@@ -171,7 +187,7 @@ export default function Dashboard({
         onUserUpdate(profile.user)
         setBank(bankData)
         setCustomerServiceContact(contactData)
-        setAgentCommissions(agentSummary?.commissions ?? [])
+        setAgentSummary(agentSummary)
         setItems(catalog.items)
         setPlans(installmentData.plans)
         setPlanRequests(planRequestData.requests.map(({ request, item }) => ({ ...request, item })))
@@ -206,6 +222,12 @@ export default function Dashboard({
     [items, category],
   )
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
+  const agentCommissions = agentSummary?.commissions ?? []
+  const referredCustomers = agentSummary?.referredCustomers ?? []
+  const totalEarnedNgn = agentSummary?.totalEarnedNgn ?? 0
+  const navItems = user.role === 'AGENT'
+    ? navigation
+    : navigation.filter((entry) => entry.name !== 'Earnings')
   const approved = user.activationStatus === 'APPROVED'
   const monthlyDue = approved && user.monthlyChargeDueAt
     ? new Date(user.monthlyChargeDueAt).getTime() <= Date.now()
@@ -493,7 +515,7 @@ export default function Dashboard({
           Workspace
         </p>
         <nav className="space-y-1">
-          {navigation.map(({ name, icon: Icon }) => (
+          {navItems.map(({ name, icon: Icon }) => (
             <button
               key={name}
               onClick={() => {
@@ -654,6 +676,8 @@ export default function Dashboard({
                         ? 'Your installment plans'
                         : tab === 'Special Account'
                           ? 'Your Special Account'
+                        : tab === 'Earnings'
+                          ? 'Your agent earnings'
                         : 'Your profile'}
               </h1>
               <p className="mt-2 text-sm text-slate-500">
@@ -955,7 +979,75 @@ export default function Dashboard({
                 </section>
               )}
 
-              {tab === 'Wallet' && user.role === 'AGENT' && (
+              {tab === 'Earnings' && user.role === 'AGENT' && (
+                <>
+                  <section className="mb-7 grid gap-4 sm:grid-cols-3">
+                    <SummaryCard
+                      icon={UserRound}
+                      label="Registered customers"
+                      value={String(referredCustomers.length)}
+                      footnote="People who signed up with your code"
+                      tone="green"
+                    />
+                    <SummaryCard
+                      icon={Banknote}
+                      label="Total earnings"
+                      value={formatNaira(totalEarnedNgn)}
+                      footnote="2% of every approved plan"
+                      tone="blue"
+                    />
+                    <SummaryCard
+                      icon={Wallet}
+                      label="Commission balance"
+                      value={formatNaira(user.commissionBalanceNgn ?? 0)}
+                      footnote={`Your agent code: ${user.agentCode ?? '—'}`}
+                      tone="amber"
+                    />
+                  </section>
+                  <section className="mb-8 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                    <div className="mb-4">
+                      <h2 className="text-lg font-semibold tracking-tight text-slate-900">Registered customers</h2>
+                      <p className="mt-1 text-xs leading-5 text-slate-500">
+                        Customers who joined Fair Buy with your agent code.
+                      </p>
+                    </div>
+                    {referredCustomers.length ? (
+                      <div className="divide-y divide-slate-100">
+                        {referredCustomers.map((customer) => (
+                          <div key={customer.userId} className="flex items-center gap-3 py-4 first:pt-0 last:pb-0">
+                            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eff8f1] text-[#25834d]">
+                              <UserRound size={17} />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-semibold text-slate-800">{customer.fullName ?? 'Customer'}</p>
+                              <p className="mt-1 text-xs text-slate-400">Joined {formatDate(customer.joinedAt)}</p>
+                            </div>
+                            <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${
+                              customer.activationStatus === 'APPROVED'
+                                ? 'bg-[#edf7ef] text-[#176b3e]'
+                                : customer.activationStatus === 'PENDING_APPROVAL'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-slate-100 text-slate-500'
+                            }`}>
+                              {customer.activationStatus === 'APPROVED'
+                                ? 'Active'
+                                : customer.activationStatus === 'PENDING_APPROVAL'
+                                  ? 'Under review'
+                                  : 'Not activated'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-slate-500">
+                        No customers have signed up with your code yet. Share your code to start earning.
+                      </p>
+                    )}
+                  </section>
+                </>
+              )}
+
+              {(tab === 'Wallet' || tab === 'Earnings') && user.role === 'AGENT' && (
                 <section className="mb-8 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
                   <div className="mb-4">
                     <h2 className="text-lg font-semibold tracking-tight text-slate-900">Commission history</h2>

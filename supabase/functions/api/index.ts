@@ -467,15 +467,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .select('agent_code, commission_balance_ngn')
         .eq('id', claims.userId)
         .maybeSingle()
+      const { data: referred, error: referredError } = await db
+        .from('customer_profiles')
+        .select('user_id, users!customer_profiles_user_id_fkey(full_name, activation_status, created_at)')
+        .eq('agent_marketer_code', agent?.agent_code ?? '')
+      if (referredError) throw referredError
       return json({
         agentCode: agent?.agent_code ?? null,
         commissionBalanceNgn: agent?.commission_balance_ngn ?? 0,
+        totalEarnedNgn: (commissions ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0),
         commissions: (commissions ?? []).map((row: Record<string, unknown>) => ({
           id: row.id,
           amountNgn: row.amount_ngn,
           createdAt: row.created_at,
           customerName: (row.customer as Record<string, unknown> | null)?.full_name ?? null,
         })),
+        referredCustomers: (referred ?? []).map((row: Record<string, unknown>) => {
+          const customer = row.users as Record<string, unknown> | null
+          return {
+            userId: row.user_id,
+            fullName: customer?.full_name ?? null,
+            activationStatus: customer?.activation_status ?? null,
+            joinedAt: customer?.created_at ?? null,
+          }
+        }),
       })
     }
 
