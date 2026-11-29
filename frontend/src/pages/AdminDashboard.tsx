@@ -617,10 +617,13 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     <div className="min-h-screen bg-[#f6f8f6] text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] flex-col border-r border-slate-100 bg-white px-5 py-6 lg:flex">
         <div className="mb-9 flex items-center gap-3 px-2">
-          <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#173d2d] p-1">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#173d2d] p-1.5">
             <img src="/logo.svg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
           </div>
-          <span className="font-bold tracking-[.2em]">Fair Buy</span>
+          <span className="min-w-0 leading-tight">
+            <span className="block text-sm font-extrabold tracking-[.19em] text-slate-900">FAIR-BUY</span>
+            <span className="mt-0.5 block text-[9px] font-medium uppercase tracking-wide text-slate-400">Gastine Supa Trade Limited</span>
+          </span>
         </div>
         <div className="mb-6 rounded-xl bg-[#173d2d] px-4 py-3.5 text-white">
           <div className="flex items-center gap-2 text-xs font-bold">

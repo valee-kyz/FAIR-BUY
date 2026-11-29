@@ -210,12 +210,12 @@ export default function AuthPage({
       <div className="mx-auto max-w-5xl">
         <header className="mb-8 flex items-center justify-between">
           <a href="/" className="flex items-center gap-3">
-            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#173d2d] p-1.5">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#173d2d] p-2">
               <img src="/gastine-supa-trade-logo.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
             </span>
-            <span>
-              <span className="block text-sm font-extrabold tracking-[.19em] text-slate-900">Fair Buy</span>
-              <span className="mt-0.5 block text-[10px] font-medium text-slate-400">GASTINE SUPA TRADE LIMITED</span>
+            <span className="min-w-0">
+              <span className="block text-sm font-extrabold tracking-[.19em] text-slate-900">FAIR-BUY</span>
+              <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-wide text-slate-400">Gastine Supa Trade Limited</span>
             </span>
           </a>
           <div className="flex items-center gap-2">
