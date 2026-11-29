@@ -123,6 +123,63 @@ export default function AuthPage({
     setRegistration((current) => ({ ...current, [key]: value }))
   }
 
+  function termsKey(identifier: string) {
+    return `fairbuy:terms-accepted:${identifier.trim().toLowerCase()}`
+  }
+
+  function hasAcceptedTerms(identifier: string) {
+    try {
+      return localStorage.getItem(termsKey(identifier)) === '1'
+    } catch {
+      return false
+    }
+  }
+
+  function markTermsAccepted(identifier: string) {
+    try {
+      localStorage.setItem(termsKey(identifier), '1')
+    } catch {
+      /* storage unavailable; the agreement simply shows again next time */
+    }
+  }
+
+  function identifierFor(pending: PendingAuth) {
+    return pending.mode === 'register'
+      ? pending.values.email
+      : pending.mode === 'admin'
+        ? pending.email
+        : pending.identifier
+  }
+
+  async function authenticate(pending: PendingAuth) {
+    const endpoint =
+      pending.mode === 'register'
+        ? '/auth/register'
+        : pending.mode === 'admin'
+          ? '/admin/login'
+          : '/auth/login'
+    const body =
+      pending.mode === 'register'
+        ? pending.values
+        : pending.mode === 'admin'
+          ? { email: pending.email, password: pending.password }
+          : { identifier: pending.identifier, password: pending.password }
+    try {
+      const result = await api<AuthResponse>(endpoint, undefined, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      markTermsAccepted(identifierFor(pending))
+      onAuthenticated(result.token, result.user)
+    } catch (issue) {
+      setPendingAuth(null)
+      setTermsAccepted(false)
+      setError(issue instanceof Error ? issue.message : 'Sign in could not be completed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function beginAuthentication(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
@@ -149,6 +206,11 @@ export default function AuthPage({
           : { mode, identifier, password: loginPassword }
 
     setBusy(true)
+    // Returning users who already accepted the agreement sign straight in.
+    if (pending.mode !== 'register' && hasAcceptedTerms(identifierFor(pending))) {
+      await authenticate(pending)
+      return
+    }
     try {
       const response = await api<TermsResponse>('/settings/terms')
       setTerms(response.content)
@@ -165,31 +227,7 @@ export default function AuthPage({
     if (!pendingAuth || !termsAccepted) return
     setBusy(true)
     setError('')
-    const endpoint =
-      pendingAuth.mode === 'register'
-        ? '/auth/register'
-        : pendingAuth.mode === 'admin'
-          ? '/admin/login'
-          : '/auth/login'
-    const body =
-      pendingAuth.mode === 'register'
-        ? pendingAuth.values
-        : pendingAuth.mode === 'admin'
-          ? { email: pendingAuth.email, password: pendingAuth.password }
-          : { identifier: pendingAuth.identifier, password: pendingAuth.password }
-    try {
-      const result = await api<AuthResponse>(endpoint, undefined, {
-        method: 'POST',
-        body: JSON.stringify(body),
-      })
-      onAuthenticated(result.token, result.user)
-    } catch (issue) {
-      setPendingAuth(null)
-      setTermsAccepted(false)
-      setError(issue instanceof Error ? issue.message : 'Sign in could not be completed.')
-    } finally {
-      setBusy(false)
-    }
+    await authenticate(pendingAuth)
   }
 
   function closeAgreement() {
@@ -227,10 +265,10 @@ export default function AuthPage({
           </div>
         </header>
 
-        <section className="z-10 mb-6 rounded-[1.4rem] border border-slate-200/80 bg-white/85 p-4 shadow-sm backdrop-blur-md sm:sticky sm:top-2 sm:p-5">
+        <section className="z-10 mb-6 rounded-[1.4rem] border border-[#1d3a5f] bg-[#0B2545] p-4 shadow-[0_18px_44px_-30px_rgba(11,37,69,.9)] backdrop-blur-md sm:sticky sm:top-2 sm:p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-[.15em] text-slate-700">A clearer way to buy</h2>
-            <span className="text-[10px] font-semibold text-slate-400">How Fair Buy works</span>
+            <h2 className="text-xs font-bold uppercase tracking-[.15em] text-[#E3C05C]">A clearer way to buy</h2>
+            <span className="text-[10px] font-semibold text-[#9fb3cd]">How Fair Buy works</span>
           </div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
@@ -241,13 +279,13 @@ export default function AuthPage({
             ].map(([number, heading, detail], index) => (
               <article
                 key={number}
-                className={`rounded-2xl border border-slate-100 bg-slate-50 p-3 transition hover:-translate-y-1 hover:bg-white hover:shadow-md sm:p-4 ${
+                className={`rounded-2xl border border-white/10 bg-white/[.06] p-3 transition hover:-translate-y-1 hover:bg-white/[.12] hover:shadow-lg sm:p-4 ${
                   index % 2 === 0 ? 'rotate-[-1deg]' : 'rotate-[1deg]'
                 }`}
               >
-                <span className="text-[10px] font-black tracking-widest text-[#21824b]">{number}</span>
-                <h3 className="mt-1 text-xs font-bold text-slate-800">{heading}</h3>
-                <p className="mt-1 hidden text-[10px] leading-4 text-slate-500 sm:block">{detail}</p>
+                <span className="text-[10px] font-black tracking-widest text-[#E3C05C]">{number}</span>
+                <h3 className="mt-1 text-xs font-bold text-white">{heading}</h3>
+                <p className="mt-1 hidden text-[10px] leading-4 text-[#c8d4e6] sm:block">{detail}</p>
               </article>
             ))}
           </div>
