@@ -1201,6 +1201,69 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ id: payment.id, status: body.decision, monthlyChargeDueAt: nextDueAt })
     }
 
+    if (path === '/admin/withdrawals' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data, error } = await db
+        .from('withdrawal_requests')
+        .select('*, users!withdrawal_requests_user_id_fkey(full_name, email, role, commission_balance_ngn)')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      const { data: profiles, error: profilesError } = await db.from('customer_profiles').select('*')
+      if (profilesError) throw profilesError
+      return json({
+        requests: (data ?? []).map((row: Record<string, unknown>) => {
+          const user = row.users as Record<string, unknown>
+          const profile = (profiles ?? []).find((candidate: Record<string, unknown>) => candidate.user_id === row.user_id) ?? null
+          return {
+            request: {
+              id: row.id,
+              userId: row.user_id,
+              type: row.type,
+              amountNgn: row.amount_ngn,
+              status: row.status,
+              reviewedByAdminId: row.reviewed_by_admin_id,
+              reviewedAt: row.reviewed_at,
+              createdAt: row.created_at,
+            },
+            fullName: user.full_name,
+            email: user.email,
+            role: user.role,
+            commissionBalanceNgn: Number(user.commission_balance_ngn ?? 0),
+            customerProfile: mapProfile(profile),
+          }
+        }),
+      })
+    }
+
+    if (/^\/admin\/withdrawals\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { decision?: string }
+      if (!['RELEASED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose release or reject for this withdrawal request.', 400)
+      const id = path.split('/').pop()!
+      const { data: request } = await db.from('withdrawal_requests').select('*').eq('id', id).maybeSingle()
+      if (!request || request.status !== 'PENDING') return fail('Pending withdrawal request not found.', 404)
+      const { error: updateError } = await db
+        .from('withdrawal_requests')
+        .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
+        .eq('id', request.id)
+      if (updateError) throw updateError
+      if (body.decision === 'RELEASED') {
+        const { data: user } = await db
+          .from('users')
+          .select('role, commission_balance_ngn')
+          .eq('id', request.user_id)
+          .maybeSingle()
+        if (user?.role === 'AGENT') {
+          const { error: balanceError } = await db
+            .from('users')
+            .update({ commission_balance_ngn: Math.max(0, Number(user.commission_balance_ngn ?? 0) - Number(request.amount_ngn)) })
+            .eq('id', request.user_id)
+          if (balanceError) throw balanceError
+        }
+      }
+      return json({ id: request.id, status: body.decision })
+    }
+
     if (path === '/admin/token-purchases' && req.method === 'GET') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
