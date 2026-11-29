@@ -122,6 +122,48 @@ interface CatalogDraft {
   inStock: boolean
 }
 
+const categorySuggestions = [
+  'Television', 'Refrigerator', 'Freezer', 'Fan', 'Air Conditioner',
+  'Generator', 'Washing Machine', 'Microwave', 'Gas Cooker', 'Sofa', 'Bed',
+]
+
+const brandSuggestions: { match: string[]; brands: string[] }[] = [
+  { match: ['tv', 'television'], brands: ['Hisense', 'LG', 'Samsung', 'Sony', 'TCL', 'Panasonic', 'Skyrun', 'Polystar', 'Bruhm', 'Sharp'] },
+  { match: ['fridge', 'refrigerator', 'freezer'], brands: ['Haier Thermocool', 'Hisense', 'LG', 'Samsung', 'Nasco', 'Bruhm', 'Polystar', 'Skyrun', 'Bosch', 'Scanfrost'] },
+  { match: ['fan'], brands: ['Canon', 'Century', 'Saisho', 'Qasa', 'Ox', 'Binatone', 'Nexus', 'Scanfrost', 'Polystar'] },
+  { match: ['generator'], brands: ['Firman', 'Elepaq', 'Sumec', 'Tiger', 'Mikano', 'Senwei', 'Man Max', 'Maxi'] },
+  { match: ['air condition', 'ac '], brands: ['Hisense', 'LG', 'Samsung', 'Panasonic', 'Haier Thermocool', 'TCL', 'Skyrun', 'Nasco'] },
+  { match: ['washing'], brands: ['LG', 'Samsung', 'Hisense', 'Haier Thermocool', 'Panasonic', 'Nasco', 'Scanfrost'] },
+  { match: ['microwave'], brands: ['Binatone', 'Saisho', 'Scanfrost', 'Nexus', 'Kenwood', 'Century'] },
+  { match: ['cooker', 'gas'], brands: ['Binatone', 'Nexus', 'Scanfrost', 'Haier Thermocool', 'Saisho', 'Century'] },
+  { match: ['sofa', 'bed', 'furniture'], brands: ['Local Furniture Works', 'Imported Premium', 'Rest Point', 'Mouka'] },
+]
+
+const sizeSuggestions: { match: string[]; sizes: string[] }[] = [
+  { match: ['tv', 'television'], sizes: ['32 inch', '43 inch', '50 inch', '55 inch', '65 inch', '75 inch'] },
+  { match: ['fan'], sizes: ['16 inch', '18 inch', '20 inch', '26 inch', 'Rechargeable 12 inch'] },
+  { match: ['fridge', 'refrigerator', 'freezer'], sizes: ['100L', '150L', '200L', '250L', '350L', 'Double door'] },
+  { match: ['air condition'], sizes: ['1HP', '1.5HP', '2HP', '2.5HP'] },
+  { match: ['generator'], sizes: ['2.5KVA', '3.5KVA', '5KVA', '7.5KVA', '10KVA'] },
+  { match: ['washing'], sizes: ['6KG', '7KG', '8KG', '10KG'] },
+]
+
+function brandsForCategory(category: string): string[] {
+  const lower = category.toLowerCase()
+  const matched = brandSuggestions
+    .filter((entry) => entry.match.some((needle) => lower.includes(needle)))
+    .flatMap((entry) => entry.brands)
+  if (matched.length) return matched
+  return [...new Set(brandSuggestions.flatMap((entry) => entry.brands))].sort()
+}
+
+function sizesForCategory(category: string): string[] {
+  const lower = category.toLowerCase()
+  return sizeSuggestions
+    .filter((entry) => entry.match.some((needle) => lower.includes(needle)))
+    .flatMap((entry) => entry.sizes)
+}
+
 const blankCatalog: CatalogDraft = {
   category: '',
   brand: '',
@@ -1038,10 +1080,31 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     <button onClick={closeCatalogForm} aria-label="Close catalog form" className="rounded-full p-2 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
                   </div>
                   <form onSubmit={saveCatalog} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                    <DraftField label="Category" value={catalogDraft.category} onChange={(value) => setCatalogDraft({ ...catalogDraft, category: value })} placeholder="Television" />
-                    <DraftField label="Brand" value={catalogDraft.brand} onChange={(value) => setCatalogDraft({ ...catalogDraft, brand: value })} placeholder="Samsung" />
+                    <label className="block text-xs font-semibold text-slate-600">
+                      Category
+                      <input required list="catalog-category-suggestions" value={catalogDraft.category} onChange={(event) => setCatalogDraft({ ...catalogDraft, category: event.target.value })} placeholder="Television" className="form-control mt-2" />
+                      <datalist id="catalog-category-suggestions">
+                        {categorySuggestions.map((name) => <option key={name} value={name} />)}
+                      </datalist>
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-600">
+                      Brand
+                      <input required list="catalog-brand-suggestions" value={catalogDraft.brand} onChange={(event) => setCatalogDraft({ ...catalogDraft, brand: event.target.value })} placeholder={brandsForCategory(catalogDraft.category)[0] ?? 'Samsung'} className="form-control mt-2" />
+                      <datalist id="catalog-brand-suggestions">
+                        {brandsForCategory(catalogDraft.category).map((name) => <option key={name} value={name} />)}
+                      </datalist>
+                      <span className="mt-1 block text-[10px] font-normal text-slate-400">Pick a suggested brand or type your own if it is not listed.</span>
+                    </label>
                     <DraftField label="Model" value={catalogDraft.model} onChange={(value) => setCatalogDraft({ ...catalogDraft, model: value })} placeholder="Crystal UHD" />
-                    <DraftField label="Inches or size" value={catalogDraft.inchesOrSize} onChange={(value) => setCatalogDraft({ ...catalogDraft, inchesOrSize: value })} placeholder="55 inch" />
+                    <label className="block text-xs font-semibold text-slate-600">
+                      Inches or size
+                      <input required list="catalog-size-suggestions" value={catalogDraft.inchesOrSize} onChange={(event) => setCatalogDraft({ ...catalogDraft, inchesOrSize: event.target.value })} placeholder={sizesForCategory(catalogDraft.category)[0] ?? '55 inch'} className="form-control mt-2" />
+                      {sizesForCategory(catalogDraft.category).length > 0 && (
+                        <datalist id="catalog-size-suggestions">
+                          {sizesForCategory(catalogDraft.category).map((name) => <option key={name} value={name} />)}
+                        </datalist>
+                      )}
+                    </label>
                     <DraftField label="Condition" value={catalogDraft.condition} onChange={(value) => setCatalogDraft({ ...catalogDraft, condition: value })} placeholder="New / refurbished" />
                     <DraftField label="Price (₦)" type="number" value={catalogDraft.priceNgn} onChange={(value) => setCatalogDraft({ ...catalogDraft, priceNgn: value })} placeholder="785000" />
                     <label className="block text-xs font-semibold text-slate-600">
