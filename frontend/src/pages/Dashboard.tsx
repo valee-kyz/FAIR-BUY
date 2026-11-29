@@ -787,14 +787,7 @@ export default function Dashboard({
                 <Trophy size={15} /> Fair Buy Member
               </span>
             )}
-            {approved && (
-              <button
-                onClick={() => setBuyingTokens(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#197b45] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#14683b]"
-              >
-                <Plus size={17} /> Buy tokens
-              </button>
-            )}
+
           </div>
 
           {user.activationStatus !== 'APPROVED' && (
@@ -817,18 +810,7 @@ export default function Dashboard({
 
           {approved && (
             <>
-              {tab === 'Overview' && (
-                <section className="mb-7 flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-[1.5rem] bg-[#173d2d] p-6 text-white sm:p-8">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-[.15em] text-emerald-100/70">Pre-Buy Tokens</p>
-                    <h2 className="mt-2 text-2xl font-semibold tracking-tight">Get a head start on your next plan.</h2>
-                    <p className="mt-2 max-w-xl text-sm leading-6 text-emerald-50/75">Choose a token pack and submit your receipt for Admin confirmation.</p>
-                  </div>
-                  <button onClick={() => setBuyingTokens(true)} className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-[#173d2d] transition hover:bg-emerald-50">
-                    Buy Tokens <ArrowRight size={16} />
-                  </button>
-                </section>
-              )}
+
               {(tab === 'Overview' || tab === 'Wallet') && (
                 <section className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   <SummaryCard
@@ -1022,9 +1004,7 @@ export default function Dashboard({
                     <EmptyState
                       icon={Wallet}
                       title="Your wallet is ready"
-                      text="Pick a token pack to make your first top-up."
-                      action="Explore token packs"
-                      onAction={() => setBuyingTokens(true)}
+                      text="Your token balance and approved wallet activity will appear here."
                     />
                   )}
                 </section>
@@ -1946,8 +1926,8 @@ function EmptyState({
   icon: typeof Wallet
   title: string
   text: string
-  action: string
-  onAction: () => void
+  action?: string
+  onAction?: () => void
 }) {
   return (
     <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-10 text-center">
@@ -1956,9 +1936,11 @@ function EmptyState({
       </span>
       <h3 className="mt-4 text-sm font-bold text-slate-800">{title}</h3>
       <p className="mx-auto mt-1.5 max-w-sm text-xs leading-5 text-slate-500">{text}</p>
-      <button onClick={onAction} className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#197b45]">
-        {action} <ArrowRight size={14} />
-      </button>
+      {action && onAction && (
+        <button onClick={onAction} className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#197b45]">
+          {action} <ArrowRight size={14} />
+        </button>
+      )}
     </div>
   )
 }
