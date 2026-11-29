@@ -66,10 +66,17 @@ function calculateAgentPlanCommission(planAmountNgn: number): number {
 }
 
 async function createToken(claims: AuthClaims): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(JWT_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify'],
+  )
   return await create(
     { alg: 'HS256', typ: 'JWT' },
     { role: claims.role, sub: claims.userId, exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60, iat: Math.floor(Date.now() / 1000) },
-    JWT_SECRET,
+    key,
   )
 }
 
@@ -77,7 +84,14 @@ async function verifyAuth(header: string | null): Promise<AuthClaims | null> {
   if (!header?.startsWith('Bearer ')) return null
   const token = header.slice(7)
   try {
-    const [payload] = await verify(token, JWT_SECRET, 'HS256')
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(JWT_SECRET),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign', 'verify'],
+    )
+    const [payload] = await verify(token, key)
     const sub = payload.sub
     const role = payload.role
     if (typeof sub !== 'string' || typeof role !== 'string') return null
@@ -311,8 +325,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let referringAgent: { id: string } | null = null
       if (registration.agentMarketerCode !== '0000') {
         const { data } = await db
-          .select('id')
           .from('users')
+          .select('id')
           .eq('agent_code', registration.agentMarketerCode)
           .eq('role', 'AGENT')
           .maybeSingle()
@@ -323,8 +337,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       if (registration.accountType === 'AGENT') {
         const { data: existingAgent } = await db
-          .select('id')
           .from('users')
+          .select('id')
           .eq('agent_code', registration.agentCode!)
           .maybeSingle()
         if (existingAgent) {
@@ -332,8 +346,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
       }
       const { data: existing } = await db
-        .select('id')
         .from('users')
+        .select('id')
         .or(`email.eq.${email},username.eq.${registration.username}`)
         .maybeSingle()
       if (existing) {
@@ -392,8 +406,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return fail(adminOnly ? 'Enter a valid email address and password.' : 'Enter your email address or username.', 400)
       }
       const { data: user } = await db
-        .select('*')
         .from('users')
+        .select('*')
         .or(`email.eq.${identifier},username.eq.${identifier}`)
         .maybeSingle()
       if (!user || !(await compare(password, user.password_hash))) {
@@ -420,14 +434,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!claims) return fail('Authentication required.', 401)
       if (claims.role !== 'AGENT') return fail('Agent dashboard access is required.', 403)
       const { data: commissions, error: commissionsError } = await db
-        .select('id, amount_ngn, created_at, users!agent_commissions_agent_id_fkey(id), customer:users!agent_commissions_user_id_fkey(full_name)')
         .from('agent_commissions')
+        .select('id, amount_ngn, created_at, users!agent_commissions_agent_id_fkey(id), customer:users!agent_commissions_user_id_fkey(full_name)')
         .eq('agent_id', claims.userId)
         .order('created_at', { ascending: false })
       if (commissionsError) throw commissionsError
       const { data: agent } = await db
-        .select('agent_code, commission_balance_ngn')
         .from('users')
+        .select('agent_code, commission_balance_ngn')
         .eq('id', claims.userId)
         .maybeSingle()
       return json({
@@ -445,8 +459,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (path === '/special-account' && req.method === 'GET') {
       if (!claims) return fail('Authentication required.', 401)
       const { data: user } = await db
-        .select('special_account_unlocked, special_account_balance_ngn')
         .from('users')
+        .select('special_account_unlocked, special_account_balance_ngn')
         .eq('id', claims.userId)
         .maybeSingle()
       if (!user) return fail('User account not found.', 404)
@@ -480,8 +494,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return fail('Enter a 6-character PIN containing letters and numbers.', 400)
       }
       const { data: user } = await db
-        .select('special_account_unlocked')
         .from('users')
+        .select('special_account_unlocked')
         .eq('id', claims.userId)
         .maybeSingle()
       if (!user) return fail('User account not found.', 404)
@@ -519,12 +533,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const storagePath = `receipts/${filename}`
       const url = `/api/uploads/${filename}`
       const [activation, remittance, tokenPayment, monthlyPayment, planRequest] = await Promise.all([
-        db.select('user_id').from('activation_payments').eq('receipt_url', url).maybeSingle(),
+        db.from('activation_payments').select('user_id').eq('receipt_url', url).maybeSingle(),
         db.from('installment_remittances').select('installment_plans(user_id)').eq('receipt_url', url).maybeSingle(),
 
-        db.select('user_id').from('token_payments').eq('receipt_url', url).maybeSingle(),
-        db.select('user_id').from('monthly_payments').eq('receipt_url', url).maybeSingle(),
-        db.select('user_id').from('plan_requests').eq('receipt_url', url).maybeSingle(),
+        db.from('token_payments').select('user_id').eq('receipt_url', url).maybeSingle(),
+        db.from('monthly_payments').select('user_id').eq('receipt_url', url).maybeSingle(),
+        db.from('plan_requests').select('user_id').eq('receipt_url', url).maybeSingle(),
       ])
       type OwnerRow = { user_id: string } | null
       const remittanceOwner = (remittance.data as { installment_plans?: { user_id?: string } } | null)?.installment_plans?.user_id
@@ -585,7 +599,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (uploadError) throw uploadError
       const receiptUrl = `/api/uploads/${filename}`
 
-      const { data: user } = await db.select('*').from('users').eq('id', claims.userId).maybeSingle()
+      const { data: user } = await db.from('users').select('*').eq('id', claims.userId).maybeSingle()
       if (!user) return fail('User account not found.', 404)
 
       if (path === '/activations/submit') {
@@ -627,8 +641,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
           return fail('Your monthly service charge is not due yet.', 409)
         }
         const { data: pending } = await db
-          .select('id')
           .from('monthly_payments')
+          .select('id')
           .eq('user_id', user.id)
           .eq('status', 'PENDING')
           .maybeSingle()
@@ -709,7 +723,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {
         return fail('Choose an item, a weekly or monthly schedule, 3, 6, 12, or 24 periods, and provide payment details.', 400)
       }
-      const { data: item } = await db.select('*').from('catalog_items').eq('id', catalogItemId).maybeSingle()
+      const { data: item } = await db.from('catalog_items').select('*').eq('id', catalogItemId).maybeSingle()
       if (!item || !item.in_stock) return fail('This item is unavailable.', 404)
       const totalPriceNgn = Math.ceil(item.price_ngn * 1.05)
       const request = {
@@ -866,8 +880,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!claims) return fail('Authentication required.', 401)
       if (claims.role !== 'ADMIN') {
         const { data: user } = await db
-          .select('activation_status, monthly_charge_due_at')
           .from('users')
+          .select('activation_status, monthly_charge_due_at')
           .eq('id', claims.userId)
           .maybeSingle()
         if (!user) return fail('Authentication required.', 401)
@@ -912,8 +926,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!claims) return fail('Authentication required.', 401)
       if (claims.role !== 'ADMIN') {
         const { data: user } = await db
-          .select('activation_status, monthly_charge_due_at')
           .from('users')
+          .select('activation_status, monthly_charge_due_at')
           .eq('id', claims.userId)
           .maybeSingle()
         if (!user) return fail('Authentication required.', 401)
@@ -934,7 +948,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
       const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.type]
       if (!extension) return fail('Receipt must be a JPEG, PNG, or WebP image.', 400)
-      const { data: plan } = await db.select('*').from('installment_plans').eq('id', planId).maybeSingle()
+      const { data: plan } = await db.from('installment_plans').select('*').eq('id', planId).maybeSingle()
       if (!plan || (claims.role !== 'ADMIN' && plan.user_id !== claims.userId)) {
         return fail('Installment plan not found.', 404)
       }
@@ -1022,7 +1036,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { decision?: string }
       if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject.', 400)
       const id = path.split('/').pop()!
-      const { data: payment } = await db.select('*').from('activation_payments').eq('id', id).maybeSingle()
+      const { data: payment } = await db.from('activation_payments').select('*').eq('id', id).maybeSingle()
       if (!payment || payment.status !== 'PENDING') return fail('Pending activation receipt not found.', 404)
       const firstMonthlyDueAt = new Date()
       firstMonthlyDueAt.setMonth(firstMonthlyDueAt.getMonth() + 1)
@@ -1064,11 +1078,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { decision?: string }
       if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this monthly payment.', 400)
       const id = path.split('/').pop()!
-      const { data: payment } = await db.select('*').from('monthly_payments').eq('id', id).maybeSingle()
+      const { data: payment } = await db.from('monthly_payments').select('*').eq('id', id).maybeSingle()
       if (!payment || payment.status !== 'PENDING') return fail('Pending monthly payment not found.', 404)
       const { data: user } = await db
-        .select('monthly_charge_due_at')
         .from('users')
+        .select('monthly_charge_due_at')
         .eq('id', payment.user_id)
         .maybeSingle()
       if (!user) return fail('The account for this payment no longer exists.', 404)
@@ -1117,7 +1131,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { decision?: string }
       if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this token payment.', 400)
       const id = path.split('/').pop()!
-      const { data: payment } = await db.select('*').from('token_payments').eq('id', id).maybeSingle()
+      const { data: payment } = await db.from('token_payments').select('*').eq('id', id).maybeSingle()
       if (!payment || payment.status !== 'PENDING') return fail('Pending token payment not found.', 404)
       const { error: updateError } = await db
         .from('token_payments')
@@ -1135,8 +1149,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         })
         if (txError) throw txError
         const { data: current } = await db
-          .select('token_balance')
           .from('users')
+          .select('token_balance')
           .eq('id', payment.user_id)
           .maybeSingle()
         const { error: balanceError } = await db
@@ -1145,7 +1159,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .eq('id', payment.user_id)
         if (balanceError) throw balanceError
       }
-      const { data: refreshed } = await db.select('*').from('users').eq('id', payment.user_id).maybeSingle()
+      const { data: refreshed } = await db.from('users').select('*').eq('id', payment.user_id).maybeSingle()
       return json({
         payment: {
           ...mapPayment({ ...payment, status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() }),
@@ -1177,22 +1191,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { decision?: string }
       if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this plan request.', 400)
       const id = path.split('/').pop()!
-      const { data: request } = await db.select('*').from('plan_requests').eq('id', id).maybeSingle()
+      const { data: request } = await db.from('plan_requests').select('*').eq('id', id).maybeSingle()
       if (!request || request.status !== 'PENDING') return fail('Pending plan request not found.', 404)
-      const { data: item } = await db.select('*').from('catalog_items').eq('id', request.catalog_item_id).maybeSingle()
+      const { data: item } = await db.from('catalog_items').select('*').eq('id', request.catalog_item_id).maybeSingle()
       if (body.decision === 'APPROVED' && (!item || !item.in_stock)) {
         return fail('This requested item is no longer available.', 409)
       }
       const { data: profile } = await db
-        .select('agent_marketer_code')
         .from('customer_profiles')
+        .select('agent_marketer_code')
         .eq('user_id', request.user_id)
         .maybeSingle()
       let agent: { id: string } | null = null
       if (profile?.agent_marketer_code && profile.agent_marketer_code !== '0000') {
         const { data } = await db
-          .select('id')
           .from('users')
+          .select('id')
           .eq('agent_code', profile.agent_marketer_code)
           .eq('role', 'AGENT')
           .maybeSingle()
@@ -1235,8 +1249,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         const specialAccountCreditNgn = calculateInstallmentCredit(request.amount_per_period_ngn)
         if (specialAccountCreditNgn > 0) {
           const { data: current } = await db
-            .select('special_account_balance_ngn')
             .from('users')
+            .select('special_account_balance_ngn')
             .eq('id', request.user_id)
             .maybeSingle()
           const { error: txError } = await db.from('special_account_transactions').insert({
@@ -1255,8 +1269,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
         if (agent && commissionNgn > 0) {
           const { data: agentUser } = await db
-            .select('commission_balance_ngn')
             .from('users')
+            .select('commission_balance_ngn')
             .eq('id', agent.id)
             .maybeSingle()
           const { error: commissionError } = await db.from('agent_commissions').insert({
@@ -1311,8 +1325,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { userId?: string }
       if (!body.userId) return fail('Select a user account for this PIN.', 400)
       const { data: member } = await db
-        .select('id, role')
         .from('users')
+        .select('id, role')
         .eq('id', body.userId)
         .maybeSingle()
       if (!member || member.role === 'ADMIN') return fail('Select an existing non-admin user account.', 404)
@@ -1360,8 +1374,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!['ASSIGN', 'REVOKE'].includes(body.action ?? '')) return fail('Choose a user to assign the PIN or revoke it.', 400)
       const id = path.split('/').pop()!
       const { data: existingPin } = await db
-        .select('*')
         .from('special_account_pins')
+        .select('*')
         .eq('id', id)
         .maybeSingle()
       if (!existingPin) return fail('Special Account PIN not found.', 404)
@@ -1371,8 +1385,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let assignedUserId: string | null = null
       if (body.action === 'ASSIGN') {
         const { data: member } = await db
-          .select('id, role, special_account_unlocked')
           .from('users')
+          .select('id, role, special_account_unlocked')
           .eq('id', body.userId ?? '')
           .maybeSingle()
         if (!member || member.role === 'ADMIN') return fail('Select an existing non-admin user account.', 404)
@@ -1498,14 +1512,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const id = path.split('/').pop()!
       const { data: remittance } = await db
-        .select('*')
         .from('installment_remittances')
+        .select('*')
         .eq('id', id)
         .maybeSingle()
       if (!remittance || remittance.status !== 'PENDING') return fail('Pending remittance not found.', 404)
       const { data: plan } = await db
-        .select('*')
         .from('installment_plans')
+        .select('*')
         .eq('id', remittance.installment_plan_id)
         .maybeSingle()
       if (!plan || plan.status !== 'ACTIVE') return fail('This installment plan is no longer active.', 409)
@@ -1529,8 +1543,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (planError) throw planError
       if (specialAccountCreditNgn > 0) {
         const { data: current } = await db
-          .select('special_account_balance_ngn')
           .from('users')
+          .select('special_account_balance_ngn')
           .eq('id', plan.user_id)
           .maybeSingle()
         const { error: txError } = await db.from('special_account_transactions').insert({
@@ -1677,8 +1691,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const itemId = path.split('/').pop()!
       const { data: existingPlan } = await db
-        .select('id')
         .from('installment_plans')
+        .select('id')
         .eq('catalog_item_id', itemId)
         .maybeSingle()
       if (existingPlan) {
@@ -1700,6 +1714,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return fail('Not found.', 404)
   } catch (error) {
     console.error(error)
-    return fail('An unexpected server error occurred.', 500)
+    const detail = error instanceof Error ? error.message : String(error)
+    return json({ error: 'An unexpected server error occurred.', detail }, 500)
   }
 })
