@@ -211,7 +211,7 @@ export default function AuthPage({
         <header className="mb-8 flex items-center justify-between">
           <a href="/" className="flex items-center gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#173d2d] p-2">
-              <img src="/gastine-supa-trade-logo.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
+              <img src="/use_this_2026-11-22_at_6.44.36_AM%20copy.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
             </span>
             <span className="min-w-0">
               <span className="block text-sm font-extrabold tracking-[.19em] text-slate-900">FAIR-BUY</span>

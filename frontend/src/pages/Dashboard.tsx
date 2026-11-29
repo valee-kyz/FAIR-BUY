@@ -598,7 +598,7 @@ export default function Dashboard({
       >
         <a href="/dashboard" className="mb-10 flex items-center gap-3 px-2">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#173d2d] p-1.5">
-            <img src="/logo.svg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
+            <img src="/use_this_2026-11-22_at_6.44.36_AM%20copy.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
           </div>
           <span className="min-w-0 leading-tight">
             <span className="block text-sm font-extrabold tracking-[.19em] text-slate-900">FAIR-BUY</span>
