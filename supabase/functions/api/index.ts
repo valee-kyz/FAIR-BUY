@@ -317,7 +317,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (path === '/auth/register' && req.method === 'POST') {
       const parsed = registerSchema.safeParse(await req.json())
       if (!parsed.success) {
-        return fail('Check the registration details and make sure both password fields match.', 400)
+        const fieldLabels: Record<string, string> = {
+          fullName: 'full name', gender: 'gender', dateOfBirth: 'date of birth',
+          phoneNumber: 'phone number', email: 'email address',
+          residentialAddress: 'residential address', stateOfOrigin: 'state of origin',
+          maritalStatus: 'marital status', nextOfKinName: 'next of kin name',
+          nextOfKinPhone: 'next of kin phone number', nextOfKinRelationship: 'next of kin relationship',
+          bankAccountName: 'bank account name', bankName: 'bank name',
+          bankAccountNumber: 'bank account number (must be 10 digits)',
+          username: 'username (letters, numbers, dots, dashes only)',
+          password: 'password (at least 8 characters)', confirmPassword: 'confirm password',
+          agentMarketerCode: 'agent/marketer code (four digits)',
+          agentCode: 'agent code (four digits)',
+        }
+        const problems = parsed.error.issues
+          .map((issue) =>
+            issue.path.length > 0
+              ? fieldLabels[String(issue.path[0])] ?? String(issue.path[0])
+              : issue.message,
+          )
+        const unique = Array.from(new Set(problems))
+        const message = unique.length
+          ? unique.map((line) => (line.endsWith('.') ? line : `Please check the ${line}.`)).join(' ')
+          : 'Check the registration details and make sure both password fields match.'
+        return fail(message, 400)
       }
       const registration = parsed.data
       const email = registration.email.trim().toLowerCase()
