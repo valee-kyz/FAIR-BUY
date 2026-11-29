@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   Home,
   FileText,
   Hash,
+  KeyRound,
   MapPin,
   Landmark,
   LockKeyhole,
@@ -23,6 +24,8 @@ import { api } from '../lib/api'
 import type { User } from '../lib/types'
 
 type AuthMode = 'login' | 'register' | 'admin'
+
+const iconInputStyle: CSSProperties = { paddingLeft: '2.85rem', paddingRight: '1rem' }
 
 interface RegistrationValues {
   fullName: string
@@ -429,14 +432,14 @@ export default function AuthPage({
                       required
                       value={mode === 'admin' ? adminEmail : identifier}
                       onChange={(event) => mode === 'admin' ? setAdminEmail(event.target.value) : setIdentifier(event.target.value)}
-                      className="form-control pl-11 pr-4"
+                      className="form-control" style={iconInputStyle}
                     />
                   </div>
                 </Field>
                 <Field label="Password">
                   <div className="relative">
                     <LockKeyhole size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} className="form-control pl-11 pr-4" />
+                    <input type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} className="form-control" style={iconInputStyle} />
                   </div>
                 </Field>
               </div>
@@ -624,9 +627,11 @@ function IconInput({
   children: ReactNode
 }) {
   return (
-    <div className="relative [&_.form-control]:pl-11 [&_.form-control]:pr-4">
+    <div className="relative">
       <Icon size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-      {children}
+      {isValidElement<{ style?: CSSProperties }>(children)
+        ? cloneElement(children, { style: { ...children.props.style, ...iconInputStyle } })
+        : children}
     </div>
   )
 }
