@@ -37,6 +37,7 @@ import {
 } from 'lucide-react'
 import { api, formatDate, formatNaira, validateReceipt } from '../lib/api'
 import SpecialAccountSection from '../components/SpecialAccountSection'
+import ReceiptInput from '../components/ReceiptInput'
 import { InstallAppButton } from '../components/InstallAppButton'
 import type {
   BankDetails,
@@ -1184,7 +1185,7 @@ export default function Dashboard({
                 {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
                 <label className="block text-xs font-semibold text-slate-700">Sender name<input required minLength={2} maxLength={100} value={monthlySenderName} onChange={(event) => setMonthlySenderName(event.target.value)} className="form-control mt-2" /></label>
                 <label className="block text-xs font-semibold text-slate-700">Transaction reference<input required minLength={3} maxLength={100} value={monthlyReference} onChange={(event) => setMonthlyReference(event.target.value)} className="form-control mt-2" /></label>
-                <label className="block text-xs font-semibold text-slate-700">Payment receipt<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setMonthlyReceipt(event.target.files?.[0] ?? null)} className="form-control mt-2" /></label>
+                <label className="block text-xs font-semibold text-slate-700">Payment receipt<ReceiptInput file={monthlyReceipt} onFile={setMonthlyReceipt} className="mt-2" /></label>
                 <button disabled={busy || !monthlyReceipt || !bank} className="primary-button w-full">{busy ? 'Submitting…' : 'Submit receipt for review'} <ArrowRight size={16} /></button>
               </form>
             )}
@@ -1242,7 +1243,7 @@ export default function Dashboard({
             ) : <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">Company payment details are unavailable.</p>}
             <label className="block text-xs font-semibold text-slate-700">Sender name<input required minLength={2} maxLength={100} value={planSenderName} onChange={(event) => setPlanSenderName(event.target.value)} className="form-control mt-2" /></label>
             <label className="block text-xs font-semibold text-slate-700">Transaction reference<input required minLength={2} maxLength={100} value={planPaymentReference} onChange={(event) => setPlanPaymentReference(event.target.value)} className="form-control mt-2" /></label>
-            <label className="block text-xs font-semibold text-slate-700">First payment receipt<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setPlanRequestReceipt(event.target.files?.[0] ?? null)} className="form-control mt-2" /></label>
+            <label className="block text-xs font-semibold text-slate-700">First payment receipt<ReceiptInput file={planRequestReceipt} onFile={setPlanRequestReceipt} className="mt-2" /></label>
             <button disabled={busy || !planRequestReceipt || !bank} className="primary-button w-full">
               {busy ? 'Submitting…' : 'Submit plan request'} <ArrowRight size={16} />
             </button>
@@ -1330,7 +1331,7 @@ export default function Dashboard({
             </label>
             <label className="block text-xs font-semibold text-slate-700">
               Payment receipt
-              <input type="file" required accept="image/png,image/jpeg,image/webp" onChange={(event) => setTokenReceipt(event.target.files?.[0] ?? null)} className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]" />
+              <ReceiptInput file={tokenReceipt} onFile={setTokenReceipt} />
             </label>
             <button disabled={busy || !tokenReceipt || !bank} className="primary-button w-full">
               {busy ? 'Submitting receipt…' : 'Submit receipt for review'} <ArrowRight size={16} />
@@ -1410,13 +1411,7 @@ export default function Dashboard({
           <form onSubmit={submitRemittance} className="space-y-4">
             <label className="block text-sm font-semibold text-slate-700">
               Payment receipt
-              <input
-                type="file"
-                required
-                accept="image/png,image/jpeg,image/webp"
-                onChange={(event) => setRemittanceReceipt(event.target.files?.[0] ?? null)}
-                className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]"
-              />
+              <ReceiptInput file={remittanceReceipt} onFile={setRemittanceReceipt} />
             </label>
             <button disabled={busy || !remittanceReceipt} className="primary-button w-full">
               {busy ? 'Submitting…' : 'Submit remittance'} <ArrowRight size={16} />
@@ -1652,8 +1647,7 @@ function ActivationCard({
               </label>
               <label className="block text-sm font-semibold text-slate-700 sm:col-span-2">
                 Receipt image <span className="font-normal text-slate-400">(JPEG, PNG or WebP · max 5 MB)</span>
-                <input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setReceipt(event.target.files?.[0] ?? null)} className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]" />
-                {receipt && <span className="mt-1 block text-xs font-medium text-[#176b3e]">{receipt.name}</span>}
+                <ReceiptInput file={receipt} onFile={setReceipt} />
               </label>
               <button disabled={busy || !bank} className="primary-button sm:col-span-2">
                 {busy ? 'Submitting receipt…' : 'Submit for review'} <ArrowRight size={16} />
