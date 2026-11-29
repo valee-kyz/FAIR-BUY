@@ -72,9 +72,9 @@ export default function App() {
 
   if (loading) {
     return (
-      <main className="grid min-h-screen place-items-center bg-[#f6f8f6]">
+      <main className="grid min-h-screen place-items-center bg-[#f7f8fa]">
         <div className="flex items-center gap-3 text-sm font-semibold text-slate-500">
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#b8d9c1] border-t-[#197b45]" />
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#E5D9A8] border-t-[#197b45]" />
           Loading your Fair Buy account…
         </div>
       </main>

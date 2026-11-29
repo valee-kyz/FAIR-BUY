@@ -138,14 +138,14 @@ export default function SpecialAccountAdminSection({
           </button>
         </div>
         {latestPinId && pins.find((pin) => pin.id === latestPinId) && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-            <p className="text-sm font-semibold text-emerald-900">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5D9A8] bg-[#F5EBCC] p-4">
+            <p className="text-sm font-semibold text-[#0B2545]">
               New PIN: <span className="ml-1 font-mono tracking-[.2em]">{pins.find((pin) => pin.id === latestPinId)?.pin}</span>
             </p>
             <button type="button" onClick={() => {
               const pin = pins.find((entry) => entry.id === latestPinId)?.pin
               if (pin) void copyPin(pin)
-            }} className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-emerald-800">
+            }} className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#8a6d00]">
               <Copy size={13} className="mr-1 inline" /> Copy PIN
             </button>
           </div>
@@ -153,7 +153,7 @@ export default function SpecialAccountAdminSection({
       </section>
 
       {(error || notice) && (
-        <div role={error ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+        <div role={error ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-[#E5D9A8] bg-[#F5EBCC] text-[#8a6d00]'}`}>
           <span>{error || notice}</span>
           <button type="button" onClick={() => { setError(''); setNotice('') }} aria-label="Dismiss"><X size={16} /></button>
         </div>

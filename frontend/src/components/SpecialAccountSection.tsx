@@ -80,9 +80,9 @@ export default function SpecialAccountSection({ token }: { token: string }) {
       ) : account.unlocked ? (
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
           <div className="rounded-2xl bg-[#0B2545] p-5 text-white">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-50/70">Available credit</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#F0E3B8]/70">Available credit</p>
             <p className="mt-2 text-3xl font-semibold tracking-tight">{formatSpecialBalance(account.balanceNgn)}</p>
-            <p className="mt-3 flex items-center gap-2 text-xs text-emerald-50/75">
+            <p className="mt-3 flex items-center gap-2 text-xs text-[#F0E3B8]/75">
               <LockKeyhole size={14} /> Permanently unlocked for your account
             </p>
           </div>

@@ -8,7 +8,7 @@ interface ReceiptInputProps {
 }
 
 const fileStyle =
-  'form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf7ef] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#176b3e]'
+  'form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5EBCC] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#A67C00]'
 
 export default function ReceiptInput({ file, onFile, className, required }: ReceiptInputProps) {
   return (
@@ -36,12 +36,12 @@ export default function ReceiptInput({ file, onFile, className, required }: Rece
             }
             input.click()
           }}
-          className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#edf7ef] px-3 text-xs font-bold text-[#176b3e] transition hover:bg-[#dff0e3]"
+          className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#F5EBCC] px-3 text-xs font-bold text-[#A67C00] transition hover:bg-[#EDDCA8]"
         >
           <Camera size={15} /> Camera
         </button>
       </div>
-      {file && <span className="mt-1 block text-xs font-medium text-[#176b3e]">{file.name}</span>}
+      {file && <span className="mt-1 block text-xs font-medium text-[#A67C00]">{file.name}</span>}
     </div>
   )
 }

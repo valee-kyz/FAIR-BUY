@@ -617,7 +617,7 @@ export default function Dashboard({
   }
 
   return (
-    <div className="min-h-screen bg-[#f6f8f6] text-slate-900">
+    <div className="min-h-screen bg-[#f7f8fa] text-slate-900">
       {mobileMenu && (
         <button
           aria-label="Close navigation"
@@ -669,7 +669,7 @@ export default function Dashboard({
         </nav>
 
         <div className="mt-auto rounded-2xl bg-[#F5EBCC] p-4">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-[#1e7a48] shadow-sm">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-[#A67C00] shadow-sm">
             <CircleHelp size={18} />
           </span>
           <p className="mt-4 text-sm font-semibold">Need a hand?</p>
@@ -732,12 +732,12 @@ export default function Dashboard({
               onClick={() => setCustomerServiceOpen(true)}
               aria-label="Customer Service"
               title="Customer Service"
-              className="inline-flex items-center gap-2 rounded-full bg-[#0B2545] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#22573d] sm:px-4"
+              className="inline-flex items-center gap-2 rounded-full bg-[#0B2545] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#0B2545] sm:px-4"
             >
               <Headset size={16} />
               <span className="hidden sm:inline">Customer Service</span>
             </button>
-            <div className="hidden rounded-full bg-[#f0f7f1] px-3 py-2 text-xs font-bold text-[#1a7545] sm:flex sm:items-center sm:gap-2">
+            <div className="hidden rounded-full bg-[#F5EBCC] px-3 py-2 text-xs font-bold text-[#A67C00] sm:flex sm:items-center sm:gap-2">
               <Sparkles size={14} /> {user.tokenBalance} tokens
             </div>
             <button
@@ -750,7 +750,7 @@ export default function Dashboard({
               )}
             </button>
             <div className="flex items-center gap-2.5 border-l border-slate-100 pl-3 sm:pl-4">
-              <div className="grid h-9 w-9 place-items-center rounded-full bg-[#deeee2] text-xs font-bold text-[#1c663b]">
+              <div className="grid h-9 w-9 place-items-center rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00]">
                 {user.fullName
                   .split(' ')
                   .map((part) => part[0])
@@ -778,7 +778,7 @@ export default function Dashboard({
               className={`mb-6 flex items-start justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${
                 error
                   ? 'border-rose-200 bg-rose-50 text-rose-700'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-[#E5D9A8] bg-[#F5EBCC] text-[#8a6d00]'
               }`}
             >
               <span>{error || notice}</span>
@@ -1750,7 +1750,7 @@ function ActivationCard({
 }) {
   const pending = status === 'PENDING_APPROVAL'
   return (
-    <section className={`mb-8 overflow-hidden rounded-[1.4rem] border ${pending ? 'border-amber-200 bg-[#fffaf0]' : 'border-[#cfe6d5] bg-white'}`}>
+    <section className={`mb-8 overflow-hidden rounded-[1.4rem] border ${pending ? 'border-amber-200 bg-[#fffaf0]' : 'border-[#E5D9A8] bg-white'}`}>
       <div className="grid lg:grid-cols-[1fr_.85fr]">
         <div className="p-5 sm:p-7">
           <div className="flex items-start gap-4">
@@ -1776,7 +1776,7 @@ function ActivationCard({
               <BankField label="Bank name" value={bank?.bankName ?? 'Loading…'} onCopy={onCopy} />
               <BankField label="Account name" value={bank?.accountName ?? 'Loading…'} onCopy={onCopy} />
               <BankField label="Account number" value={bank?.accountNumber ?? 'Loading…'} onCopy={onCopy} />
-              <div className="rounded-xl border border-slate-100 bg-[#f7faf7] px-4 py-3">
+              <div className="rounded-xl border border-slate-100 bg-[#F5EBCC] px-4 py-3">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Activation fee</p>
                 <p className="mt-1 text-sm font-bold text-slate-800">₦2,000 <span className="text-xs font-medium text-slate-400">one-time</span></p>
               </div>
@@ -1817,16 +1817,16 @@ function ActivationCard({
         {!pending && (
           <div className="relative hidden overflow-hidden bg-[#0B2545] p-7 text-white lg:flex lg:flex-col lg:justify-between">
             <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full border border-white/10" />
-            <div className="absolute -bottom-28 -left-20 h-60 w-60 rounded-full bg-[#22573d] blur-2xl" />
+            <div className="absolute -bottom-28 -left-20 h-60 w-60 rounded-full bg-[#0B2545] blur-2xl" />
             <div className="relative">
-              <p className="text-xs font-semibold uppercase tracking-[.16em] text-emerald-100/70">Your Fair Buy journey</p>
+              <p className="text-xs font-semibold uppercase tracking-[.16em] text-[#F0E3B8]/70">Your Fair Buy journey</p>
               <h3 className="mt-4 max-w-xs text-2xl font-semibold leading-snug tracking-tight">
                 Start with one small step. Unlock a lot more.
               </h3>
             </div>
             <div className="relative space-y-4">
               {['Browse trusted essentials', 'Build your token wallet', 'Pay over time, your way'].map((feature, index) => (
-                <div key={feature} className="flex items-center gap-3 text-sm text-emerald-50/90">
+                <div key={feature} className="flex items-center gap-3 text-sm text-[#F0E3B8]/90">
                   <span className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[#F0E3B8]">{index + 1}</span>
                   {feature}
                 </div>

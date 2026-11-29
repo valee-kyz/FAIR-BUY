@@ -657,7 +657,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     : []
 
   return (
-    <div className="min-h-screen bg-[#f6f8f6] text-slate-900">
+    <div className="min-h-screen bg-[#f7f8fa] text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] flex-col overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 lg:flex">
         <div className="mb-9 flex items-center gap-3 px-2">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0B2545] p-1.5">
@@ -672,7 +672,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           <div className="flex items-center gap-2 text-xs font-bold">
             <BadgeCheck size={16} className="text-[#F0E3B8]" /> Admin workspace
           </div>
-          <p className="mt-1.5 text-[10px] text-emerald-50/65">Manage your Fair Buy community</p>
+          <p className="mt-1.5 text-[10px] text-[#F0E3B8]/65">Manage your Fair Buy community</p>
         </div>
         <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[.17em] text-slate-400">Management</p>
         <nav className="space-y-1">
@@ -760,7 +760,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
         <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 sm:py-9 lg:px-10">
           {(error || notice) && (
-            <div role={error ? 'alert' : 'status'} className={`mb-6 flex justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+            <div role={error ? 'alert' : 'status'} className={`mb-6 flex justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-[#E5D9A8] bg-[#F5EBCC] text-[#8a6d00]'}`}>
               {error || notice}
               <button onClick={() => { setError(''); setNotice('') }} aria-label="Dismiss"><X size={17} /></button>
             </div>
@@ -851,10 +851,10 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                 </section>
                 <section className="rounded-2xl bg-[#0B2545] p-6 text-white">
                   <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10 text-[#F0E3B8]"><ArrowDownRight size={19} /></span>
-                  <p className="mt-6 text-xs font-semibold uppercase tracking-[.15em] text-emerald-50/65">Needs your attention</p>
+                  <p className="mt-6 text-xs font-semibold uppercase tracking-[.15em] text-[#F0E3B8]/65">Needs your attention</p>
                   <h2 className="mt-2 text-2xl font-semibold tracking-tight">{overview.pendingRemittances} remittance{overview.pendingRemittances === 1 ? '' : 's'} to confirm</h2>
-                  <p className="mt-2 text-sm leading-6 text-emerald-50/75">Confirm a member’s payment to update their installment progress.</p>
-                  <button onClick={() => setTab('Installments')} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-bold text-[#173d2d] transition hover:bg-emerald-50">
+                  <p className="mt-2 text-sm leading-6 text-[#F0E3B8]/75">Confirm a member’s payment to update their installment progress.</p>
+                  <button onClick={() => setTab('Installments')} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-bold text-[#A67C00] transition hover:bg-[#F5EBCC]">
                     Review remittances <ArrowRight size={15} />
                   </button>
                 </section>
@@ -973,7 +973,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               {monthlyPayments.length ? (
                 <div className="space-y-3">
                   {monthlyPayments.map((payment) => (
-                    <button key={payment.id} type="button" onClick={() => setSelectedMonthlyPayment(payment)} className="grid w-full gap-3 rounded-xl border border-slate-100 p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/30 sm:grid-cols-[1fr_auto_auto] sm:items-center">
+                    <button key={payment.id} type="button" onClick={() => setSelectedMonthlyPayment(payment)} className="grid w-full gap-3 rounded-xl border border-slate-100 p-4 text-left transition hover:border-[#E5D9A8] hover:bg-[#F5EBCC]/30 sm:grid-cols-[1fr_auto_auto] sm:items-center">
                       <span><span className="block text-sm font-bold text-slate-800">{payment.fullName}</span><span className="mt-1 block text-xs text-slate-400">{payment.email} · {formatDate(payment.createdAt)}</span></span>
                       <span className="text-sm font-bold text-slate-800">{formatNaira(payment.amountNgn)}</span>
                       <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${payment.status === 'APPROVED' ? 'bg-[#F5EBCC] text-[#A67C00]' : payment.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{payment.status}</span>
@@ -1129,7 +1129,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       )}
                     </div>
                     <label className="flex items-center gap-3 self-end rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">
-                      <input type="checkbox" checked={catalogDraft.inStock} onChange={(event) => setCatalogDraft({ ...catalogDraft, inStock: event.target.checked })} className="h-4 w-4 accent-[#16A34A]" />
+                      <input type="checkbox" checked={catalogDraft.inStock} onChange={(event) => setCatalogDraft({ ...catalogDraft, inStock: event.target.checked })} className="h-4 w-4 accent-[#C9A227]" />
                       Available in stock
                     </label>
                     <label className="block text-xs font-semibold text-slate-600 sm:col-span-2 xl:col-span-3">

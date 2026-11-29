@@ -573,7 +573,7 @@ export default function AuthPage({
                   type="checkbox"
                   checked={termsAccepted}
                   onChange={(event) => setTermsAccepted(event.target.checked)}
-                  className="mt-1 h-4 w-4 shrink-0 accent-[#16A34A]"
+                  className="mt-1 h-4 w-4 shrink-0 accent-[#C9A227]"
                 />
                 <span>
                   I have read and understood the Agreement to Sell and Customer
@@ -595,7 +595,7 @@ export default function AuthPage({
                 type="button"
                 disabled={!termsAccepted || busy}
                 onClick={() => void acceptAgreement()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#197b45] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#12335c] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0B2545] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#12335c] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Check size={17} />
                 {busy

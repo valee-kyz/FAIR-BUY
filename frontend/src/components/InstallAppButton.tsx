@@ -74,7 +74,7 @@ export function InstallAppButton() {
       <button
         type="button"
         onClick={() => void openPopup()}
-        className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-[#197b45] hover:text-[#197b45]"
+        className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-[#C9A227] hover:text-[#A67C00]"
       >
         <MonitorDown size={14} />
         Install app
@@ -96,7 +96,7 @@ export function InstallAppButton() {
             >
               <X size={18} />
             </button>
-            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#edf7ef] text-[#197b45]">
+            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#F5EBCC] text-[#A67C00]">
               <MonitorDown size={20} />
             </span>
             <h2 id="install-title" className="mt-4 text-lg font-semibold tracking-tight text-slate-950">
