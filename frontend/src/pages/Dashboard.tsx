@@ -189,6 +189,7 @@ export default function Dashboard({
   const [submittedSearch, setSubmittedSearch] = useState('')
   const [breakdownPlan, setBreakdownPlan] = useState<InstallmentPlan | null>(null)
   const [remitUnits, setRemitUnits] = useState(1)
+  const [remitTokenRequest, setRemitTokenRequest] = useState(false)
 
   const unreadCount = notifications.filter((item) => !item.readAt).length
 
@@ -304,6 +305,17 @@ export default function Dashboard({
     )
   }, [items, visibleItems, shopSearch, submittedSearch])
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
+  const tokenRequests = useMemo(
+    () =>
+      plans
+        .flatMap((plan) =>
+          plan.remittances
+            .filter((entry) => entry.tokenRequested)
+            .map((entry) => ({ remittance: entry, plan })),
+        )
+        .sort((a, b) => new Date(b.remittance.createdAt).getTime() - new Date(a.remittance.createdAt).getTime()),
+    [plans],
+  )
   const remittanceInfo = useMemo(() => {
     if (!remittancePlan) return null
     const unit = remittancePlan.amountPerPeriodNgn
@@ -554,6 +566,7 @@ export default function Dashboard({
     const form = new FormData()
     form.set('amountNgn', String(amount))
     form.set('receipt', remittanceReceipt)
+    if (remitTokenRequest) form.set('tokenRequested', 'true')
     try {
       const result = await api<{ remittance: InstallmentPlan['remittances'][number] }>(
         `/installments/${remittancePlan.id}/remittances`,
@@ -570,7 +583,12 @@ export default function Dashboard({
       setRemittancePlan(null)
       setRemittanceReceipt(null)
       setRemitUnits(1)
-      setNotice('Remittance submitted and awaiting confirmation.')
+      setRemitTokenRequest(false)
+      setNotice(
+        remitTokenRequest
+          ? 'Payment receipt and token request submitted. Tokens are issued once Admin confirms the payment.'
+          : 'Remittance submitted and awaiting confirmation.'
+      )
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'Your remittance could not be submitted.')
     } finally {
@@ -840,7 +858,7 @@ export default function Dashboard({
                 <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
               )}
               {notifOpen && (
-                <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                <div className="fixed inset-x-3 top-20 z-50 mx-auto max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mx-0 sm:mt-2 sm:w-96 sm:max-w-none">
                   <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                     <p className="text-sm font-bold text-[#0B2545]">Notifications</p>
                     <span className="rounded-full bg-[#F5EBCC] px-2 py-0.5 text-[10px] font-bold text-[#A67C00]">
@@ -992,6 +1010,69 @@ export default function Dashboard({
                     footnote={user.role === 'AGENT' ? `Your agent code: ${user.agentCode ?? '—'}` : 'Across all installment plans'}
                     tone="amber"
                   />
+                </section>
+              )}
+
+              {(tab === 'Overview' || tab === 'Wallet') && tokenRequests.length > 0 && (
+                <section className="mb-7 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                        <Sparkles size={17} className="text-[#C9A227]" /> Token Requests
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Tokens tied to your installment payments. Copy issued tokens with one tap.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-[#F5EBCC] px-2.5 py-1 text-[10px] font-bold text-[#A67C00]">
+                      {tokenRequests.length}
+                    </span>
+                  </div>
+                  <div className="mt-4 space-y-2.5">
+                    {tokenRequests.map(({ remittance, plan }) => (
+                      <div
+                        key={remittance.id}
+                        className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-100 px-4 py-3 text-xs sm:flex-nowrap"
+                      >
+                        <span
+                          className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${
+                            remittance.status === 'CONFIRMED' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-amber-50 text-amber-600'
+                          }`}
+                        >
+                          {remittance.status === 'CONFIRMED' ? <CheckCircle2 size={15} /> : <Clock3 size={15} />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-bold text-slate-800">
+                            {plan.item.brand} {plan.item.model}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] text-slate-400">
+                            Plan {plan.id.slice(0, 8).toUpperCase()} · {formatNaira(remittance.amountNgn)} ·{' '}
+                            {Math.round(remittance.amountNgn / plan.amountPerPeriodNgn)} installment
+                            {Math.round(remittance.amountNgn / plan.amountPerPeriodNgn) === 1 ? '' : 's'} covered · {formatDate(remittance.createdAt)}
+                          </span>
+                        </span>
+                        {remittance.status === 'PENDING' && (
+                          <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">
+                            Token requested — awaiting Admin
+                          </span>
+                        )}
+                        {remittance.status === 'CONFIRMED' && remittance.issuedToken == null && (
+                          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-500">
+                            Confirmed
+                          </span>
+                        )}
+                        {remittance.status === 'CONFIRMED' && remittance.issuedToken != null && (
+                          <button
+                            type="button"
+                            onClick={() => copy(String(remittance.issuedToken))}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#0B2545] px-3 py-1.5 text-[10px] font-bold text-white transition hover:bg-[#12335c]"
+                          >
+                            <Copy size={12} /> Copy token · {remittance.issuedToken}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </section>
               )}
 
@@ -1707,7 +1788,7 @@ export default function Dashboard({
       )}
 
       {remittancePlan && remittanceInfo && (
-        <Modal title="Make a payment" onClose={() => { setRemittancePlan(null); setRemitUnits(1) }}>
+        <Modal title="Make a payment" onClose={() => { setRemittancePlan(null); setRemitUnits(1); setRemitTokenRequest(false) }}>
           <p className="mb-4 text-sm leading-6 text-slate-500">
             Submit your payment receipt for <strong>{remittancePlan.item.brand} {remittancePlan.item.model}</strong>.
           </p>
@@ -1737,6 +1818,20 @@ export default function Dashboard({
               <span className="font-medium text-slate-600">Total to pay now</span>
               <span className="font-bold text-[#A67C00]">{formatNaira(Math.min(remitUnits, remittanceInfo.maxUnits) * remittanceInfo.unit)}</span>
             </div>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#e3d5a1] bg-[#F5EBCC]/50 px-4 py-3 text-sm transition hover:bg-[#F5EBCC]">
+              <input
+                type="checkbox"
+                checked={remitTokenRequest}
+                onChange={(event) => setRemitTokenRequest(event.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#C9A227]"
+              />
+              <span className="min-w-0">
+                <span className="block font-semibold text-slate-700">Request Token with this Payment</span>
+                <span className="mt-0.5 block text-xs font-normal leading-5 text-slate-500">
+                  Ask Admin to issue {Math.min(remitUnits, remittanceInfo.maxUnits)} token{Math.min(remitUnits, remittanceInfo.maxUnits) === 1 ? '' : 's'} when confirming this payment. The request is sent with your receipt.
+                </span>
+              </span>
+            </label>
             <label className="block text-sm font-semibold text-slate-700">
               Payment receipt
               <ReceiptInput file={remittanceReceipt} onFile={setRemittanceReceipt} />

@@ -603,6 +603,13 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     }
   }
 
+  function unitFor(userId: string, model: string): number {
+    const row = plans.find(
+      (entry) => entry.plan.userId === userId && `${entry.item.brand} ${entry.item.model}` === model,
+    ) ?? plans.find((entry) => entry.plan.userId === userId)
+    return row?.plan.amountPerPeriodNgn || 0
+  }
+
   async function confirmRemittance(entry: AdminRemittanceRow) {
     setBusy(true)
     setError('')
@@ -625,7 +632,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
         ...current,
         pendingRemittances: Math.max(0, current.pendingRemittances - 1),
       } : current)
-      showNotice('Remittance confirmed and installment progress updated.')
+      showNotice(
+        entry.remittance.tokenRequested
+          ? `Remittance confirmed for ${entry.fullName} — token request approved and issued.`
+          : 'Remittance confirmed and installment progress updated.',
+      )
     } catch (issue) {
       showError(issue)
     } finally {
@@ -1422,6 +1433,24 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                             <p className="text-xs font-bold text-slate-800">{entry.fullName} · {entry.model}</p>
                             <p className="mt-1.5 text-xs text-slate-500">{formatNaira(entry.remittance.amountNgn)} · {formatDate(entry.remittance.createdAt)}</p>
                             <p className={`mt-2 text-[10px] font-bold ${entry.remittance.status === 'PENDING' ? 'text-amber-600' : 'text-[#A67C00]'}`}>{entry.remittance.status === 'PENDING' ? 'Awaiting confirmation' : 'Confirmed'}</p>
+                            {(() => {
+                              const unit = unitFor(entry.userId, entry.model)
+                              const covered = unit ? Math.round(entry.remittance.amountNgn / unit) : null
+                              return (
+                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                  {entry.remittance.tokenRequested && (
+                                    <span className="rounded-full bg-[#F5EBCC] px-2.5 py-1 text-[10px] font-bold text-[#A67C00]">
+                                      Token requested{covered ? ` · ${covered} installment${covered === 1 ? '' : 's'} covered` : ''}
+                                    </span>
+                                  )}
+                                  {entry.remittance.status === 'CONFIRMED' && entry.remittance.tokenRequested && entry.remittance.issuedToken != null && (
+                                    <span className="rounded-full bg-[#0B2545] px-2.5 py-1 text-[10px] font-bold text-white">
+                                      {entry.remittance.issuedToken} token{entry.remittance.issuedToken === 1 ? '' : 's'} issued
+                                    </span>
+                                  )}
+                                </div>
+                              )
+                            })()}
                           </div>
                         </div>
                         {entry.remittance.status === 'PENDING' && <button disabled={busy} onClick={() => void confirmRemittance(entry)} className="rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white hover:bg-[#12335c] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment</button>}

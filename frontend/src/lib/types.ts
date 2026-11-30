@@ -66,6 +66,8 @@ export interface Remittance {
   amountNgn: number
   receiptUrl: string
   status: 'PENDING' | 'CONFIRMED'
+  tokenRequested?: boolean
+  issuedToken?: number | null
   createdAt: string
 }
 

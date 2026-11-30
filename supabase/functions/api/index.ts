@@ -233,6 +233,8 @@ function mapRemittance(row: Record<string, unknown>): Record<string, unknown> {
     amountNgn: row.amount_ngn,
     receiptUrl: row.receipt_url,
     status: row.status,
+    tokenRequested: Boolean(row.token_requested),
+    issuedToken: row.issued_token === null || row.issued_token === undefined ? null : Number(row.issued_token),
     createdAt: row.created_at,
   }
 }
@@ -1067,6 +1069,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const form = await req.formData()
       const file = form.get('receipt')
       const amountNgn = Number(form.get('amountNgn') ?? 0)
+      const tokenRequested = String(form.get('tokenRequested') ?? '') === 'true'
       if (!(file instanceof File) || file.size === 0 || !Number.isInteger(amountNgn) || amountNgn <= 0) {
         return fail('Enter a valid remittance amount and attach a receipt image.', 400)
       }
@@ -1105,6 +1108,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         amount_ngn: amountNgn,
         receipt_url: `/api/uploads/${filename}`,
         status: 'PENDING',
+        token_requested: tokenRequested,
         created_at: nowIso(),
       }
       const { error: remittanceError } = await db.from('installment_remittances').insert(remittance)
@@ -1773,7 +1777,50 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .eq('id', plan.user_id)
         if (balanceError) throw balanceError
       }
-      return json({ id: remittance.id, status: 'CONFIRMED', amountRemittedNgn, periodsPaid })
+      let issuedToken: number | null = null
+      if (remittance.token_requested) {
+        // One token per installment unit covered by this payment.
+        issuedToken = Math.max(1, Math.round(remittance.amount_ngn / Number(plan.amount_per_period_ngn)))
+        const { error: tokenTxError } = await db.from('token_transactions').insert({
+          id: uuid(),
+          user_id: plan.user_id,
+          tokens_purchased: issuedToken,
+          amount_ngn: remittance.amount_ngn,
+          plan_name: 'Installment Reward',
+          created_at: nowIso(),
+        })
+        if (tokenTxError) throw tokenTxError
+        const { data: tokenOwner } = await db
+          .from('users')
+          .select('token_balance')
+          .eq('id', plan.user_id)
+          .maybeSingle()
+        const { error: tokenBalanceError } = await db
+          .from('users')
+          .update({ token_balance: Number(tokenOwner?.token_balance ?? 0) + issuedToken })
+          .eq('id', plan.user_id)
+        if (tokenBalanceError) throw tokenBalanceError
+        const { error: issuedError } = await db
+          .from('installment_remittances')
+          .update({ issued_token: issuedToken })
+          .eq('id', remittance.id)
+        if (issuedError) throw issuedError
+        const { data: planItem } = await db
+          .from('catalog_items')
+          .select('model')
+          .eq('id', plan.catalog_item_id)
+          .maybeSingle()
+        const { error: notifError } = await db.from('notifications').insert({
+          id: uuid(),
+          user_id: plan.user_id,
+          title: 'Payment confirmed — token issued',
+          body: `Your payment of ₦${remittance.amount_ngn.toLocaleString('en-NG')} for ${planItem?.model ?? 'your item'} was confirmed and ${issuedToken} token${issuedToken === 1 ? '' : 's'} ${issuedToken === 1 ? 'was' : 'were'} credited to your wallet.`,
+          created_by_admin_id: claims.userId,
+          created_at: nowIso(),
+        })
+        if (notifError) throw notifError
+      }
+      return json({ id: remittance.id, status: 'CONFIRMED', amountRemittedNgn, periodsPaid, issuedToken })
     }
 
     if (path === '/admin/settings' && req.method === 'GET') {
