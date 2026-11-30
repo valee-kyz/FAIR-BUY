@@ -157,6 +157,9 @@ export default function Dashboard({
   const [withdrawalAmount, setWithdrawalAmount] = useState('')
   const [payoutAmount, setPayoutAmount] = useState('')
   const [payoutBusy, setPayoutBusy] = useState(false)
+  const [payoutStatusFilter, setPayoutStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'REJECTED'>('ALL')
+  const [payoutFromDate, setPayoutFromDate] = useState('')
+  const [payoutToDate, setPayoutToDate] = useState('')
   const [shopSearch, setShopSearch] = useState('')
   const [showTop, setShowTop] = useState(false)
   const [tab, setTab] = useState<DashboardTab>('Overview')
@@ -334,6 +337,13 @@ export default function Dashboard({
     .reduce((sum, request) => sum + request.amountNgn, 0)
   const availableCommissionNgn = Math.max(0, (user.commissionBalanceNgn ?? 0) - pendingPayoutNgn)
   const payoutRequests = withdrawalRequests.filter((request) => request.type === 'CASH')
+  const filteredPayoutRequests = payoutRequests.filter((request) => {
+    if (payoutStatusFilter !== 'ALL' && request.status !== payoutStatusFilter) return false
+    if (payoutFromDate && new Date(request.createdAt) < new Date(`${payoutFromDate}T00:00:00`)) return false
+    if (payoutToDate && new Date(request.createdAt) > new Date(`${payoutToDate}T23:59:59.999`)) return false
+    return true
+  })
+  const payoutFiltersActive = payoutStatusFilter !== 'ALL' || payoutFromDate || payoutToDate
   const referredCustomers = agentSummary?.referredCustomers ?? []
   const totalEarnedNgn = agentSummary?.totalEarnedNgn ?? 0
   const navItems = user.role === 'AGENT'
@@ -1424,16 +1434,68 @@ export default function Dashboard({
                       </span>
                     </div>
                     {payoutRequests.length > 0 && (
-                      <div className="mb-4 divide-y divide-slate-100 rounded-xl border border-slate-100">
-                        {payoutRequests.map((request) => (
-                          <div key={request.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                            <span className="font-semibold text-slate-700">{formatDate(request.createdAt)}</span>
-                            <span className="font-bold text-slate-800">{formatNaira(request.amountNgn)}</span>
-                            <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>
-                              {request.status === 'RELEASED' ? 'Paid' : request.status === 'REJECTED' ? 'Rejected' : 'Under review'}
-                            </span>
+                      <div className="mb-4">
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                            Status
+                            <select
+                              value={payoutStatusFilter}
+                              onChange={(event) => setPayoutStatusFilter(event.target.value as 'ALL' | 'PENDING' | 'RELEASED' | 'REJECTED')}
+                              className="form-control mt-1.5"
+                            >
+                              <option value="ALL">All statuses</option>
+                              <option value="PENDING">Under review</option>
+                              <option value="RELEASED">Paid</option>
+                              <option value="REJECTED">Rejected</option>
+                            </select>
+                          </label>
+                          <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                            From
+                            <input
+                              type="date"
+                              value={payoutFromDate}
+                              max={payoutToDate || undefined}
+                              onChange={(event) => setPayoutFromDate(event.target.value)}
+                              className="form-control mt-1.5"
+                            />
+                          </label>
+                          <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                            To
+                            <input
+                              type="date"
+                              value={payoutToDate}
+                              min={payoutFromDate || undefined}
+                              onChange={(event) => setPayoutToDate(event.target.value)}
+                              className="form-control mt-1.5"
+                            />
+                          </label>
+                        </div>
+                        {payoutFiltersActive && (
+                          <button
+                            type="button"
+                            onClick={() => { setPayoutStatusFilter('ALL'); setPayoutFromDate(''); setPayoutToDate('') }}
+                            className="mt-2 text-[10px] font-bold text-[#A67C00] underline"
+                          >
+                            Clear filters
+                          </button>
+                        )}
+                        {filteredPayoutRequests.length > 0 ? (
+                          <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-100">
+                            {filteredPayoutRequests.map((request) => (
+                              <div key={request.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                                <span className="font-semibold text-slate-700">{formatDate(request.createdAt)}</span>
+                                <span className="font-bold text-slate-800">{formatNaira(request.amountNgn)}</span>
+                                <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>
+                                  {request.status === 'RELEASED' ? 'Paid' : request.status === 'REJECTED' ? 'Rejected' : 'Under review'}
+                                </span>
+                              </div>
+                            ))}
                           </div>
-                        ))}
+                        ) : (
+                          <p className="mt-3 rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">
+                            No payout requests match these filters.
+                          </p>
+                        )}
                       </div>
                     )}
                     {availableCommissionNgn > 0 ? (
