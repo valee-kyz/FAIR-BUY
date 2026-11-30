@@ -155,6 +155,8 @@ export default function Dashboard({
   const [withdrawalType, setWithdrawalType] = useState<'ITEM' | 'CASH'>('ITEM')
   const [withdrawalItemId, setWithdrawalItemId] = useState('')
   const [withdrawalAmount, setWithdrawalAmount] = useState('')
+  const [payoutAmount, setPayoutAmount] = useState('')
+  const [payoutBusy, setPayoutBusy] = useState(false)
   const [shopSearch, setShopSearch] = useState('')
   const [showTop, setShowTop] = useState(false)
   const [tab, setTab] = useState<DashboardTab>('Overview')
@@ -327,6 +329,11 @@ export default function Dashboard({
     return { unit, pendingTotal, remaining, maxUnits }
   }, [remittancePlan])
   const agentCommissions = agentSummary?.commissions ?? []
+  const pendingPayoutNgn = withdrawalRequests
+    .filter((request) => request.status === 'PENDING')
+    .reduce((sum, request) => sum + request.amountNgn, 0)
+  const availableCommissionNgn = Math.max(0, (user.commissionBalanceNgn ?? 0) - pendingPayoutNgn)
+  const payoutRequests = withdrawalRequests.filter((request) => request.type === 'CASH')
   const referredCustomers = agentSummary?.referredCustomers ?? []
   const totalEarnedNgn = agentSummary?.totalEarnedNgn ?? 0
   const navItems = user.role === 'AGENT'
@@ -593,6 +600,30 @@ export default function Dashboard({
       setError(issue instanceof Error ? issue.message : 'Your remittance could not be submitted.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function submitCommissionPayout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const amountNgn = Number(payoutAmount)
+    if (!Number.isSafeInteger(amountNgn) || amountNgn <= 0) {
+      setError('Enter a valid payout amount.')
+      return
+    }
+    setPayoutBusy(true)
+    setError('')
+    try {
+      const result = await api<{ request: WithdrawalRequest }>('/agent/commission-payout', token, {
+        method: 'POST',
+        body: JSON.stringify({ amountNgn }),
+      })
+      setWithdrawalRequests((current) => [result.request, ...current])
+      setPayoutAmount('')
+      setNotice('Commission payout requested. Admin will review and release your payment.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Your payout request could not be submitted.')
+    } finally {
+      setPayoutBusy(false)
     }
   }
 
@@ -1373,6 +1404,64 @@ export default function Dashboard({
                       footnote={`Your agent code: ${user.agentCode ?? '—'}`}
                       tone="amber"
                     />
+                  </section>
+                  <section className="mb-8 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                    <div className="mb-4">
+                      <h2 className="text-lg font-semibold tracking-tight text-slate-900">Commission payout</h2>
+                      <p className="mt-1 text-xs leading-5 text-slate-500">
+                        Request your earned 2% commission as a cash payout. Admin reviews and releases the payment to your registered bank account.
+                      </p>
+                    </div>
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5EBCC] px-4 py-3">
+                      <span className="text-sm font-medium text-slate-600">Available for payout</span>
+                      <span className="text-base font-bold text-[#A67C00]">
+                        {formatNaira(availableCommissionNgn)}
+                        {pendingPayoutNgn > 0 && (
+                          <span className="ml-2 text-[10px] font-semibold text-amber-700">
+                            ({formatNaira(pendingPayoutNgn)} awaiting Admin)
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    {payoutRequests.length > 0 && (
+                      <div className="mb-4 divide-y divide-slate-100 rounded-xl border border-slate-100">
+                        {payoutRequests.map((request) => (
+                          <div key={request.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                            <span className="font-semibold text-slate-700">{formatDate(request.createdAt)}</span>
+                            <span className="font-bold text-slate-800">{formatNaira(request.amountNgn)}</span>
+                            <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>
+                              {request.status === 'RELEASED' ? 'Paid' : request.status === 'REJECTED' ? 'Rejected' : 'Under review'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {availableCommissionNgn > 0 ? (
+                      <form onSubmit={submitCommissionPayout} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                        <label className="block flex-1 text-xs font-semibold text-slate-700">
+                          Payout amount (₦)
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            max={availableCommissionNgn}
+                            required
+                            value={payoutAmount}
+                            onChange={(event) => setPayoutAmount(event.target.value)}
+                            className="form-control mt-2"
+                          />
+                        </label>
+                        <button disabled={payoutBusy || busy} className="primary-button sm:w-auto">
+                          <Banknote size={15} /> {payoutBusy ? 'Requesting…' : 'Request payout'}
+                        </button>
+                      </form>
+                    ) : (
+                      <p className="text-xs text-slate-500">
+                        {pendingPayoutNgn > 0
+                          ? 'Your full available commission is already in a pending payout request.'
+                          : 'Earn commission from approved plans to request a payout.'}
+                      </p>
+                    )}
                   </section>
                   <section className="mb-8 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
                     <div className="mb-4">

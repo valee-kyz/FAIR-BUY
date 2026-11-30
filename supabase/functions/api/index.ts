@@ -1323,6 +1323,64 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ id: request.id, status: body.decision })
     }
 
+    // Commission payout: an agent requests their own available balance as cash.
+    if (path === '/agent/commission-payout' && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      if (claims.role !== 'AGENT' && claims.role !== 'ADMIN') return fail('Only marketers can request a commission payout.', 403)
+      const body = await req.json() as { amountNgn?: number }
+      const amountNgn = Number(body.amountNgn ?? 0)
+      if (!Number.isInteger(amountNgn) || amountNgn <= 0 || amountNgn > 100_000_000) {
+        return fail('Enter a valid payout amount.', 400)
+      }
+      const { data: agent } = await db
+        .from('users')
+        .select('commission_balance_ngn, activation_status, monthly_charge_due_at')
+        .eq('id', claims.userId)
+        .maybeSingle()
+      if (!agent) return fail('Authentication required.', 401)
+      if (agent.activation_status !== 'APPROVED') {
+        return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
+      }
+      if (agent.monthly_charge_due_at && agent.monthly_charge_due_at <= nowIso()) {
+        return fail('Your ₦2,000 monthly service charge is due. Submit payment for Admin approval to restore access.', 403, 'MONTHLY_PAYMENT_REQUIRED')
+      }
+      const available = Number(agent.commission_balance_ngn ?? 0)
+      const pendingRows = await db
+        .from('withdrawal_requests')
+        .select('amount_ngn')
+        .eq('user_id', claims.userId)
+        .eq('status', 'PENDING')
+      const pendingTotal = (pendingRows.data ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
+      if (amountNgn > available - pendingTotal) {
+        return fail(`You can request up to ₦${Math.max(0, available - pendingTotal).toLocaleString('en-NG')} of commission.`, 400)
+      }
+      const request = {
+        id: uuid(),
+        user_id: claims.userId,
+        type: 'CASH',
+        catalog_item_id: null,
+        amount_ngn: amountNgn,
+        status: 'PENDING',
+        reviewed_by_admin_id: null,
+        reviewed_at: null,
+        created_at: nowIso(),
+      }
+      const { error: insertError } = await db.from('withdrawal_requests').insert(request)
+      if (insertError) throw insertError
+      return json({ request: {
+        id: request.id,
+        userId: request.user_id,
+        type: 'CASH',
+        catalogItemId: null,
+        item: null,
+        amountNgn: request.amount_ngn,
+        status: 'PENDING',
+        reviewedByAdminId: null,
+        reviewedAt: null,
+        createdAt: request.created_at,
+      } }, 201)
+    }
+
     if (path === '/admin/token-purchases' && req.method === 'GET') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
