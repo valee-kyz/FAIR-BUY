@@ -33,6 +33,7 @@ import {
 } from './db/schema.js'
 import { CUSTOMER_SERVICE_CONTACT } from './db/defaults.js'
 import {
+  baseItemAmount,
   calculateAgentPlanCommission,
   calculateInstallmentCredit,
   generateSpecialAccountPin,
@@ -770,7 +771,7 @@ router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req, res) => {
   const reviewedAt = new Date()
   const planId = randomUUID()
   const firstRemittanceId = randomUUID()
-  const commissionNgn = agent ? calculateAgentPlanCommission(request.totalPriceNgn) : 0
+  const commissionNgn = agent ? calculateAgentPlanCommission(item.priceNgn) : 0
   let updated = false
   await db.transaction((tx) => {
     const changed = tx.update(planRequests)
@@ -809,7 +810,7 @@ router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req, res) => {
       status: 'CONFIRMED',
       createdAt: reviewedAt,
     }).run()
-    const specialAccountCreditNgn = calculateInstallmentCredit(request.amountPerPeriodNgn)
+    const specialAccountCreditNgn = calculateInstallmentCredit(baseItemAmount(request.amountPerPeriodNgn))
     if (specialAccountCreditNgn > 0) {
       tx.insert(specialAccountTransactions).values({
         id: randomUUID(),
@@ -1475,7 +1476,7 @@ router.patch('/admin/remittances/:id', requireAdminAuth, async (req, res) => {
   }
   const amountRemittedNgn = plan.amountRemittedNgn + remittance.amountNgn
   const periodsPaid = Math.min(plan.totalPeriods, Math.ceil(amountRemittedNgn / plan.amountPerPeriodNgn))
-  const specialAccountCreditNgn = calculateInstallmentCredit(remittance.amountNgn)
+  const specialAccountCreditNgn = calculateInstallmentCredit(baseItemAmount(remittance.amountNgn))
   let confirmed = false
   await db.transaction((tx) => {
     const changed = tx.update(installmentRemittances)

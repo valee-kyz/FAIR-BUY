@@ -1818,6 +1818,9 @@ export default function Dashboard({
               <span className="font-medium text-slate-600">Total to pay now</span>
               <span className="font-bold text-[#A67C00]">{formatNaira(Math.min(remitUnits, remittanceInfo.maxUnits) * remittanceInfo.unit)}</span>
             </div>
+            <p className="-mt-2 text-center text-[10px] text-slate-400">
+              Item portion {formatNaira(Math.round((Math.min(remitUnits, remittanceInfo.maxUnits) * remittanceInfo.unit / 1.05) * 100) / 100)} + 5% plan charge. Rewards are earned on the item portion.
+            </p>
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#e3d5a1] bg-[#F5EBCC]/50 px-4 py-3 text-sm transition hover:bg-[#F5EBCC]">
               <input
                 type="checkbox"
@@ -1867,6 +1870,8 @@ export default function Dashboard({
               </span>
             </div>
             <dl className="space-y-2 rounded-xl bg-[#F5EBCC] px-4 py-4 text-xs">
+              <div className="flex justify-between"><dt className="text-slate-500">Item price</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.round((plan.totalPriceNgn / 1.05) * 100) / 100)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">5% plan charge</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.round((plan.totalPriceNgn - plan.totalPriceNgn / 1.05) * 100) / 100)}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Total plan amount</dt><dd className="font-bold text-slate-800">{formatNaira(plan.totalPriceNgn)}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Paid so far</dt><dd className="font-semibold text-slate-700">{formatNaira(paidSoFar)}</dd></div>
               {pendingTotal > 0 && (

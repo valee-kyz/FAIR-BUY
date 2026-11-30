@@ -61,6 +61,12 @@ function calculateAgentPlanCommission(planAmountNgn: number): number {
   return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
 }
 
+// Rewards anchor to the pure item amount, never the 5% plan surcharge. Pass any
+// surcharged total or payment and get back its base item portion (pro-rata).
+function baseItemAmount(surchargedNgn: number): number {
+  return Math.round((surchargedNgn / 1.05) * 100) / 100
+}
+
 const canonicalBrands = [
   'Hisense', 'LG', 'Samsung', 'Sony', 'TCL', 'Panasonic', 'Skyrun', 'Polystar', 'Bruhm', 'Sharp',
   'Haier Thermocool', 'Thermocool', 'Nasco', 'Bosch', 'Scanfrost', 'Canon', 'Century', 'Saisho',
@@ -1426,7 +1432,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const reviewedAt = nowIso()
       const planId = uuid()
       const firstRemittanceId = uuid()
-      const commissionNgn = agent ? calculateAgentPlanCommission(request.total_price_ngn) : 0
+      const commissionNgn = agent ? calculateAgentPlanCommission(item.price_ngn) : 0
       const { error: updateError } = await db
         .from('plan_requests')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: reviewedAt })
@@ -1457,7 +1463,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           created_at: reviewedAt,
         })
         if (remittanceError) throw remittanceError
-        const specialAccountCreditNgn = calculateInstallmentCredit(request.amount_per_period_ngn)
+        const specialAccountCreditNgn = calculateInstallmentCredit(baseItemAmount(request.amount_per_period_ngn))
         if (specialAccountCreditNgn > 0) {
           const { data: current } = await db
             .from('users')
@@ -1741,7 +1747,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!plan || plan.status !== 'ACTIVE') return fail('This installment plan is no longer active.', 409)
       const amountRemittedNgn = plan.amount_remitted_ngn + remittance.amount_ngn
       const periodsPaid = Math.min(plan.total_periods, Math.ceil(amountRemittedNgn / Number(plan.amount_per_period_ngn)))
-      const specialAccountCreditNgn = calculateInstallmentCredit(remittance.amount_ngn)
+      const specialAccountCreditNgn = calculateInstallmentCredit(baseItemAmount(remittance.amount_ngn))
       const { error: confirmError } = await db
         .from('installment_remittances')
         .update({ status: 'CONFIRMED' })
