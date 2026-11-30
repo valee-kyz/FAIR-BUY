@@ -187,6 +187,8 @@ export default function Dashboard({
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [notifOpen, setNotifOpen] = useState(false)
   const [submittedSearch, setSubmittedSearch] = useState('')
+  const [breakdownPlan, setBreakdownPlan] = useState<InstallmentPlan | null>(null)
+  const [remitUnits, setRemitUnits] = useState(1)
 
   const unreadCount = notifications.filter((item) => !item.readAt).length
 
@@ -302,6 +304,16 @@ export default function Dashboard({
     )
   }, [items, visibleItems, shopSearch, submittedSearch])
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
+  const remittanceInfo = useMemo(() => {
+    if (!remittancePlan) return null
+    const unit = remittancePlan.amountPerPeriodNgn
+    const pendingTotal = remittancePlan.remittances
+      .filter((entry) => entry.status === 'PENDING')
+      .reduce((sum, entry) => sum + entry.amountNgn, 0)
+    const remaining = Math.max(0, remittancePlan.totalPriceNgn - remittancePlan.amountRemittedNgn - pendingTotal)
+    const maxUnits = Math.max(1, Math.min(Math.floor(remaining / unit), remittancePlan.totalPeriods - remittancePlan.periodsPaid))
+    return { unit, pendingTotal, remaining, maxUnits }
+  }, [remittancePlan])
   const agentCommissions = agentSummary?.commissions ?? []
   const referredCustomers = agentSummary?.referredCustomers ?? []
   const totalEarnedNgn = agentSummary?.totalEarnedNgn ?? 0
@@ -345,6 +357,29 @@ export default function Dashboard({
       }
     })()
   }, [notifOpen, token])
+
+  useEffect(() => {
+    let active = true
+    const interval = setInterval(() => {
+      void (async () => {
+        try {
+          const [installmentData, planRequestData] = await Promise.all([
+            api<{ plans: InstallmentPlan[] }>('/installments', token),
+            api<{ requests: { request: Omit<PlanRequest, 'item'>; item: CatalogItem }[] }>('/plan-requests/mine', token),
+          ])
+          if (!active) return
+          setPlans(installmentData.plans)
+          setPlanRequests(planRequestData.requests.map(({ request, item }) => ({ ...request, item })))
+        } catch {
+          /* keep polling; a missed refresh is retried on the next tick */
+        }
+      })()
+    }, 15000)
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
+  }, [token])
 
   async function submitActivation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -513,13 +548,7 @@ export default function Dashboard({
       setError(remittanceReceiptProblem)
       return
     }
-    const pendingAmount = remittancePlan.remittances
-      .filter((entry) => entry.status === 'PENDING')
-      .reduce((sum, entry) => sum + entry.amountNgn, 0)
-    const amount = Math.min(
-      remittancePlan.amountPerPeriodNgn,
-      remittancePlan.totalPriceNgn - remittancePlan.amountRemittedNgn - pendingAmount,
-    )
+    const amount = remittancePlan.amountPerPeriodNgn * Math.max(1, remitUnits)
     setBusy(true)
     setError('')
     const form = new FormData()
@@ -540,6 +569,7 @@ export default function Dashboard({
       )
       setRemittancePlan(null)
       setRemittanceReceipt(null)
+      setRemitUnits(1)
       setNotice('Remittance submitted and awaiting confirmation.')
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'Your remittance could not be submitted.')
@@ -1116,6 +1146,7 @@ export default function Dashboard({
                           key={plan.id}
                           plan={plan}
                           onRemit={() => setRemittancePlan(plan)}
+                          onOpen={() => setBreakdownPlan(plan)}
                         />
                       ))}
                     </div>
@@ -1675,34 +1706,127 @@ export default function Dashboard({
         </Modal>
       )}
 
-      {remittancePlan && (
-        <Modal title="Log a remittance" onClose={() => setRemittancePlan(null)}>
+      {remittancePlan && remittanceInfo && (
+        <Modal title="Make a payment" onClose={() => { setRemittancePlan(null); setRemitUnits(1) }}>
           <p className="mb-4 text-sm leading-6 text-slate-500">
             Submit your payment receipt for <strong>{remittancePlan.item.brand} {remittancePlan.item.model}</strong>.
           </p>
-          <p className="mb-4 rounded-xl bg-[#F5EBCC] px-4 py-3 text-sm font-semibold text-[#A67C00]">
-            Amount due: {formatNaira(
-              Math.min(
-                remittancePlan.amountPerPeriodNgn,
-                remittancePlan.totalPriceNgn -
-                  remittancePlan.amountRemittedNgn -
-                  remittancePlan.remittances
-                    .filter((entry) => entry.status === 'PENDING')
-                    .reduce((sum, entry) => sum + entry.amountNgn, 0),
-              ),
+          <dl className="mb-4 space-y-1.5 rounded-xl bg-[#F5EBCC] px-4 py-3 text-xs">
+            <div className="flex justify-between"><dt className="text-slate-500">Remaining balance</dt><dd className="font-semibold text-slate-700">{formatNaira(remittanceInfo.remaining)}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">Per payment</dt><dd className="font-semibold text-slate-700">{formatNaira(remittanceInfo.unit)}</dd></div>
+            {remittanceInfo.pendingTotal > 0 && (
+              <div className="flex justify-between"><dt className="text-slate-500">Already under review</dt><dd className="font-semibold text-amber-700">{formatNaira(remittanceInfo.pendingTotal)}</dd></div>
             )}
-          </p>
+          </dl>
           <form onSubmit={submitRemittance} className="space-y-4">
+            <label className="block text-sm font-semibold text-slate-700">
+              Number of payments (pay ahead)
+              <select
+                value={Math.min(remitUnits, remittanceInfo.maxUnits)}
+                onChange={(event) => setRemitUnits(Number(event.target.value))}
+                className="form-control mt-2"
+              >
+                {Array.from({ length: remittanceInfo.maxUnits }, (_, index) => index + 1).map((count) => (
+                  <option key={count} value={count}>
+                    {count} {count === 1 ? 'payment' : 'payments'} — {formatNaira(count * remittanceInfo.unit)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-sm">
+              <span className="font-medium text-slate-600">Total to pay now</span>
+              <span className="font-bold text-[#A67C00]">{formatNaira(Math.min(remitUnits, remittanceInfo.maxUnits) * remittanceInfo.unit)}</span>
+            </div>
             <label className="block text-sm font-semibold text-slate-700">
               Payment receipt
               <ReceiptInput file={remittanceReceipt} onFile={setRemittanceReceipt} />
             </label>
             <button disabled={busy || !remittanceReceipt} className="primary-button w-full">
-              {busy ? 'Submitting…' : 'Submit remittance'} <ArrowRight size={16} />
+              {busy ? 'Submitting…' : 'Submit payment'} <ArrowRight size={16} />
             </button>
           </form>
         </Modal>
       )}
+
+      {breakdownPlan && (() => {
+        const plan = plans.find((entry) => entry.id === breakdownPlan.id) ?? breakdownPlan
+        const unit = plan.amountPerPeriodNgn
+        const pendingTotal = plan.remittances
+          .filter((entry) => entry.status === 'PENDING')
+          .reduce((sum, entry) => sum + entry.amountNgn, 0)
+        const paidSoFar = plan.remittances
+          .filter((entry) => entry.status === 'CONFIRMED')
+          .reduce((sum, entry) => sum + entry.amountNgn, 0)
+        const remaining = Math.max(0, plan.totalPriceNgn - paidSoFar - pendingTotal)
+        const maxUnits = Math.max(1, Math.min(Math.floor(remaining / unit), plan.totalPeriods - plan.periodsPaid))
+        const history = [...plan.remittances].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        return (
+          <Modal title="Plan breakdown" onClose={() => setBreakdownPlan(null)}>
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-500">{plan.item.brand} · {plan.item.category}</p>
+                <p className="mt-1 font-semibold text-slate-900">{plan.item.model}</p>
+              </div>
+              <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>
+                {plan.status === 'ACTIVE' ? 'In progress' : 'Completed'}
+              </span>
+            </div>
+            <dl className="space-y-2 rounded-xl bg-[#F5EBCC] px-4 py-4 text-xs">
+              <div className="flex justify-between"><dt className="text-slate-500">Total plan amount</dt><dd className="font-bold text-slate-800">{formatNaira(plan.totalPriceNgn)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Paid so far</dt><dd className="font-semibold text-slate-700">{formatNaira(paidSoFar)}</dd></div>
+              {pendingTotal > 0 && (
+                <div className="flex justify-between"><dt className="text-slate-500">Under review</dt><dd className="font-semibold text-amber-700">{formatNaira(pendingTotal)}</dd></div>
+              )}
+              <div className="flex justify-between border-t border-[#e3d5a1] pt-2"><dt className="font-bold text-slate-700">Remaining balance</dt><dd className="font-bold text-[#A67C00]">{formatNaira(remaining)}</dd></div>
+            </dl>
+            <div className="mt-4 rounded-xl border border-slate-200 px-4 py-3 text-xs">
+              <p className="font-bold text-slate-700">Payment schedule</p>
+              <p className="mt-1 text-slate-500">
+                {plan.totalPeriods} {frequencyLabel[plan.frequency]} payments of {formatNaira(unit)} · {plan.periodsPaid} of {plan.totalPeriods} paid
+              </p>
+            </div>
+            {history.length > 0 && (
+              <div className="mt-4">
+                <p className="mb-2 text-xs font-bold text-slate-700">Payment history</p>
+                <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-100">
+                  {history.map((entry, index) => (
+                    <div key={entry.id} className={`flex items-center gap-3 px-3 py-2.5 text-xs ${index ? 'border-t border-slate-100' : ''}`}>
+                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${entry.status === 'CONFIRMED' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-amber-50 text-amber-600'}`}>
+                        {entry.status === 'CONFIRMED' ? <CheckCircle2 size={13} /> : <Clock3 size={13} />}
+                      </span>
+                      <span className="min-w-0 flex-1 text-[10px] text-slate-400">{formatDate(entry.createdAt)}</span>
+                      <span className="text-right">
+                        <span className="block font-bold text-slate-800">{formatNaira(entry.amountNgn)}</span>
+                        <span className={`text-[10px] ${entry.status === 'CONFIRMED' ? 'text-[#A67C00]' : 'text-amber-600'}`}>
+                          {entry.status === 'CONFIRMED' ? 'Confirmed' : 'Under review'}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {plan.status === 'ACTIVE' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBreakdownPlan(null)
+                  setRemitUnits(1)
+                  setRemittancePlan(plan)
+                }}
+                className="primary-button mt-5 w-full"
+              >
+                {pendingTotal ? 'Pay ahead' : 'Make payment'} <ArrowRight size={16} />
+              </button>
+            )}
+            {plan.status === 'ACTIVE' && maxUnits > 1 && (
+              <p className="mt-2 text-center text-[10px] text-slate-400">
+                You can pay up to {maxUnits} payments ahead ({formatNaira(maxUnits * unit)}).
+              </p>
+            )}
+          </Modal>
+        )
+      })()}
     </div>
   )
 }
@@ -2076,7 +2200,7 @@ function MarketCard({ item, token, onSelect }: { item: CatalogItem; token: strin
   )
 }
 
-function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: () => void }) {
+function InstallmentCard({ plan, onRemit, onOpen }: { plan: InstallmentPlan; onRemit: () => void; onOpen: () => void }) {
   const percent = Math.min(100, Math.round((plan.amountRemittedNgn / plan.totalPriceNgn) * 100))
   const pending = plan.remittances
     .filter((entry) => entry.status === 'PENDING')
@@ -2086,7 +2210,11 @@ function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: ()
     plan.totalPriceNgn - plan.amountRemittedNgn - pending,
   )
   return (
-    <article className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+    <article
+      onClick={onOpen}
+      title="Tap for full breakdown"
+      className="cursor-pointer rounded-2xl border border-slate-100 bg-white p-5 transition hover:border-[#C9A227] hover:shadow-md sm:p-6"
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
@@ -2127,7 +2255,13 @@ function InstallmentCard({ plan, onRemit }: { plan: InstallmentPlan; onRemit: ()
               <Clock3 size={13} /> Receipt pending
             </span>
           ) : (
-            <button onClick={onRemit} className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B2545] px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-[#12335c]">
+            <button
+              onClick={(event) => {
+                event.stopPropagation()
+                onRemit()
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B2545] px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-[#12335c]"
+            >
               Log payment <ArrowRight size={14} />
             </button>
           )

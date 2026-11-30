@@ -61,6 +61,27 @@ function calculateAgentPlanCommission(planAmountNgn: number): number {
   return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
 }
 
+const canonicalBrands = [
+  'Hisense', 'LG', 'Samsung', 'Sony', 'TCL', 'Panasonic', 'Skyrun', 'Polystar', 'Bruhm', 'Sharp',
+  'Haier Thermocool', 'Thermocool', 'Nasco', 'Bosch', 'Scanfrost', 'Canon', 'Century', 'Saisho',
+  'Qasa', 'Ox', 'Binatone', 'Nexus', 'Firman', 'Elepaq', 'Sumec', 'Tiger', 'Mikano', 'Senwei',
+  'Man Max', 'Maxi', 'Kenwood', 'itel', 'Infinix', 'Mouka', 'Rest Point',
+]
+
+// Normalize brand casing so "hisense" and "Hisense" group under one brand section.
+function normalizeBrand(value: string): string {
+  const cleaned = value.replace(/\s+/g, ' ').trim()
+  if (!cleaned) return cleaned
+  const lower = cleaned.toLowerCase()
+  const match = canonicalBrands.find((brand) => brand.toLowerCase() === lower)
+  if (match) return match
+  if (lower === 'lg') return 'LG'
+  return cleaned
+    .split(' ')
+    .map((word) => (word.length <= 1 ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1).toLowerCase()))
+    .join(' ')
+}
+
 async function sendWelcomeEmail(db: SupabaseClient, userId: string): Promise<void> {
   try {
     const apiKey = Deno.env.get('RESEND_API_KEY')
@@ -1063,9 +1084,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .eq('installment_plan_id', plan.id)
         .eq('status', 'PENDING')
       const pendingTotal = (pendingRow ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
-      const expected = Math.min(Number(plan.amount_per_period_ngn), plan.total_price_ngn - plan.amount_remitted_ngn - pendingTotal)
-      if (amountNgn !== expected || expected <= 0) {
-        return fail(`The next remittance amount is ₦${Math.max(0, expected).toLocaleString('en-NG')}.`, 400)
+      const remaining = plan.total_price_ngn - plan.amount_remitted_ngn - pendingTotal
+      const unit = Number(plan.amount_per_period_ngn)
+      // Pay-ahead: accept 1..N consecutive installment units (capped at the remaining balance).
+      if (remaining <= 0 || amountNgn <= 0 || amountNgn > remaining) {
+        return fail(`The next remittance amount is ₦${Math.max(0, remaining).toLocaleString('en-NG')}.`, 400)
+      }
+      const maxUnits = Math.min(Math.floor(remaining / unit), plan.total_periods - plan.periods_paid)
+      if (!(amountNgn % unit === 0) || amountNgn / unit > maxUnits) {
+        return fail(`Pay in whole installment units of ₦${unit.toLocaleString('en-NG')} (1–${maxUnits} payments, ₦${(maxUnits * unit).toLocaleString('en-NG')} max).`, 400)
       }
       const filename = `${uuid()}${extension}`
       const { error: uploadError } = await db.storage
@@ -1603,11 +1630,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { data, error } = await db
         .from('users')
         .select('*, customer_profiles(*)')
-        .order('created_at', { ascending: false })
+        .order('created_at', { ascending: true })
       if (error) throw error
+      const rows = (data ?? []) as Record<string, unknown>[]
+      const { data: planOwners } = await db.from('installment_plans').select('user_id')
+      const activeOwnerIds = new Set((planOwners ?? []).map((owner: Record<string, unknown>) => owner.user_id as string))
       return json({
-        users: (data ?? []).map((row: Record<string, unknown>) => ({
+        users: rows.map((row, index) => ({
           ...mapUser(row),
+          serialNumber: index + 1,
+          hasInstallmentPlan: activeOwnerIds.has(row.id as string),
           customerProfile: mapProfile((row.customer_profiles ?? null) as Record<string, unknown> | null),
         })),
       })
@@ -1786,7 +1818,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const form = await req.formData()
       const getValue = (key: string) => String(form.get(key) ?? '').trim()
       const category = getValue('category')
-      const brand = getValue('brand')
+      const brand = normalizeBrand(getValue('brand'))
       const model = getValue('model')
       const inchesOrSize = getValue('inchesOrSize')
       const condition = getValue('condition') || 'NEW'
@@ -1835,7 +1867,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const textFields = ['category', 'brand', 'model', 'inchesOrSize', 'condition', 'specs'] as const
       for (const field of textFields) {
         const value = form.get(field)
-        if (value !== null) updates[field === 'inchesOrSize' ? 'inches_or_size' : field] = String(value).trim()
+        if (value !== null) updates[field === 'inchesOrSize' ? 'inches_or_size' : field] = field === 'brand' ? normalizeBrand(String(value).trim()) : String(value).trim()
       }
       if (form.get('priceNgn') !== null) {
         const price = Number(form.get('priceNgn'))
