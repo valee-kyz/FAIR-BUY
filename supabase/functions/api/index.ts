@@ -138,6 +138,61 @@ async function sendWelcomeEmail(db: SupabaseClient, userId: string): Promise<voi
   }
 }
 
+async function sendPayoutDecisionEmail(
+  db: SupabaseClient,
+  userId: string,
+  decision: 'RELEASED' | 'REJECTED',
+  amountNgn: number,
+): Promise<void> {
+  try {
+    const apiKey = Deno.env.get('RESEND_API_KEY')
+    if (!apiKey) {
+      console.warn('RESEND_API_KEY is not configured; payout decision email skipped.')
+      return
+    }
+    const { data: user } = await db
+      .from('users')
+      .select('full_name, email')
+      .eq('id', userId)
+      .maybeSingle()
+    if (!user?.email) return
+    const released = decision === 'RELEASED'
+    const amount = `₦${amountNgn.toLocaleString('en-NG')}`
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: 'Fair Buy <onboarding@resend.dev>',
+        to: [user.email],
+        subject: released
+          ? `Commission payout approved — ${amount}`
+          : `Commission payout request rejected — ${amount}`,
+        html: `
+          <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#0f172a">
+            <div style="background:#173d2d;border-radius:16px;padding:28px;text-align:center">
+              <h1 style="color:#ffffff;margin:0;font-size:22px">${released ? 'Commission payout approved' : 'Commission payout rejected'}, ${user.full_name}!</h1>
+            </div>
+            <div style="padding:24px 8px">
+              <p style="font-size:15px;line-height:1.6">${released
+                ? `Your commission payout of <strong>${amount}</strong> has been approved and is being released to you.`
+                : `Your commission payout request of <strong>${amount}</strong> was rejected by Admin. Your commission balance was not deducted.`}</p>
+              <p style="font-size:15px;line-height:1.6">Thank you for choosing Gastine Supa Trade Limited. Good things, within reach!</p>
+            </div>
+          </div>
+        `,
+      }),
+    })
+    if (!response.ok) {
+      console.error('Payout decision email failed:', await response.text())
+    }
+  } catch (issue) {
+    console.error('Payout decision email error:', issue)
+  }
+}
+
 async function createToken(claims: AuthClaims): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
@@ -1301,17 +1356,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const id = path.split('/').pop()!
       const { data: request } = await db.from('withdrawal_requests').select('*').eq('id', id).maybeSingle()
       if (!request || request.status !== 'PENDING') return fail('Pending withdrawal request not found.', 404)
+      const { data: user } = await db
+        .from('users')
+        .select('role, commission_balance_ngn, email, full_name')
+        .eq('id', request.user_id)
+        .maybeSingle()
       const { error: updateError } = await db
         .from('withdrawal_requests')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
         .eq('id', request.id)
       if (updateError) throw updateError
       if (body.decision === 'RELEASED') {
-        const { data: user } = await db
-          .from('users')
-          .select('role, commission_balance_ngn')
-          .eq('id', request.user_id)
-          .maybeSingle()
         if (user?.role === 'AGENT') {
           const { error: balanceError } = await db
             .from('users')
@@ -1319,6 +1374,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
             .eq('id', request.user_id)
           if (balanceError) throw balanceError
         }
+      }
+      try {
+        const released = body.decision === 'RELEASED'
+        const amount = `₦${Number(request.amount_ngn).toLocaleString('en-NG')}`
+        await db.from('notifications').insert({
+          id: uuid(),
+          user_id: request.user_id,
+          title: released ? 'Commission payout approved' : 'Commission payout rejected',
+          body: released
+            ? `Your commission payout request of ${amount} has been approved. Your payment is on the way.`
+            : `Your commission payout request of ${amount} was rejected. Your commission balance was not deducted.`,
+          created_by_admin_id: claims.userId,
+          created_at: nowIso(),
+        })
+        await sendPayoutDecisionEmail(db, request.user_id, body.decision, Number(request.amount_ngn))
+      } catch (notifyIssue) {
+        console.error('Payout decision notification error:', notifyIssue)
       }
       return json({ id: request.id, status: body.decision })
     }
