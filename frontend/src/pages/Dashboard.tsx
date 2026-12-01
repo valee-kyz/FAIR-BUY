@@ -191,6 +191,8 @@ export default function Dashboard({
   const [contactCopyError, setContactCopyError] = useState('')
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [notifOpen, setNotifOpen] = useState(false)
+  const [tokenRequestsOpen, setTokenRequestsOpen] = useState(false)
+  const [selectedWithdrawal, setSelectedWithdrawal] = useState<WithdrawalRequest | null>(null)
   const [submittedSearch, setSubmittedSearch] = useState('')
   const [breakdownPlan, setBreakdownPlan] = useState<InstallmentPlan | null>(null)
   const [remitTokenRequest, setRemitTokenRequest] = useState(false)
@@ -1070,11 +1072,24 @@ export default function Dashboard({
                         Tokens tied to your installment payments. Copy issued tokens with one tap.
                       </p>
                     </div>
-                    <span className="rounded-full bg-[#F5EBCC] px-2.5 py-1 text-[10px] font-bold text-[#A67C00]">
-                      {tokenRequests.length}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#F5EBCC] px-2.5 py-1 text-[10px] font-bold text-[#A67C00]">
+                        {tokenRequests.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTokenRequestsOpen((open) => !open)}
+                        aria-label={tokenRequestsOpen ? 'Collapse token requests' : 'Expand token requests'}
+                        aria-expanded={tokenRequestsOpen}
+                        className="grid h-8 w-8 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                      >
+                        <ChevronDown size={15} className={`transition-transform duration-300 ${tokenRequestsOpen ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="mt-4 space-y-2.5">
+                  <div className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${tokenRequestsOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+                    <div className="overflow-hidden">
+                      <div className="mt-4 space-y-2.5">
                     {tokenRequests.map(({ remittance, plan }) => (
                       <div
                         key={remittance.id}
@@ -1118,6 +1133,8 @@ export default function Dashboard({
                         )}
                       </div>
                     ))}
+                      </div>
+                    </div>
                   </div>
                 </section>
               )}
@@ -1125,7 +1142,13 @@ export default function Dashboard({
               {(tab === 'Overview' || tab === 'Shop') && (
                 <section className="mb-8">
                   {tab === 'Shop' && (
-                    <div className="sticky top-2 z-10 mb-4 flex items-center gap-2 rounded-full border border-neutral-200/70 bg-white/95 py-2 pl-2 pr-2 shadow-sm backdrop-blur">
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        setSubmittedSearch(shopSearch.trim())
+                      }}
+                      className="sticky top-2 z-10 mb-4 flex items-center gap-2 rounded-full border border-neutral-200/70 bg-white/95 py-2 pl-2 pr-2 shadow-sm backdrop-blur"
+                    >
                       <button
                         type="button"
                         onClick={() => setTab('Overview')}
@@ -1146,14 +1169,13 @@ export default function Dashboard({
                         />
                       </div>
                       <button
-                        type="button"
-                        onClick={() => setSubmittedSearch(shopSearch.trim())}
+                        type="submit"
                         aria-label="Search"
                         className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-neutral-900 text-white transition hover:bg-neutral-700"
                       >
                         <Search size={15} />
                       </button>
-                    </div>
+                    </form>
                   )}
                   {tab === 'Overview' && (
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -1206,7 +1228,7 @@ export default function Dashboard({
                         <Search size={20} className="text-[#A67C00]" />
                       </span>
                       <p className="text-sm font-bold text-[#0B2545]">
-                        {shopSearch.trim() ? `Item not found: “${shopSearch.trim()}”` : 'Item not found'}
+                        {shopSearch.trim() ? `Product not found: “${shopSearch.trim()}”` : 'Product not found'}
                       </p>
                       <p className="mt-2 text-xs leading-5 text-slate-500">
                         {submittedSearch || shopSearch.trim()
@@ -1455,10 +1477,18 @@ export default function Dashboard({
                 {withdrawalRequests.length > 0 && (
                   <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
                     {withdrawalRequests.map((request) => (
-                      <div key={request.id} className="flex items-center justify-between gap-3 py-3 text-xs">
-                        <span className="font-semibold text-slate-700">{request.type === 'ITEM' && request.item ? `${request.item.brand} ${request.item.model} · ` : ''}{formatNaira(request.amountNgn)}</span>
+                      <button
+                        type="button"
+                        key={request.id}
+                        onClick={() => setSelectedWithdrawal(request)}
+                        className="flex w-full items-center justify-between gap-3 py-3 text-left text-xs transition hover:bg-slate-50"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <ChevronRight size={13} className="shrink-0 text-slate-400" />
+                          <span className="truncate font-semibold text-slate-700">{request.type === 'ITEM' && request.item ? `${request.item.brand} ${request.item.model} · ` : ''}{formatNaira(request.amountNgn)}</span>
+                        </span>
                         <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -1947,6 +1977,81 @@ export default function Dashboard({
               {busy ? 'Submitting receipt…' : 'Submit receipt for review'} <ArrowRight size={16} />
             </button>
           </form>
+        </Modal>
+      )}
+
+      {selectedWithdrawal && (
+        <Modal title="Withdrawal details" onClose={() => setSelectedWithdrawal(null)}>
+          <div className="space-y-3">
+            <div className="rounded-xl bg-[#F5EBCC] px-4 py-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#A67C00]">Amount</p>
+              <p className="mt-0.5 text-xl font-black text-[#0B2545]">{formatNaira(selectedWithdrawal.amountNgn)}</p>
+            </div>
+            <dl className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500">Type</dt>
+                <dd className="font-bold text-slate-800">
+                  {selectedWithdrawal.type === 'SPECIAL_ACCOUNT'
+                    ? 'Special Account withdrawal'
+                    : selectedWithdrawal.type === 'CASH'
+                      ? 'Cash (commission)'
+                      : 'Item'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500">Status</dt>
+                <dd className={
+                  selectedWithdrawal.status === 'RELEASED'
+                    ? 'font-bold text-[#A67C00]'
+                    : selectedWithdrawal.status === 'REJECTED'
+                      ? 'font-bold text-rose-600'
+                      : 'font-bold text-amber-600'
+                }>
+                  {selectedWithdrawal.status === 'RELEASED'
+                    ? 'Approved & paid'
+                    : selectedWithdrawal.status === 'REJECTED'
+                      ? 'Rejected'
+                      : 'Awaiting admin review'}
+                </dd>
+              </div>
+              {selectedWithdrawal.type === 'ITEM' && selectedWithdrawal.item && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-slate-500">Selected item</dt>
+                  <dd className="font-bold text-slate-800">{selectedWithdrawal.item.brand} {selectedWithdrawal.item.model}</dd>
+                </div>
+              )}
+              {customerProfile && (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-slate-500">Bank</dt>
+                    <dd className="font-bold text-slate-800">{customerProfile.bankName || '—'}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-slate-500">Account name</dt>
+                    <dd className="font-bold text-slate-800">{customerProfile.bankAccountName || '—'}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-slate-500">Account number</dt>
+                    <dd className="font-bold text-slate-800">{customerProfile.bankAccountNumber || '—'}</dd>
+                  </div>
+                </>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500">Reference ID</dt>
+                <dd className="font-mono text-[11px] font-bold text-slate-800">{selectedWithdrawal.id}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500">Submitted</dt>
+                <dd className="font-bold text-slate-800">{formatDateTime(selectedWithdrawal.createdAt)}</dd>
+              </div>
+              {selectedWithdrawal.reviewedAt && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-slate-500">Processed</dt>
+                  <dd className="font-bold text-slate-800">{formatDateTime(selectedWithdrawal.reviewedAt)}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
         </Modal>
       )}
 
