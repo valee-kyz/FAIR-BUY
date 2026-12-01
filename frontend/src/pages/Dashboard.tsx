@@ -1109,54 +1109,6 @@ export default function Dashboard({
               )}
 
               {(tab === 'Overview' || tab === 'Shop') && (
-              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
-                <h2 className="text-base font-semibold text-slate-900">Withdrawal / Claim</h2>
-                <p className="mt-1 text-xs leading-5 text-slate-500">Submit an item or cash claim for Admin review. Your registered bank details are shared with the review team.</p>
-                <form onSubmit={submitWithdrawal} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Withdrawal type
-                    <select value={withdrawalType} onChange={(event) => {
-                      const nextType = event.target.value as 'ITEM' | 'CASH'
-                      setWithdrawalType(nextType)
-                      if (nextType === 'CASH') setWithdrawalItemId('')
-                    }} className="form-control mt-2">
-                      <option value="ITEM">Item Withdrawal</option>
-                      <option value="CASH">Cash Withdrawal</option>
-                    </select>
-                  </label>
-                  {withdrawalType === 'ITEM' && (
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Available item
-                      <select required value={withdrawalItemId} onChange={(event) => setWithdrawalItemId(event.target.value)} className="form-control mt-2">
-                        <option value="">Choose an available item</option>
-                        {availableWithdrawalItems.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.brand} {item.model} · {item.inchesOrSize} · {formatNaira(item.priceNgn)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Amount (₦)
-                    <input type="number" min="1" step="1" required value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} className="form-control mt-2" placeholder="Enter amount" />
-                  </label>
-                  <button disabled={busy || !approved || (withdrawalType === 'ITEM' && !withdrawalItemId)} className="primary-button"><Banknote size={15} /> Claim</button>
-                </form>
-                {withdrawalRequests.length > 0 && (
-                  <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
-                    {withdrawalRequests.map((request) => (
-                      <div key={request.id} className="flex items-center justify-between gap-3 py-3 text-xs">
-                        <span className="font-semibold text-slate-700">{request.type === 'ITEM' && request.item ? `${request.item.brand} ${request.item.model} · ` : ''}{formatNaira(request.amountNgn)}</span>
-                        <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-              )}
-
-              {(tab === 'Overview' || tab === 'Shop') && (
                 <section className="mb-8">
                   {tab === 'Shop' && (
                     <div className="sticky top-2 z-10 mb-4 flex items-center gap-2 rounded-full border border-neutral-200/70 bg-white/95 py-2 pl-2 pr-2 shadow-sm backdrop-blur">
@@ -1427,6 +1379,54 @@ export default function Dashboard({
                     <p className="text-sm text-slate-500">You have no token payment requests yet.</p>
                   )}
                 </section>
+              )}
+
+              {tab === 'Wallet' && (
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                <h2 className="text-base font-semibold text-slate-900">Withdrawal / Claim</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">Submit an item or cash claim for Admin review. Your registered bank details are shared with the review team.</p>
+                <form onSubmit={submitWithdrawal} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Withdrawal type
+                    <select value={withdrawalType} onChange={(event) => {
+                      const nextType = event.target.value as 'ITEM' | 'CASH'
+                      setWithdrawalType(nextType)
+                      if (nextType === 'CASH') setWithdrawalItemId('')
+                    }} className="form-control mt-2">
+                      <option value="ITEM">Item Withdrawal</option>
+                      <option value="CASH">Cash Withdrawal</option>
+                    </select>
+                  </label>
+                  {withdrawalType === 'ITEM' && (
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Available item
+                      <select required value={withdrawalItemId} onChange={(event) => setWithdrawalItemId(event.target.value)} className="form-control mt-2">
+                        <option value="">Choose an available item</option>
+                        {availableWithdrawalItems.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.brand} {item.model} · {item.inchesOrSize} · {formatNaira(item.priceNgn)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Amount (₦)
+                    <input type="number" min="1" step="1" required value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} className="form-control mt-2" placeholder="Enter amount" />
+                  </label>
+                  <button disabled={busy || !approved || (withdrawalType === 'ITEM' && !withdrawalItemId)} className="primary-button"><Banknote size={15} /> Claim</button>
+                </form>
+                {withdrawalRequests.length > 0 && (
+                  <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
+                    {withdrawalRequests.map((request) => (
+                      <div key={request.id} className="flex items-center justify-between gap-3 py-3 text-xs">
+                        <span className="font-semibold text-slate-700">{request.type === 'ITEM' && request.item ? `${request.item.brand} ${request.item.model} · ` : ''}{formatNaira(request.amountNgn)}</span>
+                        <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
               )}
 
               {tab === 'Earnings' && user.role === 'AGENT' && (
