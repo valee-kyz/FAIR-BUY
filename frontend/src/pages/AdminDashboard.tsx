@@ -1539,7 +1539,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             />
             <div className="space-y-4">
               <AdminDetailSection
-                title={`${selectedPlanRequest.item.brand} ${selectedPlanRequest.item.model}`}
+                title={selectedPlanRequest.item ? `${selectedPlanRequest.item.brand} ${selectedPlanRequest.item.model}` : 'Installment plan request'}
                 fields={[
                   { label: 'Customer', value: selectedPlanRequest.fullName },
                   { label: 'Email', value: selectedPlanRequest.email },
