@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { LogOut } from 'lucide-react'
 import AdminDashboard from './pages/AdminDashboard'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import AuthPage from './pages/AuthPage'
 import Dashboard from './pages/Dashboard'
 import { api } from './lib/api'
@@ -22,6 +23,7 @@ export default function App() {
   const [loading, setLoading] = useState(Boolean(readStoredToken()))
   const [path, setPath] = useState(window.location.pathname)
   const [showExitPrompt, setShowExitPrompt] = useState(false)
+  const exitingRef = useRef(false)
 
   useEffect(() => {
     if (!token) {
@@ -50,6 +52,8 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       setPath(window.location.pathname)
+      // While exiting we pop the guard entry ourselves; never re-prompt then.
+      if (exitingRef.current) return
       setShowExitPrompt(true)
     }
     window.addEventListener('popstate', handlePopState)
@@ -74,8 +78,17 @@ export default function App() {
 
   const exitApp = useCallback(() => {
     setShowExitPrompt(false)
+    exitingRef.current = true
     window.close()
-    window.setTimeout(() => window.history.back(), 120)
+    // Unwind the guard entry (and any app route) so the browser leaves the
+    // app view instead of landing back on the page it tried to exit.
+    window.setTimeout(() => {
+      window.history.back()
+      window.setTimeout(() => {
+        exitingRef.current = false
+        setPath(window.location.pathname)
+      }, 120)
+    }, 0)
   }, [])
 
   const handleUserUpdate = useCallback((updatedUser: User) => setUser(updatedUser), [])
@@ -148,16 +161,18 @@ export default function App() {
   if (token && user) {
     return (
       <>
-        {user.role === 'ADMIN' ? (
-          <AdminDashboard token={token} onLogout={signOut} />
-        ) : (
-          <Dashboard
-            token={token}
-            initialUser={user}
-            onUserUpdate={handleUserUpdate}
-            onLogout={signOut}
-          />
-        )}
+        <ErrorBoundary>
+          {user.role === 'ADMIN' ? (
+            <AdminDashboard token={token} onLogout={signOut} />
+          ) : (
+            <Dashboard
+              token={token}
+              initialUser={user}
+              onUserUpdate={handleUserUpdate}
+              onLogout={signOut}
+            />
+          )}
+        </ErrorBoundary>
         {exitDialog}
       </>
     )

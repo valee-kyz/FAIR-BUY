@@ -139,6 +139,59 @@ button:disabled {
   opacity: 0.6;
 }
 
+/* Pixel-matrix / halftone dot-grid hover effect for the sign-in submit button */
+.dot-grid-button {
+  position: relative;
+  overflow: hidden;
+}
+
+.dot-grid-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 350ms ease;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.28) 1.1px, transparent 1.3px);
+  background-size: 4.5px 4.5px;
+}
+
+.dot-grid-button:hover:not(:disabled) .dot-grid-overlay {
+  opacity: 1;
+  animation: dot-grid-shimmer 1.6s linear infinite;
+}
+
+@keyframes dot-grid-shimmer {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 9px 4.5px;
+  }
+}
+
+.dot-grid-spotlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 350ms ease;
+  background: radial-gradient(
+    90px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(255, 255, 255, 0.3),
+    transparent 65%
+  );
+}
+
+.dot-grid-button:hover:not(:disabled) .dot-grid-spotlight {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot-grid-button:hover:not(:disabled) .dot-grid-overlay {
+    animation: none;
+  }
+}
+
 @media (max-width: 400px) {
   body {
     min-width: 320px;

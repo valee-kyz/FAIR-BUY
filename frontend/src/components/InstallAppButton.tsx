@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { MonitorDown, X } from 'lucide-react'
+import { MonitorDown } from 'lucide-react'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -15,27 +15,15 @@ function isRunningInstalled(): boolean {
   return standaloneQuery || fullscreenQuery || iosStandalone
 }
 
+function isIos(): boolean {
+  return /iphone|ipad|ipod/i.test(window.navigator.userAgent)
+}
+
 export function InstallAppButton() {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null)
-  const [popupOpen, setPopupOpen] = useState(false)
   const [installed, setInstalled] = useState(isRunningInstalled)
 
   useEffect(() => {
-    if (isRunningInstalled()) {
-      setInstalled(true)
-      setPromptEvent(null)
-      return
-    }
-    const mediaQueries = ['(display-mode: standalone)', '(display-mode: fullscreen)'].map((query) =>
-      window.matchMedia(query),
-    )
-    const handleDisplayModeChange = () => {
-      if (isRunningInstalled()) {
-        setInstalled(true)
-        setPromptEvent(null)
-        setPopupOpen(false)
-      }
-    }
     const handlePrompt = (event: Event) => {
       event.preventDefault()
       if (!isRunningInstalled()) setPromptEvent(event as BeforeInstallPromptEvent)
@@ -43,13 +31,10 @@ export function InstallAppButton() {
     const handleInstalled = () => {
       setInstalled(true)
       setPromptEvent(null)
-      setPopupOpen(false)
     }
-    mediaQueries.forEach((query) => query.addEventListener('change', handleDisplayModeChange))
     window.addEventListener('beforeinstallprompt', handlePrompt)
     window.addEventListener('appinstalled', handleInstalled)
     return () => {
-      mediaQueries.forEach((query) => query.removeEventListener('change', handleDisplayModeChange))
       window.removeEventListener('beforeinstallprompt', handlePrompt)
       window.removeEventListener('appinstalled', handleInstalled)
     }
@@ -57,80 +42,35 @@ export function InstallAppButton() {
 
   if (installed) return null
 
-  async function openPopup() {
+  async function install() {
     if (promptEvent) {
       await promptEvent.prompt()
       const choice = await promptEvent.userChoice
       setPromptEvent(null)
       if (choice.outcome === 'accepted') setInstalled(true)
-      setPopupOpen(false)
       return
     }
-    setPopupOpen(true)
+    if (isIos()) {
+      // iOS Safari has no install API; the share sheet holds "Add to Home Screen".
+      try {
+        await navigator.share({ url: window.location.href, title: 'Fair Buy' })
+      } catch {
+        /* user dismissed the share sheet */
+      }
+      return
+    }
+    // Desktop browsers surface install via the address-bar/menu icon; hint instead of blocking.
+    window.alert('To install, open your browser menu and choose "Install Fair Buy" (or the install icon in the address bar).')
   }
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => void openPopup()}
-        className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-[#C9A227] hover:text-[#A67C00]"
-      >
-        <MonitorDown size={14} />
-        Install app
-      </button>
-
-      {popupOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4">
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="install-title"
-            className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
-          >
-            <button
-              type="button"
-              aria-label="Close install instructions"
-              onClick={() => setPopupOpen(false)}
-              className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-            >
-              <X size={18} />
-            </button>
-            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#F5EBCC] text-[#A67C00]">
-              <MonitorDown size={20} />
-            </span>
-            <h2 id="install-title" className="mt-4 text-lg font-semibold tracking-tight text-slate-950">
-              Install the Fair Buy app
-            </h2>
-            <p className="mt-1 text-sm leading-6 text-slate-500">
-              Add Fair Buy to your home screen for one-tap access. Follow the steps for your device.
-            </p>
-            <div className="mt-5 space-y-3 text-sm text-slate-600">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">iPhone &amp; iPad</p>
-                <ol className="mt-2 list-decimal space-y-1 pl-4 leading-6">
-                  <li>Open this page in Safari.</li>
-                  <li>Tap the Share button, then choose <strong>Add to Home Screen</strong>.</li>
-                </ol>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Android</p>
-                <ol className="mt-2 list-decimal space-y-1 pl-4 leading-6">
-                  <li>Open this page in Chrome.</li>
-                  <li>Tap the <strong>⋯</strong> menu, then choose <strong>Add to Home screen</strong> (or <strong>Install app</strong>).</li>
-                </ol>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Computer</p>
-                <ol className="mt-2 list-decimal space-y-1 pl-4 leading-6">
-                  <li>In Chrome or Edge, click the install icon in the address bar.</li>
-                  <li>Or open the browser menu and choose <strong>Install Fair Buy</strong>.</li>
-                </ol>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
-    </>
+    <button
+      type="button"
+      onClick={() => void install()}
+      className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-[#C9A227] hover:text-[#A67C00]"
+    >
+      <MonitorDown size={14} />
+      Install app
+    </button>
   )
 }

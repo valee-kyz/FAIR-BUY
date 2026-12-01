@@ -29,7 +29,7 @@ import { AuthenticatedImage } from '../components/AuthenticatedImage'
 import CatalogImage from '../components/CatalogImage'
 import SpecialAccountAdminSection from '../components/SpecialAccountAdminSection'
 import { InstallAppButton } from '../components/InstallAppButton'
-import { api, formatDate, formatNaira } from '../lib/api'
+import { api, formatDate, formatNaira, safeDate } from '../lib/api'
 import type {
   ActivationPayment,
   AppNotification,
@@ -238,6 +238,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [messageBusy, setMessageBusy] = useState(false)
   const [messageError, setMessageError] = useState('')
   const [activityFilter, setActivityFilter] = useState<'ALL' | 'ACTIVE' | 'NON_ACTIVE'>('ALL')
+  const [loadTick, setLoadTick] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -245,48 +246,60 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       try {
         const [stats, pendingActivationData, approvedActivationData, rejectedActivationData, monthlyData, withdrawalData, planRequestData, tokenPaymentData, userData, catalogData, installmentData, settingsData] =
           await Promise.all([
-            api<Overview>('/admin/overview', token),
-            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=PENDING', token),
-            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=APPROVED', token),
-            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=REJECTED', token),
-            api<{ payments: { payment: MonthlyPayment; fullName: string; email: string; customerProfile: CustomerProfile | null }[] }>('/admin/monthly-payments', token),
-            api<{ requests: AdminWithdrawal[] }>('/admin/withdrawals', token),
-            api<{ requests: AdminPlanRequest[] }>('/admin/plan-requests', token),
-            api<{ payments: { payment: TokenPayment; fullName: string; email: string }[] }>('/admin/token-purchases', token),
-            api<{ users: AdminUser[] }>('/admin/users', token),
-            api<{ items: CatalogItem[] }>('/catalog'),
-            api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token),
-            api<{ terms: string; bank: BankDetails | null }>('/admin/settings', token),
+            api<Overview>('/admin/overview', token).catch(() => null),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=PENDING', token).catch(() => null),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=APPROVED', token).catch(() => null),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=REJECTED', token).catch(() => null),
+            api<{ payments: { payment: MonthlyPayment; fullName: string; email: string; customerProfile: CustomerProfile | null }[] }>('/admin/monthly-payments', token).catch(() => null),
+            api<{ requests: AdminWithdrawal[] }>('/admin/withdrawals', token).catch(() => null),
+            api<{ requests: AdminPlanRequest[] }>('/admin/plan-requests', token).catch(() => null),
+            api<{ payments: { payment: TokenPayment; fullName: string; email: string }[] }>('/admin/token-purchases', token).catch(() => null),
+            api<{ users: AdminUser[] }>('/admin/users', token).catch(() => null),
+            api<{ items: CatalogItem[] }>('/catalog').catch(() => null),
+            api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token).catch(() => null),
+            api<{ terms: string; bank: BankDetails | null }>('/admin/settings', token).catch(() => null),
           ])
         if (!active) return
-        setOverview(stats)
+        if (stats) setOverview(stats)
         setPayments(
           [pendingActivationData, approvedActivationData, rejectedActivationData]
-            .flatMap((data) => data.payments)
+            .flatMap((data) => data?.payments ?? [])
             .map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
         )
-        setMonthlyPayments(monthlyData.payments.map((row) => ({
+        setMonthlyPayments((monthlyData?.payments ?? []).map((row) => ({
           ...row.payment,
           fullName: row.fullName,
           email: row.email,
           customerProfile: row.customerProfile,
         })))
-        setWithdrawals(withdrawalData.requests)
-        setPlanRequests(planRequestData.requests)
+        setWithdrawals(withdrawalData?.requests ?? [])
+        setPlanRequests(planRequestData?.requests ?? [])
         setTokenPayments(
-          tokenPaymentData.payments.map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
+          (tokenPaymentData?.payments ?? []).map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
         )
-        setUsers(userData.users)
-        setCatalog(catalogData.items)
-        setPlans(installmentData.plans)
-        setRemittances(installmentData.remittances)
-        setTerms(settingsData.terms)
-        if (settingsData.bank) setBank(settingsData.bank)
-        setUserDrafts(Object.fromEntries(userData.users.map((user) => [user.id, {
-          tokenBalance: String(user.tokenBalance),
-          role: user.role,
-          activationStatus: user.activationStatus,
-        }])))
+        setUsers(userData?.users ?? [])
+        setCatalog(catalogData?.items ?? [])
+        setPlans(installmentData?.plans ?? [])
+        setRemittances(installmentData?.remittances ?? [])
+        if (settingsData) {
+          setTerms(settingsData.terms)
+          if (settingsData.bank) setBank(settingsData.bank)
+        }
+        if (userData) {
+          setUserDrafts(Object.fromEntries(userData.users.map((user) => [user.id, {
+            tokenBalance: String(user.tokenBalance),
+            role: user.role,
+            activationStatus: user.activationStatus,
+          }])))
+        }
+        const failed = [
+          stats, pendingActivationData, approvedActivationData, rejectedActivationData,
+          monthlyData, withdrawalData, planRequestData, tokenPaymentData, userData,
+          catalogData, installmentData, settingsData,
+        ].filter((entry) => entry === null).length
+        if (failed && active) setError(failed === 1
+          ? 'One admin view could not be loaded. Press Retry to refresh it.'
+          : `${failed} admin views could not be loaded. Press Retry to refresh them.`)
       } catch (issue) {
         if (active) setError(issue instanceof Error ? issue.message : 'The admin dashboard could not be loaded.')
       }
@@ -297,7 +310,12 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       active = false
       clearInterval(interval)
     }
-  }, [token])
+  }, [token, loadTick])
+
+  function retryLoad() {
+    setError('')
+    setLoadTick((tick) => tick + 1)
+  }
 
   useEffect(() => {
     let active = true
@@ -536,15 +554,17 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     if (catalogImage) body.set('image', catalogImage)
     else if (catalogDraft.imageUrl) body.set('imageUrl', catalogDraft.imageUrl)
     try {
-      const result = await api<{ item: CatalogItem }>(
+      const result = await api<{ item?: CatalogItem }>(
         editingItem ? `/admin/catalog/${editingItem}` : '/admin/catalog',
         token,
         { method: editingItem ? 'PATCH' : 'POST', body },
       )
+      if (!result.item) throw new Error('The catalog change was not saved. Please try again.')
+      const savedItem: CatalogItem = result.item
       setCatalog((current) =>
         editingItem
-          ? current.map((item) => item.id === editingItem ? result.item : item)
-          : [result.item, ...current],
+          ? current.map((item) => item.id === editingItem ? savedItem : item)
+          : [savedItem, ...current],
       )
       setCatalogDraft(blankCatalog)
       setCatalogImage(null)
@@ -562,13 +582,15 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     setBusy(true)
     setError('')
     try {
-      const response = await api<{ item?: CatalogItem }>(`/admin/catalog/${item.id}`, token, { method: 'DELETE' })
+      const response = await api<{ item?: CatalogItem | null }>(`/admin/catalog/${item.id}`, token, { method: 'DELETE' })
+      const updatedItem = response.item ?? null
       setCatalog((current) =>
-        response.item
-          ? current.map((entry) => entry.id === item.id ? response.item! : entry)
+        updatedItem
+          ? current.map((entry) => entry.id === item.id ? updatedItem : entry)
           : current.filter((entry) => entry.id !== item.id),
       )
-      showNotice(response.item ? 'Item has been marked out of stock.' : 'Catalog item removed.')
+      if (selectedCatalogItem?.id === item.id) setSelectedCatalogItem(null)
+      showNotice(updatedItem ? 'Item has been marked out of stock.' : 'Catalog item removed.')
     } catch (issue) {
       showError(issue)
     } finally {
@@ -804,8 +826,19 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
         <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 sm:py-9 lg:px-10">
           {(error || notice) && (
             <div role={error ? 'alert' : 'status'} className={`mb-6 flex justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-[#E5D9A8] bg-[#F5EBCC] text-[#8a6d00]'}`}>
-              {error || notice}
-              <button onClick={() => { setError(''); setNotice('') }} aria-label="Dismiss"><X size={17} /></button>
+              <span className="self-center">{error || notice}</span>
+              <span className="flex shrink-0 items-center gap-2">
+                {error && (
+                  <button
+                    type="button"
+                    onClick={retryLoad}
+                    className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                  >
+                    Retry
+                  </button>
+                )}
+                <button onClick={() => { setError(''); setNotice('') }} aria-label="Dismiss"><X size={17} /></button>
+              </span>
             </div>
           )}
 
@@ -858,7 +891,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                   <div className="rounded-xl bg-slate-50 p-4">
                     <p className="text-xs font-semibold text-slate-500">Recent signups</p>
                     <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
-                      {users.filter((user) => Date.now() - new Date(user.createdAt).getTime() < 30 * 24 * 60 * 60 * 1000).length.toLocaleString('en-NG')}
+                      {users.filter((user) => Date.now() - safeDate(user.createdAt).getTime() < 30 * 24 * 60 * 60 * 1000).length.toLocaleString('en-NG')}
                     </p>
                     <p className="mt-1 text-[11px] text-slate-400">New accounts in the last 30 days</p>
                   </div>

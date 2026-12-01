@@ -40,7 +40,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { api, formatDate, formatNaira, validateReceipt } from '../lib/api'
+import { api, formatDate, formatNaira, safeDate, validateReceipt } from '../lib/api'
 import SpecialAccountSection from '../components/SpecialAccountSection'
 import ReceiptInput from '../components/ReceiptInput'
 import CatalogImage from '../components/CatalogImage'
@@ -318,7 +318,7 @@ export default function Dashboard({
             .filter((entry) => entry.tokenRequested)
             .map((entry) => ({ remittance: entry, plan })),
         )
-        .sort((a, b) => new Date(b.remittance.createdAt).getTime() - new Date(a.remittance.createdAt).getTime()),
+        .sort((a, b) => safeDate(b.remittance.createdAt).getTime() - safeDate(a.remittance.createdAt).getTime()),
     [plans],
   )
   const remittanceInfo = useMemo(() => {
@@ -339,8 +339,8 @@ export default function Dashboard({
   const payoutRequests = withdrawalRequests.filter((request) => request.type === 'CASH')
   const filteredPayoutRequests = payoutRequests.filter((request) => {
     if (payoutStatusFilter !== 'ALL' && request.status !== payoutStatusFilter) return false
-    if (payoutFromDate && new Date(request.createdAt) < new Date(`${payoutFromDate}T00:00:00`)) return false
-    if (payoutToDate && new Date(request.createdAt) > new Date(`${payoutToDate}T23:59:59.999`)) return false
+    if (payoutFromDate && safeDate(request.createdAt) < new Date(`${payoutFromDate}T00:00:00`)) return false
+    if (payoutToDate && safeDate(request.createdAt) > new Date(`${payoutToDate}T23:59:59.999`)) return false
     return true
   })
   const payoutFiltersActive = payoutStatusFilter !== 'ALL' || payoutFromDate || payoutToDate
@@ -351,7 +351,7 @@ export default function Dashboard({
     : navigation.filter((entry) => entry.name !== 'Earnings')
   const approved = user.activationStatus === 'APPROVED'
   const monthlyDue = approved && user.monthlyChargeDueAt
-    ? new Date(user.monthlyChargeDueAt).getTime() <= Date.now()
+    ? safeDate(user.monthlyChargeDueAt).getTime() <= Date.now()
     : false
   const monthlyPaymentPending = monthlyPayments.some((payment) => payment.status === 'PENDING')
 
@@ -481,7 +481,7 @@ export default function Dashboard({
       ])
       updateUser(profile.user)
       setMonthlyPayments(payments.payments)
-      if (profile.user.monthlyChargeDueAt && new Date(profile.user.monthlyChargeDueAt) > new Date()) {
+      if (profile.user.monthlyChargeDueAt && safeDate(profile.user.monthlyChargeDueAt) > new Date()) {
         setNotice('Payment approved. Your account access has been restored.')
       } else {
         setNotice('Your receipt is still awaiting Admin review.')
@@ -1029,14 +1029,7 @@ export default function Dashboard({
             <>
 
               {(tab === 'Overview' || tab === 'Wallet') && (
-                <section className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <SummaryCard
-                    icon={Sparkles}
-                    label="Available tokens"
-                    value={user.tokenBalance.toLocaleString('en-NG')}
-                    footnote="Ready to use on your next plan"
-                    tone="green"
-                  />
+                <section className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   <SummaryCard
                     icon={CreditCard}
                     label="Active plans"
@@ -1115,6 +1108,54 @@ export default function Dashboard({
                     ))}
                   </div>
                 </section>
+              )}
+
+              {(tab === 'Overview' || tab === 'Shop') && (
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                <h2 className="text-base font-semibold text-slate-900">Withdrawal / Claim</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">Submit an item or cash claim for Admin review. Your registered bank details are shared with the review team.</p>
+                <form onSubmit={submitWithdrawal} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Withdrawal type
+                    <select value={withdrawalType} onChange={(event) => {
+                      const nextType = event.target.value as 'ITEM' | 'CASH'
+                      setWithdrawalType(nextType)
+                      if (nextType === 'CASH') setWithdrawalItemId('')
+                    }} className="form-control mt-2">
+                      <option value="ITEM">Item Withdrawal</option>
+                      <option value="CASH">Cash Withdrawal</option>
+                    </select>
+                  </label>
+                  {withdrawalType === 'ITEM' && (
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Available item
+                      <select required value={withdrawalItemId} onChange={(event) => setWithdrawalItemId(event.target.value)} className="form-control mt-2">
+                        <option value="">Choose an available item</option>
+                        {availableWithdrawalItems.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.brand} {item.model} · {item.inchesOrSize} · {formatNaira(item.priceNgn)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Amount (₦)
+                    <input type="number" min="1" step="1" required value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} className="form-control mt-2" placeholder="Enter amount" />
+                  </label>
+                  <button disabled={busy || !approved || (withdrawalType === 'ITEM' && !withdrawalItemId)} className="primary-button"><Banknote size={15} /> Claim</button>
+                </form>
+                {withdrawalRequests.length > 0 && (
+                  <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
+                    {withdrawalRequests.map((request) => (
+                      <div key={request.id} className="flex items-center justify-between gap-3 py-3 text-xs">
+                        <span className="font-semibold text-slate-700">{request.type === 'ITEM' && request.item ? `${request.item.brand} ${request.item.model} · ` : ''}{formatNaira(request.amountNgn)}</span>
+                        <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
               )}
 
               {(tab === 'Overview' || tab === 'Shop') && (
@@ -1392,6 +1433,22 @@ export default function Dashboard({
 
               {tab === 'Earnings' && user.role === 'AGENT' && (
                 <>
+                  <section className="mb-7 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E5D9A8] bg-[#0B2545] p-5 text-white sm:p-6">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#E3C05C]">Your referral code</p>
+                      <p className="mt-1 text-3xl font-black tracking-[.22em]">{user.agentCode ?? '—'}</p>
+                      <p className="mt-1 text-xs text-[#c8d4e6]">Earned balance: {formatNaira(user.commissionBalanceNgn ?? 0)}</p>
+                    </div>
+                    {user.agentCode && (
+                      <button
+                        type="button"
+                        onClick={() => void copy(user.agentCode ?? '')}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#E3C05C] px-5 py-3 text-sm font-bold text-[#0B2545] transition hover:bg-[#F5EBCC]"
+                      >
+                        <Copy size={15} /> Copy code
+                      </button>
+                    )}
+                  </section>
                   <section className="mb-7 grid gap-4 sm:grid-cols-3">
                     <SummaryCard
                       icon={UserRound}
@@ -1604,58 +1661,11 @@ export default function Dashboard({
           )}
 
           {tab === 'Profile' && (
-            <div className="space-y-5">
-              <ProfilePanel
-                user={user}
-                customerProfile={customerProfile}
-                onLogout={onLogout}
-              />
-              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
-                <h2 className="text-base font-semibold text-slate-900">Withdrawal / Claim</h2>
-                <p className="mt-1 text-xs leading-5 text-slate-500">Submit an item or cash claim for Admin review. Your registered bank details are shared with the review team.</p>
-                <form onSubmit={submitWithdrawal} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Withdrawal type
-                    <select value={withdrawalType} onChange={(event) => {
-                      const nextType = event.target.value as 'ITEM' | 'CASH'
-                      setWithdrawalType(nextType)
-                      if (nextType === 'CASH') setWithdrawalItemId('')
-                    }} className="form-control mt-2">
-                      <option value="ITEM">Item Withdrawal</option>
-                      <option value="CASH">Cash Withdrawal</option>
-                    </select>
-                  </label>
-                  {withdrawalType === 'ITEM' && (
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Available item
-                      <select required value={withdrawalItemId} onChange={(event) => setWithdrawalItemId(event.target.value)} className="form-control mt-2">
-                        <option value="">Choose an available item</option>
-                        {availableWithdrawalItems.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.brand} {item.model} · {item.inchesOrSize} · {formatNaira(item.priceNgn)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Amount (₦)
-                    <input type="number" min="1" step="1" required value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} className="form-control mt-2" placeholder="Enter amount" />
-                  </label>
-                  <button disabled={busy || !approved || (withdrawalType === 'ITEM' && !withdrawalItemId)} className="primary-button"><Banknote size={15} /> Claim</button>
-                </form>
-                {withdrawalRequests.length > 0 && (
-                  <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
-                    {withdrawalRequests.map((request) => (
-                      <div key={request.id} className="flex items-center justify-between gap-3 py-3 text-xs">
-                        <span className="font-semibold text-slate-700">{request.type === 'ITEM' && request.item ? `${request.item.brand} ${request.item.model} · ` : ''}{formatNaira(request.amountNgn)}</span>
-                        <span className={request.status === 'RELEASED' ? 'font-bold text-[#A67C00]' : request.status === 'REJECTED' ? 'font-bold text-rose-600' : 'font-bold text-amber-600'}>{request.status}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
+            <ProfilePanel
+              user={user}
+              customerProfile={customerProfile}
+              onLogout={onLogout}
+            />
           )}
         </div>
       </main>
@@ -2008,36 +2018,38 @@ export default function Dashboard({
           .reduce((sum, entry) => sum + entry.amountNgn, 0)
         const remaining = Math.max(0, plan.totalPriceNgn - paidSoFar - pendingTotal)
         const maxUnits = Math.max(1, Math.min(Math.floor(remaining / unit), plan.totalPeriods - plan.periodsPaid))
-        const history = [...plan.remittances].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        const history = [...plan.remittances].sort((a, b) => safeDate(b.createdAt).getTime() - safeDate(a.createdAt).getTime())
         return (
           <Modal title="Plan breakdown" onClose={() => setBreakdownPlan(null)}>
-            <div className="mb-5 flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-slate-500">{plan.item.brand} · {plan.item.category}</p>
-                <p className="mt-1 font-semibold text-slate-900">{plan.item.model}</p>
+            <div className="relative mb-5 overflow-hidden rounded-2xl border border-slate-100 bg-[#0B2545] p-4 text-white">
+              <div className="flex items-start gap-4">
+                <span className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-white/10">
+                  {plan.item.imageUrl && (
+                    <CatalogImage path={plan.item.imageUrl} token={token} alt={`${plan.item.brand} ${plan.item.model}`} className="h-full w-full object-cover" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#E3C05C]">{plan.item.brand} · {plan.item.category}</p>
+                  <p className="mt-1 truncate text-base font-semibold">{plan.item.model}</p>
+                  <dl className="mt-2 space-y-1 text-[11px] text-[#c8d4e6]">
+                    <div className="flex justify-between gap-4"><dt>Base price</dt><dd className="font-semibold text-white">{formatNaira(Math.round((plan.totalPriceNgn / 1.05) * 100) / 100)}</dd></div>
+                    <div className="flex justify-between gap-4"><dt>Total plan amount</dt><dd className="font-bold text-[#E3C05C]">{formatNaira(plan.totalPriceNgn)}</dd></div>
+                  </dl>
+                </div>
               </div>
-              <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>
+              <div className="mt-3 flex items-center justify-between gap-3 text-[10px] font-bold uppercase tracking-wide text-[#c8d4e6]">
+                <span>{plan.periodsPaid} of {plan.totalPeriods} paid</span>
+                <span>{Math.min(100, Math.round((plan.periodsPaid / plan.totalPeriods) * 100))}%</span>
+              </div>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/15">
+                <div className="h-full rounded-full bg-[#E3C05C]" style={{ width: `${Math.min(100, Math.round((plan.periodsPaid / plan.totalPeriods) * 100))}%` }} />
+              </div>
+              <span className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-white/15 text-[#E3C05C]' : 'bg-white/10 text-white/70'}`}>
                 {plan.status === 'ACTIVE' ? 'In progress' : 'Completed'}
               </span>
             </div>
-            <dl className="space-y-2 rounded-xl bg-[#F5EBCC] px-4 py-4 text-xs">
-              <div className="flex justify-between"><dt className="text-slate-500">Item price</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.round((plan.totalPriceNgn / 1.05) * 100) / 100)}</dd></div>
-              <div className="flex justify-between"><dt className="text-slate-500">5% plan charge</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.round((plan.totalPriceNgn - plan.totalPriceNgn / 1.05) * 100) / 100)}</dd></div>
-              <div className="flex justify-between"><dt className="text-slate-500">Total plan amount</dt><dd className="font-bold text-slate-800">{formatNaira(plan.totalPriceNgn)}</dd></div>
-              <div className="flex justify-between"><dt className="text-slate-500">Paid so far</dt><dd className="font-semibold text-slate-700">{formatNaira(paidSoFar)}</dd></div>
-              {pendingTotal > 0 && (
-                <div className="flex justify-between"><dt className="text-slate-500">Under review</dt><dd className="font-semibold text-amber-700">{formatNaira(pendingTotal)}</dd></div>
-              )}
-              <div className="flex justify-between border-t border-[#e3d5a1] pt-2"><dt className="font-bold text-slate-700">Remaining balance</dt><dd className="font-bold text-[#A67C00]">{formatNaira(remaining)}</dd></div>
-            </dl>
-            <div className="mt-4 rounded-xl border border-slate-200 px-4 py-3 text-xs">
-              <p className="font-bold text-slate-700">Payment schedule</p>
-              <p className="mt-1 text-slate-500">
-                {plan.totalPeriods} {frequencyLabel[plan.frequency]} payments of {formatNaira(unit)} · {plan.periodsPaid} of {plan.totalPeriods} paid
-              </p>
-            </div>
             {history.length > 0 && (
-              <div className="mt-4">
+              <div className="mb-5">
                 <p className="mb-2 text-xs font-bold text-slate-700">Payment history</p>
                 <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-100">
                   {history.map((entry, index) => (
@@ -2057,6 +2069,22 @@ export default function Dashboard({
                 </div>
               </div>
             )}
+            <dl className="space-y-2 rounded-xl bg-[#F5EBCC] px-4 py-4 text-xs">
+              <div className="flex justify-between"><dt className="text-slate-500">Item price</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.round((plan.totalPriceNgn / 1.05) * 100) / 100)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">5% plan charge</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.round((plan.totalPriceNgn - plan.totalPriceNgn / 1.05) * 100) / 100)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Total plan amount</dt><dd className="font-bold text-slate-800">{formatNaira(plan.totalPriceNgn)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Paid so far</dt><dd className="font-semibold text-slate-700">{formatNaira(paidSoFar)}</dd></div>
+              {pendingTotal > 0 && (
+                <div className="flex justify-between"><dt className="text-slate-500">Under review</dt><dd className="font-semibold text-amber-700">{formatNaira(pendingTotal)}</dd></div>
+              )}
+              <div className="flex justify-between border-t border-[#e3d5a1] pt-2"><dt className="font-bold text-slate-700">Remaining balance</dt><dd className="font-bold text-[#A67C00]">{formatNaira(remaining)}</dd></div>
+            </dl>
+            <div className="mt-4 rounded-xl border border-slate-200 px-4 py-3 text-xs">
+              <p className="font-bold text-slate-700">Payment schedule</p>
+              <p className="mt-1 text-slate-500">
+                {plan.totalPeriods} {frequencyLabel[plan.frequency]} payments of {formatNaira(unit)} · {plan.periodsPaid} of {plan.totalPeriods} paid
+              </p>
+            </div>
             {plan.status === 'ACTIVE' && (
               <button
                 type="button"

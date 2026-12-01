@@ -125,10 +125,26 @@ export function formatNaira(value: number): string {
   }).format(value)
 }
 
+// WebKit cannot parse "YYYY-MM-DD HH:mm:ss" (treats it as invalid); normalize
+// to the ISO "T" form and fall back to the epoch rather than an Invalid Date,
+// which would make Intl formatting throw and white-screen the page.
+export function safeDate(value: string | number | Date): Date {
+  if (value instanceof Date) return value
+  if (typeof value === 'string') {
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(value)
+      ? value.replace(' ', 'T')
+      : value
+    const parsed = new Date(normalized)
+    if (!Number.isNaN(parsed.getTime())) return parsed
+  }
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? new Date(0) : parsed
+}
+
 export function formatDate(value: string): string {
   return new Intl.DateTimeFormat('en-NG', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-  }).format(new Date(value))
+  }).format(safeDate(value))
 }

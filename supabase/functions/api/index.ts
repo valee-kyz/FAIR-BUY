@@ -381,15 +381,11 @@ const registerSchema = z.object({
   username: z.string().trim().min(3).max(32).regex(/^[a-zA-Z0-9._-]+$/).transform((value) => value.toLowerCase()),
   password: z.string().min(8).max(128),
   confirmPassword: z.string().min(8).max(128),
-  agentMarketerCode: z.string().regex(/^\d{4}$/),
+  agentMarketerCode: z.string().regex(/^\d{4,5}$/),
   accountType: z.enum(['CUSTOMER', 'AGENT']).default('CUSTOMER'),
-  agentCode: z.union([z.string().regex(/^[0-9]{4}$/), z.literal('')]).optional(),
+  agentCode: z.string().optional(),
 }).refine((data) => data.password === data.confirmPassword, {
   message: 'Passwords do not match.',
-}).refine((data) => data.accountType !== 'AGENT' || Boolean(data.agentCode && data.agentCode !== '0000'), {
-  message: 'Agents must choose a unique four-digit code other than 0000.',
-}).refine((data) => data.accountType !== 'CUSTOMER' || !data.agentCode, {
-  message: 'Only agents may register an agent code.',
 })
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -457,8 +453,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           bankAccountNumber: 'bank account number (must be 10 digits)',
           username: 'username (letters, numbers, dots, dashes only)',
           password: 'password (at least 8 characters)', confirmPassword: 'confirm password',
-          agentMarketerCode: 'agent/marketer code (four digits)',
-          agentCode: 'agent code (four digits)',
+          agentMarketerCode: 'agent/marketer code (four or five digits)',
         }
         const problems = parsed.error.issues
           .map((issue) =>
@@ -474,6 +469,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const registration = parsed.data
       const email = registration.email.trim().toLowerCase()
+      let allocatedAgentCode: string | null = null
 
       let referringAgent: { id: string } | null = null
       if (registration.agentMarketerCode !== '0000') {
@@ -489,14 +485,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
       }
       if (registration.accountType === 'AGENT') {
-        const { data: existingAgent } = await db
-          .from('users')
-          .select('id')
-          .eq('agent_code', registration.agentCode!)
-          .maybeSingle()
-        if (existingAgent) {
-          return fail('That agent code is already assigned. Choose another four-digit code.', 409)
+        // Agents skip the ₦2,000 activation; their unique 5-digit referral
+        // code is generated here and reserved before the account is created.
+        let agentCode = ''
+        for (let attempt = 0; attempt < 40; attempt++) {
+          const candidate = String(10000 + Math.floor(Math.random() * 90000))
+          const { data: taken } = await db
+            .from('users')
+            .select('id')
+            .eq('agent_code', candidate)
+            .maybeSingle()
+          if (!taken) {
+            agentCode = candidate
+            break
+          }
         }
+        if (!agentCode) return fail('Could not allocate a referral code. Please try again.', 500)
+        allocatedAgentCode = agentCode
       }
       const { data: existing } = await db
         .from('users')
@@ -517,9 +522,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
           username: registration.username,
           password_hash: await hash(registration.password, 12),
           role: registration.accountType === 'AGENT' ? 'AGENT' : 'CUSTOMER',
-          activation_status: 'UNPAID',
+          activation_status: registration.accountType === 'AGENT' ? 'APPROVED' : 'UNPAID',
           token_balance: 0,
-          agent_code: registration.accountType === 'AGENT' ? registration.agentCode! : null,
+          agent_code: allocatedAgentCode,
           commission_balance_ngn: 0,
           monthly_charge_due_at: null,
           created_at: nowIso(),

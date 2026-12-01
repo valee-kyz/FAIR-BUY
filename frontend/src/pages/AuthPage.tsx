@@ -9,7 +9,6 @@ import {
   Home,
   FileText,
   Hash,
-  KeyRound,
   MapPin,
   Landmark,
   LockKeyhole,
@@ -48,7 +47,6 @@ interface RegistrationValues {
   confirmPassword: string
   agentMarketerCode: string
   accountType: 'CUSTOMER' | 'AGENT'
-  agentCode: string
 }
 
 type PendingAuth =
@@ -90,7 +88,6 @@ const emptyRegistration: RegistrationValues = {
   confirmPassword: '',
   agentMarketerCode: '0000',
   accountType: 'CUSTOMER',
-  agentCode: '',
 }
 
 export default function AuthPage({
@@ -192,9 +189,9 @@ export default function AuthPage({
     }
     if (
       isRegister &&
-      !/^\d{4}$/.test(registration.agentMarketerCode)
+      !/^\d{4,5}$/.test(registration.agentMarketerCode)
     ) {
-      setError('Agent/Marketer Code must be exactly four digits.')
+      setError('Agent/Marketer Code must be four or five digits.')
       return
     }
 
@@ -433,7 +430,7 @@ export default function AuthPage({
                       <IconInput icon={UserRound}><input autoComplete="username" required minLength={3} maxLength={32} pattern="(?:[A-Za-z0-9._]|-)+" value={registration.username} onChange={(event) => updateRegistration('username', event.target.value)} className="form-control" /></IconInput>
                     </Field>
                     <Field label="Agent/Marketer Code">
-                      <IconInput icon={BadgeCheck}><input inputMode="numeric" autoComplete="off" required maxLength={4} pattern="[0-9]{4}" value={registration.agentMarketerCode} onChange={(event) => updateRegistration('agentMarketerCode', event.target.value.replace(/\D/g, '').slice(0, 4))} className="form-control" /></IconInput>
+                      <IconInput icon={BadgeCheck}><input inputMode="numeric" autoComplete="off" required maxLength={5} pattern="[0-9]{4,5}" value={registration.agentMarketerCode} onChange={(event) => updateRegistration('agentMarketerCode', event.target.value.replace(/\D/g, '').slice(0, 5))} className="form-control" /></IconInput>
                     </Field>
                     <Field label="Account type">
                       <select value={registration.accountType} onChange={(event) => {
@@ -441,7 +438,6 @@ export default function AuthPage({
                         setRegistration((current) => ({
                           ...current,
                           accountType,
-                          agentCode: accountType === 'AGENT' ? current.agentCode : '',
                         }))
                       }} className="form-control">
                         <option value="CUSTOMER">Customer</option>
@@ -449,10 +445,9 @@ export default function AuthPage({
                       </select>
                     </Field>
                     {registration.accountType === 'AGENT' && (
-                      <Field label="Your 4-digit Agent Code">
-                        <IconInput icon={KeyRound}><input inputMode="numeric" autoComplete="off" required maxLength={4} pattern="[0-9]{4}" value={registration.agentCode} onChange={(event) => updateRegistration('agentCode', event.target.value.replace(/\D/g, '').slice(0, 4))} className="form-control" /></IconInput>
-                        <span className="mt-1 block text-[11px] leading-5 text-slate-500">Earn 2% of the total plan amount when a customer using your code is approved.</span>
-                      </Field>
+                      <p className="sm:col-span-2 rounded-xl bg-[#F5EBCC] px-4 py-3 text-[11px] leading-5 text-[#8a6d00]">
+                        Your unique 5-digit referral code is created automatically when your account opens — no activation fee is required for agents.
+                      </p>
                     )}
                     <Field label="Password">
                       <IconInput icon={LockKeyhole}><input type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={registration.password} onChange={(event) => updateRegistration('password', event.target.value)} className="form-control" /></IconInput>
@@ -490,16 +485,25 @@ export default function AuthPage({
             <button
               type="submit"
               disabled={busy}
-              className="primary-button mt-6 w-full py-3.5"
+              onMouseMove={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect()
+                event.currentTarget.style.setProperty('--spot-x', `${event.clientX - rect.left}px`)
+                event.currentTarget.style.setProperty('--spot-y', `${event.clientY - rect.top}px`)
+              }}
+              className="dot-grid-button primary-button mt-6 w-full py-3.5 transition-transform active:scale-[0.99]"
             >
-              {busy
-                ? 'Loading agreement…'
-                : isRegister
-                  ? 'Create'
-                  : mode === 'admin'
-                    ? 'Continue to admin'
-                    : 'Continue'}
-              {!busy && <ArrowRight size={16} />}
+              <span className="dot-grid-overlay" aria-hidden="true" />
+              <span className="dot-grid-spotlight" aria-hidden="true" />
+              <span className="relative z-10 inline-flex items-center gap-2">
+                {busy
+                  ? 'Loading agreement…'
+                  : isRegister
+                    ? 'Create'
+                    : mode === 'admin'
+                      ? 'Continue to admin'
+                      : 'Continue'}
+                {!busy && <ArrowRight size={16} />}
+              </span>
             </button>
 
             {mode !== 'admin' && (
