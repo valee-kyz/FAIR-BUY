@@ -194,6 +194,7 @@ export default function Dashboard({
   const [submittedSearch, setSubmittedSearch] = useState('')
   const [breakdownPlan, setBreakdownPlan] = useState<InstallmentPlan | null>(null)
   const [remitTokenRequest, setRemitTokenRequest] = useState(false)
+  const [showReferred, setShowReferred] = useState(false)
 
   const unreadCount = notifications.filter((item) => !item.readAt).length
 
@@ -345,8 +346,9 @@ export default function Dashboard({
   const payoutFiltersActive = payoutStatusFilter !== 'ALL' || payoutFromDate || payoutToDate
   const referredCustomers = agentSummary?.referredCustomers ?? []
   const totalEarnedNgn = agentSummary?.totalEarnedNgn ?? 0
-  const navItems = user.role === 'AGENT'
-    ? navigation
+  const isAgent = user.role === 'AGENT'
+  const navItems = isAgent
+    ? navigation.filter((entry) => entry.name !== 'Shop')
     : navigation.filter((entry) => entry.name !== 'Earnings')
   const approved = user.activationStatus === 'APPROVED'
   const monthlyDue = approved && user.monthlyChargeDueAt
@@ -503,6 +505,10 @@ export default function Dashboard({
       setError('Enter a valid withdrawal amount.')
       return
     }
+    if (withdrawalType === 'CASH' && amountNgn > availableCommissionNgn) {
+      setError('Insufficient balance. You can claim up to ' + formatNaira(availableCommissionNgn) + '.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -616,6 +622,10 @@ export default function Dashboard({
     const amountNgn = Number(payoutAmount)
     if (!Number.isSafeInteger(amountNgn) || amountNgn <= 0) {
       setError('Enter a valid payout amount.')
+      return
+    }
+    if (amountNgn > availableCommissionNgn) {
+      setError('Insufficient balance. You can request up to ' + formatNaira(availableCommissionNgn) + '.')
       return
     }
     setPayoutBusy(true)
@@ -1267,9 +1277,12 @@ export default function Dashboard({
                     <EmptyState
                       icon={CreditCard}
                       title="Your next big thing starts here"
-                      text="Choose an item from the catalog to set up a weekly or monthly payment plan."
-                      action="Explore the catalog"
-                      onAction={() => setTab('Shop')}
+                      text={isAgent
+                        ? 'Agent and marketer accounts cannot purchase items. Your dashboard focuses on referrals and earnings.'
+                        : 'Choose an item from the catalog to set up a weekly or monthly payment plan.'
+                      }
+                      action={isAgent ? undefined : 'Explore the catalog'}
+                      onAction={isAgent ? undefined : () => setTab('Shop')}
                     />
                   )}
                   {tab === 'Installments' && (
@@ -1414,7 +1427,17 @@ export default function Dashboard({
                     Amount (₦)
                     <input type="number" min="1" step="1" required value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} className="form-control mt-2" placeholder="Enter amount" />
                   </label>
-                  <button disabled={busy || !approved || (withdrawalType === 'ITEM' && !withdrawalItemId)} className="primary-button"><Banknote size={15} /> Claim</button>
+                  <button
+                    disabled={
+                      busy ||
+                      !approved ||
+                      (withdrawalType === 'ITEM' && !withdrawalItemId) ||
+                      (withdrawalType === 'CASH' && (!Number(withdrawalAmount) || Number(withdrawalAmount) > availableCommissionNgn))
+                    }
+                    className="primary-button"
+                  >
+                    <Banknote size={15} /> Claim
+                  </button>
                 </form>
                 {withdrawalRequests.length > 0 && (
                   <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
@@ -1581,13 +1604,36 @@ export default function Dashboard({
                     )}
                   </section>
                   <section className="mb-8 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
-                    <div className="mb-4">
-                      <h2 className="text-lg font-semibold tracking-tight text-slate-900">Registered customers</h2>
-                      <p className="mt-1 text-xs leading-5 text-slate-500">
-                        Customers who joined Fair Buy with your agent code.
-                      </p>
+                    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="text-lg font-semibold tracking-tight text-slate-900">Registered customers</h2>
+                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                          Customers who joined Fair Buy with your agent code.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowReferred((current) => !current)}
+                          className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                        >
+                          {showReferred ? 'Hide customers' : 'Show customers'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowReferred((current) => !current)}
+                          className="rounded-lg bg-[#0B2545] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#12335c]"
+                        >
+                          {referredCustomers.length} signed up with your code
+                        </button>
+                      </div>
                     </div>
-                    {referredCustomers.length ? (
+                    {showReferred && !referredCustomers.length && (
+                      <p className="text-sm text-slate-500">
+                        No customers have signed up with your code yet. Share your code to start earning.
+                      </p>
+                    )}
+                    {showReferred && referredCustomers.length ? (
                       <div className="divide-y divide-slate-100">
                         {referredCustomers.map((customer) => (
                           <div key={customer.userId} className="flex items-center gap-3 py-4 first:pt-0 last:pb-0">
@@ -1614,11 +1660,7 @@ export default function Dashboard({
                           </div>
                         ))}
                       </div>
-                    ) : (
-                      <p className="text-sm text-slate-500">
-                        No customers have signed up with your code yet. Share your code to start earning.
-                      </p>
-                    )}
+                    ) : null}
                   </section>
                 </>
               )}

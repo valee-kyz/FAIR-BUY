@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Trash2,
+  UserRound,
   Users,
   X,
 } from 'lucide-react'
@@ -70,7 +71,7 @@ interface AdminUser extends User {
 
 interface AdminPlanRow {
   plan: InstallmentPlan
-  item: CatalogItem
+  item: CatalogItem | null
   fullName: string
   email: string
 }
@@ -99,7 +100,7 @@ interface AdminWithdrawal {
 
 interface AdminPlanRequest {
   request: Omit<PlanRequest, 'item'>
-  item: CatalogItem
+  item: CatalogItem | null
   fullName: string
   email: string
   agentMarketerCode: string | null
@@ -627,7 +628,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
   function unitFor(userId: string, model: string): number {
     const row = plans.find(
-      (entry) => entry.plan.userId === userId && `${entry.item.brand} ${entry.item.model}` === model,
+      (entry) => entry.plan.userId === userId && entry.item && `${entry.item.brand} ${entry.item.model}` === model,
     ) ?? plans.find((entry) => entry.plan.userId === userId)
     return row?.plan.amountPerPeriodNgn || 0
   }
@@ -718,7 +719,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     : visibleUsersBySearch.filter((user) => activityFilter === 'ACTIVE' ? user.hasInstallmentPlan : !user.hasInstallmentPlan)
   const activeCount = users.filter((user) => user.hasInstallmentPlan).length
   const selectedItemPlans = selectedCatalogItem
-    ? plans.filter((row) => row.item.id === selectedCatalogItem.id)
+    ? plans.filter((row) => row.plan.catalogItemId === selectedCatalogItem.id)
     : []
 
   return (
@@ -1452,6 +1453,63 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               </section>
 
               <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+                <div className="mb-4 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">Member payments</h2>
+                    <p className="mt-1 text-xs text-slate-400">Each member's total paid and latest payment — updates as payments come in.</p>
+                  </div>
+                  <span className="rounded-full bg-[#F5EBCC] px-3 py-1 text-[10px] font-bold text-[#A67C00]">{plans.length} plan{plans.length === 1 ? '' : 's'}</span>
+                </div>
+                {(() => {
+                  const byMember = new Map<string, { fullName: string; email: string; totalPaid: number; latestAmount: number | null; latestAt: Date | null; active: boolean }>()
+                  for (const row of plans) {
+                    const paid = Math.round(Number(row.plan.amountRemittedNgn ?? 0))
+                    const createdAt = row.plan.createdAt ? safeDate(row.plan.createdAt) : null
+                    const existing = byMember.get(row.plan.userId)
+                    if (!existing) {
+                      byMember.set(row.plan.userId, {
+                        fullName: row.fullName ?? 'Member',
+                        email: row.email ?? '',
+                        totalPaid: paid,
+                        latestAmount: paid,
+                        latestAt: createdAt,
+                        active: row.plan.status === 'ACTIVE',
+                      })
+                    } else {
+                      existing.totalPaid += paid
+                      if (createdAt && (!existing.latestAt || createdAt > existing.latestAt)) {
+                        existing.latestAt = createdAt
+                        existing.latestAmount = paid
+                      }
+                      if (row.plan.status === 'ACTIVE') existing.active = true
+                    }
+                  }
+                  const members = [...byMember.entries()].sort((a, b) => b[1].totalPaid - a[1].totalPaid)
+                  return members.length ? (
+                    <div className="divide-y divide-slate-100">
+                      {members.map(([userId, member]) => (
+                        <div key={userId} className="flex flex-wrap items-center gap-3 py-3.5 first:pt-0 last:pb-0">
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
+                            <UserRound size={17} />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-slate-800">{member.fullName}</p>
+                            <p className="mt-0.5 truncate text-xs text-slate-400">{member.email} · {member.active ? 'Active plan' : 'Completed'}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-sm font-bold text-slate-800">{formatNaira(member.totalPaid)} <span className="text-[10px] font-medium text-slate-400">total paid</span></p>
+                            {member.latestAmount != null && member.latestAt && (
+                              <p className="mt-0.5 text-[10px] text-slate-400">Latest: {formatNaira(member.latestAmount)} · {formatDate(member.latestAt.toISOString())}</p>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <QuietEmpty text="Member payments will appear here as plans are funded." />
+                })()}
+              </section>
+
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
                 <div className="mb-5 flex items-center justify-between">
                   <div><h2 className="text-sm font-semibold text-slate-900">Remittance review</h2><p className="mt-1 text-xs text-slate-400">Confirm submitted receipts to update the member’s progress.</p></div>
                   <span className="rounded-full bg-amber-50 px-3 py-1 text-[10px] font-bold text-amber-700">{remittances.filter((entry) => entry.remittance.status === 'PENDING').length} pending</span>
@@ -1461,10 +1519,14 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     {remittances.map((entry) => (
                       <article key={entry.remittance.id} className="grid gap-4 rounded-xl border border-slate-100 p-4 md:grid-cols-[1fr_auto] md:items-center">
                         <div className="flex items-center gap-3">
-                          <AuthenticatedImage path={entry.remittance.receiptUrl} token={token} alt={`Remittance receipt from ${entry.fullName}`} className="h-20 w-24 rounded-lg border border-slate-100 bg-slate-50 object-contain" />
+                          {entry.remittance.receiptUrl ? (
+                            <AuthenticatedImage path={entry.remittance.receiptUrl} token={token} alt={`Remittance receipt from ${entry.fullName ?? 'member'}`} className="h-20 w-24 rounded-lg border border-slate-100 bg-slate-50 object-contain" />
+                          ) : (
+                            <span className="grid h-20 w-24 place-items-center rounded-lg border border-slate-100 bg-slate-50 text-slate-300"><Package size={20} /></span>
+                          )}
                           <div>
-                            <p className="text-xs font-bold text-slate-800">{entry.fullName} · {entry.model}</p>
-                            <p className="mt-1.5 text-xs text-slate-500">{formatNaira(entry.remittance.amountNgn)} · {formatDate(entry.remittance.createdAt)}</p>
+                            <p className="text-xs font-bold text-slate-800">{entry.fullName ?? 'Member'} · {entry.model || 'Unknown item'}</p>
+                            <p className="mt-1.5 text-xs text-slate-500">{formatNaira(Number(entry.remittance.amountNgn ?? 0))} · {entry.remittance.createdAt ? formatDate(entry.remittance.createdAt) : 'Date pending'}</p>
                             <p className={`mt-2 text-[10px] font-bold ${entry.remittance.status === 'PENDING' ? 'text-amber-600' : 'text-[#A67C00]'}`}>{entry.remittance.status === 'PENDING' ? 'Awaiting confirmation' : 'Confirmed'}</p>
                             {(() => {
                               const unit = unitFor(entry.userId, entry.model)

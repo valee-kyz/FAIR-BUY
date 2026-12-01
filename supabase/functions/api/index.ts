@@ -884,6 +884,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       // /plan-requests
+      if (user.role === 'AGENT') {
+        return fail('Agent and marketer accounts cannot purchase items.', 403)
+      }
       if (user.activation_status !== 'APPROVED') {
         return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
       }
@@ -1071,6 +1074,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { type?: string; amountNgn?: number; catalogItemId?: string | null }
       if (!['ITEM', 'CASH'].includes(body.type ?? '') || typeof body.amountNgn !== 'number' || !Number.isInteger(body.amountNgn) || body.amountNgn <= 0 || body.amountNgn > 100_000_000) {
         return fail('Choose item or cash withdrawal and enter a valid amount.', 400)
+      }
+      if (body.type === 'CASH') {
+        const { data: cashUser, error: cashError } = await db
+          .from('users')
+          .select('role, commission_balance_ngn')
+          .eq('id', claims.userId)
+          .maybeSingle()
+        if (cashError) throw cashError
+        if (!cashUser) return fail('Authentication required.', 401)
+        let available = 0
+        if (cashUser.role === 'AGENT') {
+          const pendingRows = await db
+            .from('withdrawal_requests')
+            .select('amount_ngn')
+            .eq('user_id', claims.userId)
+            .eq('status', 'PENDING')
+          const pendingTotal = (pendingRows.data ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
+          available = Math.max(0, Number(cashUser.commission_balance_ngn ?? 0) - pendingTotal)
+        }
+        if (Number(body.amountNgn) > available) {
+          return fail('Insufficient balance. You can claim up to ₦' + available.toLocaleString('en-NG') + '.', 400)
+        }
       }
       let catalogItem: Record<string, unknown> | null = null
       if (body.type === 'ITEM') {
