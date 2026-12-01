@@ -57,6 +57,12 @@ function calculateInstallmentCredit(amountNgn: number): number {
   return Math.round(amountNgn * SPECIAL_ACCOUNT_CREDIT_RATE * 100) / 100
 }
 
+// The Special Account credit anchors to the base goods principal, never the 5% plan
+// surcharge. Pass any surcharged payment and get 0.5% of its goods portion (pro-rata).
+function baseGoodsPortion(surchargedNgn: number): number {
+  return Math.round((surchargedNgn / 1.05) * 100) / 100
+}
+
 function calculateAgentPlanCommission(planAmountNgn: number): number {
   return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
 }
@@ -1646,7 +1652,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         })
         if (remittanceError) throw remittanceError
         const specialAccountCreditNgn = item
-          ? calculateInstallmentCredit(request.amount_per_period_ngn)
+          ? calculateInstallmentCredit(baseGoodsPortion(request.amount_per_period_ngn))
           : 0
         if (specialAccountCreditNgn > 0) {
           const { error: txError } = await db.from('special_account_transactions').insert({
@@ -1923,7 +1929,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!plan || plan.status !== 'ACTIVE') return fail('This installment plan is no longer active.', 409)
       const amountRemittedNgn = plan.amount_remitted_ngn + remittance.amount_ngn
       const periodsPaid = Math.min(plan.total_periods, Math.ceil(amountRemittedNgn / Number(plan.amount_per_period_ngn)))
-      const specialAccountCreditNgn = calculateInstallmentCredit(remittance.amount_ngn)
+      const specialAccountCreditNgn = calculateInstallmentCredit(baseGoodsPortion(remittance.amount_ngn))
       const { error: confirmError } = await db
         .from('installment_remittances')
         .update({ status: 'CONFIRMED' })
