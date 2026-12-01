@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowDownLeft, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { ArrowDownLeft, Banknote, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { api, formatDate } from '../lib/api'
 import type { SpecialAccountTransaction } from '../lib/types'
 
@@ -21,6 +21,11 @@ export default function SpecialAccountSection({ token }: { token: string }) {
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [withdrawAmount, setWithdrawAmount] = useState('')
+  const [withdrawBusy, setWithdrawBusy] = useState(false)
+  const [withdrawNotice, setWithdrawNotice] = useState('')
+
+  const sharedBalanceNgn = account?.balanceNgn ?? 0
 
   async function loadAccount() {
     const data = await api<AccountData>('/special-account', token)
@@ -59,6 +64,34 @@ export default function SpecialAccountSection({ token }: { token: string }) {
     }
   }
 
+  async function submitWithdraw(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const amountNgn = Number(withdrawAmount)
+    if (!Number.isSafeInteger(amountNgn) || amountNgn <= 0) {
+      setError('Enter a valid withdrawal amount.')
+      return
+    }
+    if (amountNgn > sharedBalanceNgn) {
+      setError('Insufficient balance. You can withdraw up to ' + formatSpecialBalance(sharedBalanceNgn) + '.')
+      return
+    }
+    setWithdrawBusy(true)
+    setError('')
+    setWithdrawNotice('')
+    try {
+      await api('/withdrawals', token, {
+        method: 'POST',
+        body: JSON.stringify({ type: 'SPECIAL_ACCOUNT', amountNgn }),
+      })
+      setWithdrawAmount('')
+      setWithdrawNotice('Withdrawal request sent to Admin for approval. The balance is deducted once approved.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'The withdrawal request could not be submitted.')
+    } finally {
+      setWithdrawBusy(false)
+    }
+  }
+
   return (
     <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
       <div className="flex items-start gap-3">
@@ -87,19 +120,52 @@ export default function SpecialAccountSection({ token }: { token: string }) {
             </p>
           </div>
           <div>
+            <form onSubmit={submitWithdraw} className="mb-6 rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <p className="text-xs font-semibold text-slate-700">Withdraw from Special Account</p>
+              <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                Request a withdrawal against the shared balance. Admin approves it inside the Withdrawal Requests tab; the amount is deducted once released.
+              </p>
+              {sharedBalanceNgn <= 0 ? (
+                <p className="mt-3 rounded-xl bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+                  Insufficient balance. No funds are available to withdraw yet.
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+                  <label className="block flex-1 text-xs font-semibold text-slate-700">
+                    Amount (₦)
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      max={Math.floor(sharedBalanceNgn)}
+                      required
+                      value={withdrawAmount}
+                      onChange={(event) => setWithdrawAmount(event.target.value)}
+                      className="form-control mt-2"
+                    />
+                  </label>
+                  <button disabled={withdrawBusy} className="primary-button sm:w-auto">
+                    <Banknote size={15} /> {withdrawBusy ? 'Requesting…' : 'Withdraw'}
+                  </button>
+                </div>
+              )}
+              {withdrawNotice && <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-700">{withdrawNotice}</p>}
+            </form>
             <h3 className="text-sm font-semibold text-slate-900">Credit activity</h3>
             {account.transactions.length ? (
               <div className="mt-3 divide-y divide-slate-100">
                 {account.transactions.map((transaction) => (
                   <div key={transaction.id} className="flex items-center gap-3 py-3 first:pt-0">
-                    <span className="grid h-9 w-9 place-items-center rounded-full bg-[#F5EBCC] text-[#A67C00]">
-                      <ArrowDownLeft size={16} />
+                    <span className={`grid h-9 w-9 place-items-center rounded-full ${transaction.amountNgn < 0 ? 'bg-rose-50 text-rose-600' : 'bg-[#F5EBCC] text-[#A67C00]'}`}>
+                      {transaction.amountNgn < 0 ? <Banknote size={16} /> : <ArrowDownLeft size={16} />}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-800">Installment credit · 0.5%</p>
+                      <p className="text-xs font-semibold text-slate-800">{transaction.amountNgn < 0 ? 'Withdrawal (approved)' : 'Installment credit · 0.5%'}</p>
                       <p className="mt-1 text-[10px] text-slate-400">{formatDate(transaction.createdAt)}</p>
                     </div>
-                    <span className="text-sm font-bold text-[#A67C00]">+{formatSpecialBalance(transaction.amountNgn)}</span>
+                    <span className={`text-sm font-bold ${transaction.amountNgn < 0 ? 'text-rose-600' : 'text-[#A67C00]'}`}>
+                      {transaction.amountNgn < 0 ? '-' : '+'}{formatSpecialBalance(Math.abs(transaction.amountNgn))}
+                    </span>
                   </div>
                 ))}
               </div>

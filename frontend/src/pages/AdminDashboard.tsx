@@ -466,7 +466,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           ? { ...user, commissionBalanceNgn: (user.commissionBalanceNgn ?? 0) - entry.request.amountNgn }
           : user))
       }
-      showNotice(`${entry.request.type} withdrawal for ${entry.fullName} ${decision.toLowerCase()}.`)
+      showNotice(`${entry.request.type === 'SPECIAL_ACCOUNT' ? 'Special Account' : entry.request.type} withdrawal for ${entry.fullName} ${decision === 'RELEASED' ? 'approved and balance deducted' : 'rejected'}.`)
     } catch (issue) {
       showError(issue)
     } finally {
@@ -1073,11 +1073,12 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     <article key={entry.request.id} className="rounded-xl border border-slate-100 p-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div><h3 className="text-sm font-bold text-slate-800">{entry.fullName}</h3><p className="mt-1 text-xs text-slate-400">{entry.email} · {entry.role}</p></div>
-                        <span className="rounded-full bg-slate-100 px-3 py-1.5 text-[10px] font-bold text-slate-600">{entry.request.type}</span>
+                        <span className="rounded-full bg-slate-100 px-3 py-1.5 text-[10px] font-bold text-slate-600">{entry.request.type === 'SPECIAL_ACCOUNT' ? 'Special Account' : entry.request.type === 'CASH' ? 'Cash (Commission)' : entry.request.type}</span>
                       </div>
                       <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-3">
                         <InfoField label="Claim amount" value={formatNaira(entry.request.amountNgn)} />
                         {entry.request.type === 'ITEM' && <InfoField label="Selected item" value={entry.request.item ? `${entry.request.item.brand} ${entry.request.item.model}` : 'Not provided'} />}
+                        {entry.request.type === 'SPECIAL_ACCOUNT' && <InfoField label="Funds source" value="Shared Special Account balance" />}
                         <InfoField label="Bank account" value={entry.customerProfile?.bankAccountNumber ?? 'Not provided'} />
                         <InfoField label="Account name" value={entry.customerProfile?.bankAccountName ?? 'Not provided'} />
                         <InfoField label="Bank" value={entry.customerProfile?.bankName ?? 'Not provided'} />

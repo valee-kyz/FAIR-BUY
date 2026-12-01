@@ -152,7 +152,7 @@ export default function Dashboard({
   const [monthlyReceipt, setMonthlyReceipt] = useState<File | null>(null)
   const [monthlySenderName, setMonthlySenderName] = useState('')
   const [monthlyReference, setMonthlyReference] = useState('')
-  const [withdrawalType, setWithdrawalType] = useState<'ITEM' | 'CASH'>('ITEM')
+  const [withdrawalType, setWithdrawalType] = useState<'ITEM' | 'CASH' | 'SPECIAL_ACCOUNT'>(user.role === 'AGENT' ? 'CASH' : 'ITEM')
   const [withdrawalItemId, setWithdrawalItemId] = useState('')
   const [withdrawalAmount, setWithdrawalAmount] = useState('')
   const [payoutAmount, setPayoutAmount] = useState('')
@@ -507,6 +507,10 @@ export default function Dashboard({
     }
     if (withdrawalType === 'CASH' && amountNgn > availableCommissionNgn) {
       setError('Insufficient balance. You can claim up to ' + formatNaira(availableCommissionNgn) + '.')
+      return
+    }
+    if (withdrawalType === 'SPECIAL_ACCOUNT' && user.specialAccountUnlocked === false) {
+      setError('Unlock the Special Account with your access code before requesting a withdrawal.')
       return
     }
     setBusy(true)
@@ -1397,17 +1401,20 @@ export default function Dashboard({
               {tab === 'Wallet' && (
               <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
                 <h2 className="text-base font-semibold text-slate-900">Withdrawal / Claim</h2>
-                <p className="mt-1 text-xs leading-5 text-slate-500">Submit an item or cash claim for Admin review. Your registered bank details are shared with the review team.</p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">{isAgent
+                  ? 'Agent and marketer accounts withdraw their earned commission as cash. Admin reviews every request before payment.'
+                  : 'Submit an item or cash claim for Admin review. Your registered bank details are shared with the review team.'}</p>
                 <form onSubmit={submitWithdrawal} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
                   <label className="block text-xs font-semibold text-slate-700">
                     Withdrawal type
                     <select value={withdrawalType} onChange={(event) => {
-                      const nextType = event.target.value as 'ITEM' | 'CASH'
+                      const nextType = event.target.value as 'ITEM' | 'CASH' | 'SPECIAL_ACCOUNT'
                       setWithdrawalType(nextType)
                       if (nextType === 'CASH') setWithdrawalItemId('')
                     }} className="form-control mt-2">
-                      <option value="ITEM">Item Withdrawal</option>
-                      <option value="CASH">Cash Withdrawal</option>
+                      {isAgent ? <option value="CASH">Cash Withdrawal (Commission)</option> : <option value="ITEM">Item Withdrawal</option>}
+                      {!isAgent && <option value="CASH">Cash Withdrawal</option>}
+                      {!isAgent && <option value="SPECIAL_ACCOUNT">Special Account Withdrawal</option>}
                     </select>
                   </label>
                   {withdrawalType === 'ITEM' && (
@@ -1432,13 +1439,19 @@ export default function Dashboard({
                       busy ||
                       !approved ||
                       (withdrawalType === 'ITEM' && !withdrawalItemId) ||
-                      (withdrawalType === 'CASH' && (!Number(withdrawalAmount) || Number(withdrawalAmount) > availableCommissionNgn))
+                      (withdrawalType === 'CASH' && (!Number(withdrawalAmount) || Number(withdrawalAmount) > availableCommissionNgn || availableCommissionNgn <= 0))
                     }
                     className="primary-button"
                   >
-                    <Banknote size={15} /> Claim
+                    <Banknote size={15} /> {withdrawalType === 'CASH' && availableCommissionNgn <= 0 ? 'Insufficient balance' : 'Claim'}
                   </button>
                 </form>
+                {isAgent && availableCommissionNgn <= 0 && (
+                  <p className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+                    Insufficient balance. Your commission balance is {formatNaira(user.commissionBalanceNgn ?? 0)}
+                    {pendingPayoutNgn > 0 ? ` with ${formatNaira(pendingPayoutNgn)} awaiting Admin review.` : '.'}
+                  </p>
+                )}
                 {withdrawalRequests.length > 0 && (
                   <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
                     {withdrawalRequests.map((request) => (

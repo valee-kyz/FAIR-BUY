@@ -1050,13 +1050,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/withdrawals' && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
+      const { data: user } = await db
+        .from('users')
+        .select('activation_status, monthly_charge_due_at, special_account_unlocked')
+        .eq('id', claims.userId)
+        .maybeSingle()
+      if (!user) return fail('Authentication required.', 401)
       if (claims.role !== 'ADMIN') {
-        const { data: user } = await db
-          .from('users')
-          .select('activation_status, monthly_charge_due_at')
-          .eq('id', claims.userId)
-          .maybeSingle()
-        if (!user) return fail('Authentication required.', 401)
         if (user.activation_status !== 'APPROVED') {
           return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
         }
@@ -1065,8 +1065,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
       }
       const body = await req.json() as { type?: string; amountNgn?: number; catalogItemId?: string | null }
-      if (!['ITEM', 'CASH'].includes(body.type ?? '') || typeof body.amountNgn !== 'number' || !Number.isInteger(body.amountNgn) || body.amountNgn <= 0 || body.amountNgn > 100_000_000) {
-        return fail('Choose item or cash withdrawal and enter a valid amount.', 400)
+      if (!['ITEM', 'CASH', 'SPECIAL_ACCOUNT'].includes(body.type ?? '') || typeof body.amountNgn !== 'number' || !Number.isInteger(body.amountNgn) || body.amountNgn <= 0 || body.amountNgn > 100_000_000) {
+        return fail('Choose a withdrawal type and enter a valid amount.', 400)
+      }
+      if (body.type === 'CASH' && claims.role !== 'AGENT') {
+        return fail('Cash withdrawals from commission are only available to agent and marketer accounts.', 403)
       }
       if (body.type === 'CASH') {
         const { data: cashUser, error: cashError } = await db
@@ -1076,16 +1079,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .maybeSingle()
         if (cashError) throw cashError
         if (!cashUser) return fail('Authentication required.', 401)
-        let available = 0
-        if (cashUser.role === 'AGENT') {
-          const pendingRows = await db
-            .from('withdrawal_requests')
-            .select('amount_ngn')
-            .eq('user_id', claims.userId)
-            .eq('status', 'PENDING')
-          const pendingTotal = (pendingRows.data ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
-          available = Math.max(0, Number(cashUser.commission_balance_ngn ?? 0) - pendingTotal)
+        const pendingRows = await db
+          .from('withdrawal_requests')
+          .select('amount_ngn')
+          .eq('user_id', claims.userId)
+          .eq('status', 'PENDING')
+        const pendingTotal = (pendingRows.data ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
+        const available = Math.max(0, Number(cashUser.commission_balance_ngn ?? 0) - pendingTotal)
+        if (Number(body.amountNgn) > available) {
+          return fail('Insufficient balance. You can claim up to ₦' + available.toLocaleString('en-NG') + '.', 400)
         }
+      }
+      if (body.type === 'SPECIAL_ACCOUNT') {
+        if (!user.special_account_unlocked) {
+          return fail('Unlock the Special Account with a valid access code before requesting a withdrawal.', 403)
+        }
+        const { data: allTx, error: txError } = await db
+          .from('special_account_transactions')
+          .select('amount_ngn')
+        if (txError) throw txError
+        const sharedBalance = (allTx ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
+        const pendingRows = await db
+          .from('withdrawal_requests')
+          .select('amount_ngn')
+          .eq('type', 'SPECIAL_ACCOUNT')
+          .eq('status', 'PENDING')
+        const pendingTotal = (pendingRows.data ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
+        const available = Math.max(0, sharedBalance - pendingTotal)
         if (Number(body.amountNgn) > available) {
           return fail('Insufficient balance. You can claim up to ₦' + available.toLocaleString('en-NG') + '.', 400)
         }
@@ -1381,7 +1401,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!request || request.status !== 'PENDING') return fail('Pending withdrawal request not found.', 404)
       const { data: user } = await db
         .from('users')
-        .select('role, commission_balance_ngn, email, full_name')
+        .select('role, commission_balance_ngn, email, full_name, special_account_unlocked')
         .eq('id', request.user_id)
         .maybeSingle()
       const { error: updateError } = await db
@@ -1389,14 +1409,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
         .eq('id', request.id)
       if (updateError) throw updateError
-      if (body.decision === 'RELEASED') {
-        if (user?.role === 'AGENT') {
-          const { error: balanceError } = await db
-            .from('users')
-            .update({ commission_balance_ngn: Math.max(0, Number(user.commission_balance_ngn ?? 0) - Number(request.amount_ngn)) })
-            .eq('id', request.user_id)
-          if (balanceError) throw balanceError
-        }
+      if (body.decision === 'RELEASED' && request.type === 'SPECIAL_ACCOUNT') {
+        const { error: txError } = await db.from('special_account_transactions').insert({
+          id: uuid(),
+          user_id: request.user_id,
+          installment_remittance_id: null,
+          type: 'WITHDRAWAL',
+          amount_ngn: -Number(request.amount_ngn),
+          created_at: nowIso(),
+        })
+        if (txError) throw txError
+      }
+      if (body.decision === 'RELEASED' && user?.role === 'AGENT' && request.type === 'CASH') {
+        const { error: balanceError } = await db
+          .from('users')
+          .update({ commission_balance_ngn: Math.max(0, Number(user.commission_balance_ngn ?? 0) - Number(request.amount_ngn)) })
+          .eq('id', request.user_id)
+        if (balanceError) throw balanceError
       }
       try {
         const released = body.decision === 'RELEASED'

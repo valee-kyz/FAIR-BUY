@@ -155,7 +155,7 @@ export type MonthlyPayment = ActivationPayment
 export interface WithdrawalRequest {
   id: string
   userId: string
-  type: 'ITEM' | 'CASH'
+  type: 'ITEM' | 'CASH' | 'SPECIAL_ACCOUNT'
   catalogItemId: string | null
   item: CatalogItem | null
   amountNgn: number
