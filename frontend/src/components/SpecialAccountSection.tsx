@@ -68,7 +68,7 @@ export default function SpecialAccountSection({ token }: { token: string }) {
         <div>
           <h2 className="text-base font-semibold text-slate-900">Special Account</h2>
           <p className="mt-1 text-sm leading-6 text-slate-500">
-            Earn 0.5% credit on each confirmed installment payment. Your access stays unlocked after your first valid PIN.
+            One shared Special Account for the whole platform. Every confirmed installment payment adds a 0.5% credit to this single balance. Your access stays unlocked after your first valid code.
           </p>
         </div>
       </div>
@@ -80,10 +80,10 @@ export default function SpecialAccountSection({ token }: { token: string }) {
       ) : account.unlocked ? (
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
           <div className="rounded-2xl bg-[#0B2545] p-5 text-white">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#F0E3B8]/70">Available credit</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#F0E3B8]/70">Shared balance</p>
             <p className="mt-2 text-3xl font-semibold tracking-tight">{formatSpecialBalance(account.balanceNgn)}</p>
             <p className="mt-3 flex items-center gap-2 text-xs text-[#F0E3B8]/75">
-              <LockKeyhole size={14} /> Permanently unlocked for your account
+              <LockKeyhole size={14} /> Unlocked — viewable from any account
             </p>
           </div>
           <div>
@@ -128,7 +128,7 @@ export default function SpecialAccountSection({ token }: { token: string }) {
               aria-describedby="special-account-pin-help"
             />
           </div>
-          <p id="special-account-pin-help" className="mt-2 text-xs text-slate-500">Enter the unique PIN assigned to your account by an administrator.</p>
+          <p id="special-account-pin-help" className="mt-2 text-xs text-slate-500">Enter the platform access code issued by an administrator. All users see the same shared balance.</p>
           <button type="submit" disabled={busy || pin.length !== 6} className="primary-button mt-4">
             {busy ? 'Unlocking…' : 'Unlock Special Account'}
           </button>

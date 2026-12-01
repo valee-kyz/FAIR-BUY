@@ -1482,7 +1482,7 @@ export default function Dashboard({
                       icon={Banknote}
                       label="Total earnings"
                       value={formatNaira(totalEarnedNgn)}
-                      footnote="2.5% of every approved plan"
+                      footnote="2% of every repayment"
                       tone="blue"
                     />
                     <SummaryCard
@@ -1497,7 +1497,7 @@ export default function Dashboard({
                     <div className="mb-4">
                       <h2 className="text-lg font-semibold tracking-tight text-slate-900">Commission payout</h2>
                       <p className="mt-1 text-xs leading-5 text-slate-500">
-                        Request your earned 2.5% commission as a cash payout. Admin reviews and releases the payment to your registered bank account.
+                        Request your earned 2% commission as a cash payout. Admin reviews and releases the payment to your registered bank account.
                       </p>
                     </div>
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5EBCC] px-4 py-3">
@@ -1670,7 +1670,7 @@ export default function Dashboard({
                   <div className="mb-4">
                     <h2 className="text-lg font-semibold tracking-tight text-slate-900">Commission history</h2>
                     <p className="mt-1 text-xs leading-5 text-slate-500">
-                      2.5% of each approved plan amount from customers using your code.
+                      2% of each repayment made by customers using your code.
                     </p>
                   </div>
                   {agentCommissions.length ? (
@@ -1682,7 +1682,7 @@ export default function Dashboard({
                           </span>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold text-slate-800">{commission.customerName}</p>
-                            <p className="mt-1 text-xs text-slate-400">{formatDate(commission.createdAt)} · 2.5% commission</p>
+                            <p className="mt-1 text-xs text-slate-400">{formatDate(commission.createdAt)} · 2% commission</p>
                           </div>
                           <span className="text-sm font-bold text-[#A67C00]">+{formatNaira(commission.amountNgn)}</span>
                         </div>

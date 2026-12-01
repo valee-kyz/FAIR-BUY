@@ -42,7 +42,7 @@ function nowIso(): string {
 }
 
 const SPECIAL_ACCOUNT_CREDIT_RATE = 0.005
-const AGENT_COMMISSION_RATE = 0.025
+const AGENT_COMMISSION_RATE = 0.02
 
 const pinLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const pinDigits = '0123456789'
@@ -59,12 +59,6 @@ function calculateInstallmentCredit(amountNgn: number): number {
 
 function calculateAgentPlanCommission(planAmountNgn: number): number {
   return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
-}
-
-// Rewards anchor to the pure item amount, never the 5% plan surcharge. Pass any
-// surcharged total or payment and get back its base item portion (pro-rata).
-function baseItemAmount(surchargedNgn: number): number {
-  return Math.round((surchargedNgn / 1.05) * 100) / 100
 }
 
 const canonicalBrands = [
@@ -633,7 +627,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!claims) return fail('Authentication required.', 401)
       const { data: user } = await db
         .from('users')
-        .select('special_account_unlocked, special_account_balance_ngn')
+        .select('special_account_unlocked')
         .eq('id', claims.userId)
         .maybeSingle()
       if (!user) return fail('User account not found.', 404)
@@ -643,13 +637,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { data: transactions, error } = await db
         .from('special_account_transactions')
         .select('*')
-        .eq('user_id', claims.userId)
         .order('created_at', { ascending: false })
       if (error) throw error
+      const rows = transactions ?? []
       return json({
         unlocked: true,
-        balanceNgn: Number(user.special_account_balance_ngn),
-        transactions: (transactions ?? []).map((row: Record<string, unknown>) => ({
+        balanceNgn: rows.reduce((total: number, row: Record<string, unknown>) => total + Number(row.amount_ngn), 0),
+        transactions: rows.map((row: Record<string, unknown>) => ({
           id: row.id,
           userId: row.user_id,
           installmentRemittanceId: row.installment_remittance_id,
@@ -677,13 +671,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .from('special_account_pins')
         .select('id')
         .eq('pin', pin)
-        .eq('assigned_user_id', claims.userId)
         .is('redeemed_at', null)
         .is('revoked_at', null)
         .maybeSingle()
       if (pinError) throw pinError
       if (!matchedPin) {
-        return fail('This PIN is invalid, revoked, already used, or assigned to another account.', 400)
+        return fail('This access code is invalid, revoked, or already used.', 400)
       }
       const { error: redeemError } = await db
         .from('special_account_pins')
@@ -1592,7 +1585,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const reviewedAt = nowIso()
       const planId = uuid()
       const firstRemittanceId = uuid()
-      const commissionNgn = agent && item ? calculateAgentPlanCommission(item.price_ngn) : 0
+      const commissionNgn = agent && item ? calculateAgentPlanCommission(request.amount_per_period_ngn) : 0
       const { error: updateError } = await db
         .from('plan_requests')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: reviewedAt })
@@ -1624,14 +1617,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         })
         if (remittanceError) throw remittanceError
         const specialAccountCreditNgn = item
-          ? calculateInstallmentCredit(baseItemAmount(request.amount_per_period_ngn))
+          ? calculateInstallmentCredit(request.amount_per_period_ngn)
           : 0
         if (specialAccountCreditNgn > 0) {
-          const { data: current } = await db
-            .from('users')
-            .select('special_account_balance_ngn')
-            .eq('id', request.user_id)
-            .maybeSingle()
           const { error: txError } = await db.from('special_account_transactions').insert({
             id: uuid(),
             user_id: request.user_id,
@@ -1640,11 +1628,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
             created_at: reviewedAt,
           })
           if (txError) throw txError
-          const { error: balanceError } = await db
-            .from('users')
-            .update({ special_account_balance_ngn: Number(current?.special_account_balance_ngn ?? 0) + specialAccountCreditNgn })
-            .eq('id', request.user_id)
-          if (balanceError) throw balanceError
         }
         if (agent && item && commissionNgn > 0) {
           const { data: agentUser } = await db
@@ -1911,7 +1894,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!plan || plan.status !== 'ACTIVE') return fail('This installment plan is no longer active.', 409)
       const amountRemittedNgn = plan.amount_remitted_ngn + remittance.amount_ngn
       const periodsPaid = Math.min(plan.total_periods, Math.ceil(amountRemittedNgn / Number(plan.amount_per_period_ngn)))
-      const specialAccountCreditNgn = calculateInstallmentCredit(baseItemAmount(remittance.amount_ngn))
+      const specialAccountCreditNgn = calculateInstallmentCredit(remittance.amount_ngn)
       const { error: confirmError } = await db
         .from('installment_remittances')
         .update({ status: 'CONFIRMED' })
@@ -1941,11 +1924,38 @@ Deno.serve(async (req: Request): Promise<Response> => {
           created_at: nowIso(),
         })
         if (txError) throw txError
-        const { error: balanceError } = await db
+      }
+      const { data: profile } = await db
+        .from('customer_profiles')
+        .select('agent_marketer_code')
+        .eq('user_id', plan.user_id)
+        .maybeSingle()
+      if (profile?.agent_marketer_code && profile.agent_marketer_code !== '0000') {
+        const { data: agent } = await db
           .from('users')
-          .update({ special_account_balance_ngn: Number(current?.special_account_balance_ngn ?? 0) + specialAccountCreditNgn })
-          .eq('id', plan.user_id)
-        if (balanceError) throw balanceError
+          .select('id, role, commission_balance_ngn')
+          .eq('agent_code', profile.agent_marketer_code)
+          .eq('role', 'AGENT')
+          .maybeSingle()
+        if (agent) {
+          const agentCommissionNgn = calculateAgentPlanCommission(remittance.amount_ngn)
+          if (agentCommissionNgn > 0) {
+            const { error: commissionError } = await db.from('agent_commissions').insert({
+              id: uuid(),
+              agent_id: agent.id,
+              user_id: plan.user_id,
+              installment_remittance_id: remittance.id,
+              amount_ngn: agentCommissionNgn,
+              created_at: nowIso(),
+            })
+            if (commissionError) throw commissionError
+            const { error: agentBalanceError } = await db
+              .from('users')
+              .update({ commission_balance_ngn: Number(agent.commission_balance_ngn ?? 0) + agentCommissionNgn })
+              .eq('id', agent.id)
+            if (agentBalanceError) throw agentBalanceError
+          }
+        }
       }
       let issuedToken: number | null = null
       if (remittance.token_requested) {
