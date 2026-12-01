@@ -40,7 +40,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { api, formatDate, formatNaira, safeDate, validateReceipt } from '../lib/api'
+import { api, formatDate, formatDateTime, formatNaira, safeDate, validateReceipt } from '../lib/api'
 import SpecialAccountSection from '../components/SpecialAccountSection'
 import ReceiptInput from '../components/ReceiptInput'
 import CatalogImage from '../components/CatalogImage'
@@ -193,7 +193,6 @@ export default function Dashboard({
   const [notifOpen, setNotifOpen] = useState(false)
   const [submittedSearch, setSubmittedSearch] = useState('')
   const [breakdownPlan, setBreakdownPlan] = useState<InstallmentPlan | null>(null)
-  const [remitUnits, setRemitUnits] = useState(1)
   const [remitTokenRequest, setRemitTokenRequest] = useState(false)
 
   const unreadCount = notifications.filter((item) => !item.readAt).length
@@ -577,7 +576,7 @@ export default function Dashboard({
       setError(remittanceReceiptProblem)
       return
     }
-    const amount = remittancePlan.amountPerPeriodNgn * Math.max(1, remitUnits)
+    const amount = remittancePlan.amountPerPeriodNgn
     setBusy(true)
     setError('')
     const form = new FormData()
@@ -599,7 +598,6 @@ export default function Dashboard({
       )
       setRemittancePlan(null)
       setRemittanceReceipt(null)
-      setRemitUnits(1)
       setRemitTokenRequest(false)
       setNotice(
         remitTokenRequest
@@ -1077,7 +1075,7 @@ export default function Dashboard({
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-bold text-slate-800">
-                            {plan.item.brand} {plan.item.model}
+                            {plan.item ? `${plan.item.brand} ${plan.item.model}` : 'your installment plan'}
                           </span>
                           <span className="mt-0.5 block text-[10px] text-slate-400">
                             Plan {plan.id.slice(0, 8).toUpperCase()} · {formatNaira(remittance.amountNgn)} ·{' '}
@@ -1461,7 +1459,7 @@ export default function Dashboard({
                       icon={Banknote}
                       label="Total earnings"
                       value={formatNaira(totalEarnedNgn)}
-                      footnote="2% of every approved plan"
+                      footnote="2.5% of every approved plan"
                       tone="blue"
                     />
                     <SummaryCard
@@ -1476,7 +1474,7 @@ export default function Dashboard({
                     <div className="mb-4">
                       <h2 className="text-lg font-semibold tracking-tight text-slate-900">Commission payout</h2>
                       <p className="mt-1 text-xs leading-5 text-slate-500">
-                        Request your earned 2% commission as a cash payout. Admin reviews and releases the payment to your registered bank account.
+                        Request your earned 2.5% commission as a cash payout. Admin reviews and releases the payment to your registered bank account.
                       </p>
                     </div>
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5EBCC] px-4 py-3">
@@ -1630,7 +1628,7 @@ export default function Dashboard({
                   <div className="mb-4">
                     <h2 className="text-lg font-semibold tracking-tight text-slate-900">Commission history</h2>
                     <p className="mt-1 text-xs leading-5 text-slate-500">
-                      2% of each approved plan amount from customers using your code.
+                      2.5% of each approved plan amount from customers using your code.
                     </p>
                   </div>
                   {agentCommissions.length ? (
@@ -1642,7 +1640,7 @@ export default function Dashboard({
                           </span>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold text-slate-800">{commission.customerName}</p>
-                            <p className="mt-1 text-xs text-slate-400">{formatDate(commission.createdAt)} · 2% commission</p>
+                            <p className="mt-1 text-xs text-slate-400">{formatDate(commission.createdAt)} · 2.5% commission</p>
                           </div>
                           <span className="text-sm font-bold text-[#A67C00]">+{formatNaira(commission.amountNgn)}</span>
                         </div>
@@ -1949,10 +1947,20 @@ export default function Dashboard({
       )}
 
       {remittancePlan && remittanceInfo && (
-        <Modal title="Make a payment" onClose={() => { setRemittancePlan(null); setRemitUnits(1); setRemitTokenRequest(false) }}>
+        <Modal title="Make a payment" onClose={() => { setRemittancePlan(null); setRemitTokenRequest(false) }}>
           <p className="mb-4 text-sm leading-6 text-slate-500">
-            Submit your payment receipt for <strong>{remittancePlan.item.brand} {remittancePlan.item.model}</strong>.
+            Submit your payment receipt for <strong>{remittancePlan.item ? `${remittancePlan.item.brand} ${remittancePlan.item.model}` : 'your installment plan'}</strong>.
           </p>
+          {bank ? (
+            <div className="mb-4 rounded-xl border border-slate-200 p-4">
+              <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Pay Gastine Supa Trade Limited</p>
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div><dt className="text-[10px] text-slate-400">Account name</dt><dd className="mt-1 text-sm font-bold text-slate-800">{bank.accountName}</dd></div>
+                <div><dt className="text-[10px] text-slate-400">Bank</dt><dd className="mt-1 text-sm font-bold text-slate-800">{bank.bankName}</dd></div>
+                <div className="sm:col-span-2"><dt className="text-[10px] text-slate-400">Account number</dt><dd className="mt-1 flex items-center justify-between gap-2 text-sm font-bold text-slate-900">{bank.accountNumber}<button type="button" onClick={() => void copy(bank.accountNumber)} className="rounded-lg bg-slate-100 px-3 py-2 text-xs">Copy</button></dd></div>
+              </dl>
+            </div>
+          ) : <p role="alert" className="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">Company payment details could not be loaded. Please contact Fair Buy before making a payment.</p>}
           <dl className="mb-4 space-y-1.5 rounded-xl bg-[#F5EBCC] px-4 py-3 text-xs">
             <div className="flex justify-between"><dt className="text-slate-500">Remaining balance</dt><dd className="font-semibold text-slate-700">{formatNaira(remittanceInfo.remaining)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500">Per payment</dt><dd className="font-semibold text-slate-700">{formatNaira(remittanceInfo.unit)}</dd></div>
@@ -1960,27 +1968,40 @@ export default function Dashboard({
               <div className="flex justify-between"><dt className="text-slate-500">Already under review</dt><dd className="font-semibold text-amber-700">{formatNaira(remittanceInfo.pendingTotal)}</dd></div>
             )}
           </dl>
+          {(() => {
+            const paidHistory = [...remittancePlan.remittances]
+              .sort((a, b) => safeDate(b.createdAt).getTime() - safeDate(a.createdAt).getTime())
+            return paidHistory.length > 0 ? (
+              <div className="mb-4">
+                <p className="mb-2 text-xs font-bold text-slate-700">Payments made</p>
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-100">
+                  {paidHistory.map((entry, index) => (
+                    <div key={entry.id} className={`flex items-center gap-3 px-3 py-2.5 text-xs ${index ? 'border-t border-slate-100' : ''}`}>
+                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${entry.status === 'CONFIRMED' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-amber-50 text-amber-600'}`}>
+                        {entry.status === 'CONFIRMED' ? <CheckCircle2 size={13} /> : <Clock3 size={13} />}
+                      </span>
+                      <span className="min-w-0 flex-1 text-[10px] text-slate-400">{formatDateTime(entry.createdAt)}</span>
+                      <span className="text-right">
+                        <span className="block font-bold text-slate-800">{formatNaira(entry.amountNgn)}</span>
+                        <span className={`text-[10px] ${entry.status === 'CONFIRMED' ? 'text-[#A67C00]' : 'text-amber-600'}`}>
+                          {entry.status === 'CONFIRMED' ? 'Confirmed' : 'Under review'}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="mb-4 text-xs text-slate-400">No payments have been made on this plan yet.</p>
+            )
+          })()}
           <form onSubmit={submitRemittance} className="space-y-4">
-            <label className="block text-sm font-semibold text-slate-700">
-              Number of payments (pay ahead)
-              <select
-                value={Math.min(remitUnits, remittanceInfo.maxUnits)}
-                onChange={(event) => setRemitUnits(Number(event.target.value))}
-                className="form-control mt-2"
-              >
-                {Array.from({ length: remittanceInfo.maxUnits }, (_, index) => index + 1).map((count) => (
-                  <option key={count} value={count}>
-                    {count} {count === 1 ? 'payment' : 'payments'} — {formatNaira(count * remittanceInfo.unit)}
-                  </option>
-                ))}
-              </select>
-            </label>
             <div className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-sm">
               <span className="font-medium text-slate-600">Total to pay now</span>
-              <span className="font-bold text-[#A67C00]">{formatNaira(Math.min(remitUnits, remittanceInfo.maxUnits) * remittanceInfo.unit)}</span>
+              <span className="font-bold text-[#A67C00]">{formatNaira(remittanceInfo.unit)}</span>
             </div>
             <p className="-mt-2 text-center text-[10px] text-slate-400">
-              Item portion {formatNaira(Math.round((Math.min(remitUnits, remittanceInfo.maxUnits) * remittanceInfo.unit / 1.05) * 100) / 100)} + 5% plan charge. Rewards are earned on the item portion.
+              Item portion {formatNaira(Math.round((remittanceInfo.unit / 1.05) * 100) / 100)} + 5% plan charge. Rewards are earned on the item portion.
             </p>
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#e3d5a1] bg-[#F5EBCC]/50 px-4 py-3 text-sm transition hover:bg-[#F5EBCC]">
               <input
@@ -1992,7 +2013,7 @@ export default function Dashboard({
               <span className="min-w-0">
                 <span className="block font-semibold text-slate-700">Request Token with this Payment</span>
                 <span className="mt-0.5 block text-xs font-normal leading-5 text-slate-500">
-                  Ask Admin to issue {Math.min(remitUnits, remittanceInfo.maxUnits)} token{Math.min(remitUnits, remittanceInfo.maxUnits) === 1 ? '' : 's'} when confirming this payment. The request is sent with your receipt.
+                  Ask Admin to issue 1 token when confirming this payment. The request is sent with your receipt.
                 </span>
               </span>
             </label>
@@ -2019,18 +2040,22 @@ export default function Dashboard({
         const remaining = Math.max(0, plan.totalPriceNgn - paidSoFar - pendingTotal)
         const maxUnits = Math.max(1, Math.min(Math.floor(remaining / unit), plan.totalPeriods - plan.periodsPaid))
         const history = [...plan.remittances].sort((a, b) => safeDate(b.createdAt).getTime() - safeDate(a.createdAt).getTime())
+        const itemBrand = plan.item?.brand ?? 'Fair Buy'
+        const itemModel = plan.item?.model ?? 'installment plan'
+        const itemCategory = plan.item?.category ?? ''
+        const itemImage = plan.item?.imageUrl ?? ''
         return (
           <Modal title="Plan breakdown" onClose={() => setBreakdownPlan(null)}>
             <div className="relative mb-5 overflow-hidden rounded-2xl border border-slate-100 bg-[#0B2545] p-4 text-white">
               <div className="flex items-start gap-4">
                 <span className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-white/10">
-                  {plan.item.imageUrl && (
-                    <CatalogImage path={plan.item.imageUrl} token={token} alt={`${plan.item.brand} ${plan.item.model}`} className="h-full w-full object-cover" />
+                  {itemImage && (
+                    <CatalogImage path={itemImage} token={token} alt={`${itemBrand} ${itemModel}`} className="h-full w-full object-cover" />
                   )}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#E3C05C]">{plan.item.brand} · {plan.item.category}</p>
-                  <p className="mt-1 truncate text-base font-semibold">{plan.item.model}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#E3C05C]">{itemBrand}{itemCategory ? ` · ${itemCategory}` : ''}</p>
+                  <p className="mt-1 truncate text-base font-semibold">{itemModel}</p>
                   <dl className="mt-2 space-y-1 text-[11px] text-[#c8d4e6]">
                     <div className="flex justify-between gap-4"><dt>Base price</dt><dd className="font-semibold text-white">{formatNaira(Math.round((plan.totalPriceNgn / 1.05) * 100) / 100)}</dd></div>
                     <div className="flex justify-between gap-4"><dt>Total plan amount</dt><dd className="font-bold text-[#E3C05C]">{formatNaira(plan.totalPriceNgn)}</dd></div>
@@ -2090,7 +2115,6 @@ export default function Dashboard({
                 type="button"
                 onClick={() => {
                   setBreakdownPlan(null)
-                  setRemitUnits(1)
                   setRemittancePlan(plan)
                 }}
                 className="primary-button mt-5 w-full"
@@ -2500,8 +2524,8 @@ function InstallmentCard({ plan, onRemit, onOpen }: { plan: InstallmentPlan; onR
             <Package size={20} />
           </span>
           <div>
-            <h3 className="text-sm font-bold text-slate-900">{plan.item.brand} {plan.item.model}</h3>
-            <p className="mt-1 text-xs text-slate-400">{plan.item.category} · {plan.frequency.toLowerCase()} plan</p>
+            <h3 className="text-sm font-bold text-slate-900">{plan.item ? `${plan.item.brand} ${plan.item.model}` : 'Installment plan'}</h3>
+            <p className="mt-1 text-xs text-slate-400">{plan.item ? `${plan.item.category} · ` : ''}{plan.frequency.toLowerCase()} plan</p>
           </div>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>
@@ -2555,7 +2579,7 @@ function RemittanceHistory({ plans }: { plans: InstallmentPlan[] }) {
     .flatMap((plan) =>
       plan.remittances.map((remittance) => ({
         ...remittance,
-        item: `${plan.item.brand} ${plan.item.model}`,
+        item: plan.item ? `${plan.item.brand} ${plan.item.model}` : 'Installment plan',
       })),
     )
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())

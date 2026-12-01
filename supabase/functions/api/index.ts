@@ -42,7 +42,7 @@ function nowIso(): string {
 }
 
 const SPECIAL_ACCOUNT_CREDIT_RATE = 0.005
-const AGENT_COMMISSION_RATE = 0.02
+const AGENT_COMMISSION_RATE = 0.025
 
 const pinLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const pinDigits = '0123456789'
@@ -1567,7 +1567,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const reviewedAt = nowIso()
       const planId = uuid()
       const firstRemittanceId = uuid()
-      const commissionNgn = agent ? calculateAgentPlanCommission(item.price_ngn) : 0
+      const commissionNgn = agent && item ? calculateAgentPlanCommission(item.price_ngn) : 0
       const { error: updateError } = await db
         .from('plan_requests')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: reviewedAt })
@@ -1598,7 +1598,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
           created_at: reviewedAt,
         })
         if (remittanceError) throw remittanceError
-        const specialAccountCreditNgn = calculateInstallmentCredit(baseItemAmount(request.amount_per_period_ngn))
+        const specialAccountCreditNgn = item
+          ? calculateInstallmentCredit(baseItemAmount(request.amount_per_period_ngn))
+          : 0
         if (specialAccountCreditNgn > 0) {
           const { data: current } = await db
             .from('users')
@@ -1619,7 +1621,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             .eq('id', request.user_id)
           if (balanceError) throw balanceError
         }
-        if (agent && commissionNgn > 0) {
+        if (agent && item && commissionNgn > 0) {
           const { data: agentUser } = await db
             .from('users')
             .select('commission_balance_ngn')

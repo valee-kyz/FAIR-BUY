@@ -148,3 +148,15 @@ export function formatDate(value: string): string {
     year: 'numeric',
   }).format(safeDate(value))
 }
+
+export function formatDateTime(value: string): string {
+  return new Intl.DateTimeFormat('en-NG', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(safeDate(value))
+}

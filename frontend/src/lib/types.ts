@@ -117,7 +117,7 @@ export interface InstallmentPlan {
   amountRemittedNgn: number
   status: 'ACTIVE' | 'COMPLETED'
   createdAt: string
-  item: CatalogItem
+  item: CatalogItem | null
   remittances: Remittance[]
 }
 
