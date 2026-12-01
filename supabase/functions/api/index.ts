@@ -1861,7 +1861,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
             remittance: mapRemittance(row),
             userId: plan.user_id,
             fullName: (plan.users as Record<string, unknown>).full_name,
-            model: (plan.catalog_items as Record<string, unknown>).model,
+            model: plan.catalog_items
+              ? String((plan.catalog_items as Record<string, unknown>).model ?? '')
+              : 'Unknown item',
           }
         }),
       })

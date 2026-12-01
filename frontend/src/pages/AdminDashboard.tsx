@@ -1020,7 +1020,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                   {planRequests.map((entry) => (
                     <article key={entry.request.id} className="rounded-xl border border-slate-100 p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <div><h3 className="text-sm font-bold text-slate-800">{entry.item.brand} {entry.item.model}</h3><p className="mt-1 text-xs text-slate-400">{entry.fullName} · {entry.email}</p></div>
+                        <div><h3 className="text-sm font-bold text-slate-800">{entry.item ? `${entry.item.brand} ${entry.item.model}` : 'Installment plan request'}</h3><p className="mt-1 text-xs text-slate-400">{entry.fullName} · {entry.email}</p></div>
                         <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${entry.request.status === 'APPROVED' ? 'bg-[#F5EBCC] text-[#A67C00]' : entry.request.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{entry.request.status}</span>
                       </div>
                       <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
