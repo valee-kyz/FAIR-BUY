@@ -9,7 +9,7 @@ export default defineConfig({
   // VITE_SUPABASE_* variables live one level up in the root .env.
   envDir: '..',
   build: {
-    outDir: '../dist',
+    outDir: 'dist',
     emptyOutDir: true,
   },
   server: {
