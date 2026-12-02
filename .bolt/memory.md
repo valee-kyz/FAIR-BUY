@@ -4,8 +4,9 @@
 
 - App with authentication: Sign In, Create Account, Admin sign-in flows.
 - Customer-facing user dashboard with tabbed sections (e.g., Overview/Shop, Wallet).
-- Wallet tab includes a token payment requests list and now also the Withdrawal / Claim section.
+- Wallet tab includes a token payment requests list and the Withdrawal / Claim section.
 - Frontend in `frontend/` using React/TSX; backend code exists but is out of scope for current UI fixes.
+- Intended to be deployed as a SPA on Netlify.
 
 ## Brand personality & voice
 
@@ -22,14 +23,16 @@
 
 ## Decisions, constraints & rationale
 
-- User constraint: do not touch components outside the Sign In / Create Account forms (earlier scope); later scope expanded to dashboard layout changes.
-- Key technical finding: shared `.form-control` rule lives outside any cascade layer, so it overrides Tailwind padding utilities. Direct padding (inline styles) was needed to reliably reserve space for the left icon.
-- File `frontend/.../AuthPage.tsx` uses Windows-style (CRLF) line endings; multi-line search/replace must be line-ending-aware.
-- Fixed missing `KeyRound` icon import that would have broken the build.
-- Withdrawal / Claim section (claim type, item picker, amount, claim button, submitted-claims list with statuses) moved unchanged from dashboard home/shop pages to the bottom of the Wallet tab. App builds cleanly after the move.
+- Standing user rule: surgical edits only; never rewrite, refactor, delete, or alter existing routes, components, schemas, styles, or unrelated code.
+- Earlier scope was auth forms only; later expanded to dashboard layout changes.
+- Shared `.form-control` rule lives outside any cascade layer, overriding Tailwind padding utilities; inline padding was needed to reliably reserve space for the left icon.
+- `AuthPage.tsx` uses CRLF line endings; multi-line search/replace must be line-ending-aware.
+- Withdrawal / Claim section moved unchanged from dashboard home/shop pages to the bottom of the Wallet tab; builds cleanly.
+- Netlify SPA setup: build output is `dist` at the project root (not `frontend/dist`); a `_redirects` file in the frontend's public folder with `/* /index.html 200` is copied into `dist`. `/assets/*` files are served directly since the redirect only applies to unmatched paths. Netlify should publish `dist` with build command `npm run build`.
+- Build verified exiting with code 0 after the Netlify change.
 
 ## Open questions & assumptions
 
-- Assumption: "workspace" in the user's request refers to the Wallet tab in the customer dashboard. User was told to flag if they meant a different location.
-- Pre-existing, unrelated build error in `SpecialAccountAdminSection.tsx`: it expects a `role` field on a member list type that doesn't define it. Left unfixed per scope; user may request a fix.
+- Pre-existing, unrelated build error in `SpecialAccountAdminSection.tsx`: expects a `role` field missing from the member list type. Left unfixed per scope; user may request a fix.
 - Assumption: inline/direct padding is acceptable over restructuring into a `flex items-center gap-3` wrapper.
+- Assumption: Netlify build command `npm run build` / publish dir `dist` as advised; user hasn't confirmed deployment yet.
