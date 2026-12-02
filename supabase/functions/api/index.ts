@@ -11,7 +11,41 @@ const corsHeaders = {
 
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
-const JWT_SECRET = Deno.env.get('JWT_SECRET') ?? 'fair-buy-portal-secret-key-change-me'
+const JWT_SECRET = Deno.env.get('JWT_SECRET')
+if (!JWT_SECRET) {
+  console.error('JWT_SECRET is not configured; refusing to issue or accept tokens with a fallback secret.')
+}
+const SPECIAL_ACCOUNT_CODE = (Deno.env.get('SPECIAL_ACCOUNT_CODE') ?? '').trim().toUpperCase()
+
+// ---------- brute-force protection ----------
+// Sliding-window attempt tracker keyed by bucket (IP + optional identifier).
+// Single-instance edge function: in-memory is sufficient and resets on redeploy.
+const attemptWindowMs = 15 * 60 * 1000
+const maxAttemptsPerWindow = 10
+const attemptLog = new Map<string, number[]>()
+
+function attemptKey(scope: string, req: Request, identifier?: string): string {
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
+  const id = identifier ? `:${identifier.toLowerCase()}` : ''
+  return `${scope}:${ip}${id}`
+}
+
+function isRateLimited(key: string): boolean {
+  const now = Date.now()
+  const recent = (attemptLog.get(key) ?? []).filter((ts) => now - ts < attemptWindowMs)
+  attemptLog.set(key, recent)
+  return recent.length >= maxAttemptsPerWindow
+}
+
+function recordAttempt(key: string): void {
+  const recent = attemptLog.get(key) ?? []
+  recent.push(Date.now())
+  attemptLog.set(key, recent)
+}
+
+function clearAttempts(key: string): void {
+  attemptLog.delete(key)
+}
 
 type UserRole = 'USER' | 'CUSTOMER' | 'AGENT' | 'ADMIN'
 type AuthClaims = { userId: string; role: UserRole }
@@ -22,10 +56,16 @@ function adminDb(): SupabaseClient {
 
 type Json = Record<string, unknown>
 
+const securityHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...corsHeaders, ...securityHeaders, 'Content-Type': 'application/json' },
   })
 }
 
@@ -579,9 +619,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .select('*')
         .or(`email.eq.${identifier},username.eq.${identifier}`)
         .maybeSingle()
+      const rateKey = attemptKey('login', req, identifier)
+      if (isRateLimited(rateKey)) {
+        return fail('Too many attempts. Please wait 15 minutes and try again.', 429)
+      }
       if (!user || !(await compare(password, user.password_hash))) {
+        recordAttempt(rateKey)
         return fail('Email/username or password is incorrect.', 401)
       }
+      clearAttempts(rateKey)
       if (adminOnly && user.role !== 'ADMIN') {
         return fail('This account does not have administrator access.', 403)
       }
@@ -684,22 +730,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle()
       if (!user) return fail('User account not found.', 404)
       if (user.special_account_unlocked) return json({ unlocked: true })
-      const { data: matchedPin, error: pinError } = await db
-        .from('special_account_pins')
-        .select('id')
-        .eq('pin', pin)
-        .is('redeemed_at', null)
-        .is('revoked_at', null)
-        .maybeSingle()
-      if (pinError) throw pinError
-      if (!matchedPin) {
+      const rateKey = attemptKey('unlock', req, claims.userId)
+      if (isRateLimited(rateKey)) {
+        return fail('Too many attempts. Please wait 15 minutes and try again.', 429)
+      }
+      let unlocked = false
+      if (SPECIAL_ACCOUNT_CODE && pin === SPECIAL_ACCOUNT_CODE) {
+        unlocked = true
+      } else {
+        // Claim one unused PIN atomically: check and redemption happen in the same
+        // statement, so two concurrent submissions can never share a code.
+        const { data: claimed, error: pinError } = await db
+          .from('special_account_pins')
+          .update({ redeemed_by_user_id: claims.userId, redeemed_at: nowIso() })
+          .eq('pin', pin)
+          .is('redeemed_at', null)
+          .is('revoked_at', null)
+          .select('id')
+          .maybeSingle()
+        if (pinError) throw pinError
+        unlocked = Boolean(claimed)
+      }
+      if (!unlocked) {
+        recordAttempt(rateKey)
         return fail('This access code is invalid, revoked, or already used.', 400)
       }
-      const { error: redeemError } = await db
-        .from('special_account_pins')
-        .update({ redeemed_by_user_id: claims.userId, redeemed_at: nowIso() })
-        .eq('id', matchedPin.id)
-      if (redeemError) throw redeemError
+      clearAttempts(rateKey)
       const { error: unlockError } = await db
         .from('users')
         .update({ special_account_unlocked: true })
@@ -709,7 +765,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // ---------- uploads ----------
-    const uploadMatch = path.match(/^\/uploads\/([\da-f-]{36}\.(jpg|png|webp))$/i)
+    const uploadMatch = path.match(/^\/uploads\/([\da-f-]{36}\.(jpg|png|webp|pdf))$/i)
     if (uploadMatch && req.method === 'GET') {
       if (!claims) return fail('Authentication required.', 401)
       const filename = uploadMatch[1]
@@ -769,10 +825,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
         'image/jpeg': '.jpg',
         'image/png': '.png',
         'image/webp': '.webp',
+        'application/pdf': '.pdf',
       }
       const extension = allowedTypes[file.type]
       if (!extension) {
-        return fail('Receipt must be a JPEG, PNG, or WebP image.', 400)
+        return fail('Receipt must be a JPEG, PNG, WebP image, or PDF.', 400)
       }
       const filename = `${uuid()}${extension}`
       const storagePath = `receipts/${filename}`
@@ -1195,8 +1252,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return fail('Enter a valid remittance amount and attach a receipt image.', 400)
       }
       if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
-      const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.type]
-      if (!extension) return fail('Receipt must be a JPEG, PNG, or WebP image.', 400)
+      const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' }[file.type]
+      if (!extension) return fail('Receipt must be a JPEG, PNG, WebP image, or PDF.', 400)
       const { data: plan } = await db.from('installment_plans').select('*').eq('id', planId).maybeSingle()
       if (!plan || (claims.role !== 'ADMIN' && plan.user_id !== claims.userId)) {
         return fail('Installment plan not found.', 404)
@@ -1292,15 +1349,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { decision?: string }
       if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject.', 400)
       const id = path.split('/').pop()!
-      const { data: payment } = await db.from('activation_payments').select('*').eq('id', id).maybeSingle()
-      if (!payment || payment.status !== 'PENDING') return fail('Pending activation receipt not found.', 404)
       const firstMonthlyDueAt = new Date()
       firstMonthlyDueAt.setMonth(firstMonthlyDueAt.getMonth() + 1)
-      const { error: updateError } = await db
+      // Idempotent claim: only the admin whose update flips PENDING earns the decision,
+      // so double-submitting or racing this route cannot double-apply the outcome.
+      const { data: claimedPayment, error: updateError } = await db
         .from('activation_payments')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
-        .eq('id', payment.id)
+        .eq('id', id)
+        .eq('status', 'PENDING')
+        .select()
+        .maybeSingle()
       if (updateError) throw updateError
+      if (!claimedPayment) return fail('Pending activation receipt not found.', 404)
+      const payment = claimedPayment
       const { error: userError } = await db
         .from('users')
         .update({
@@ -1341,28 +1403,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { decision?: string }
       if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this monthly payment.', 400)
       const id = path.split('/').pop()!
-      const { data: payment } = await db.from('monthly_payments').select('*').eq('id', id).maybeSingle()
-      if (!payment || payment.status !== 'PENDING') return fail('Pending monthly payment not found.', 404)
-      const { data: user } = await db
-        .from('users')
-        .select('monthly_charge_due_at')
-        .eq('id', payment.user_id)
-        .maybeSingle()
-      if (!user) return fail('The account for this payment no longer exists.', 404)
       let nextDueAt: string | null = null
       if (body.decision === 'APPROVED') {
-        const base = user.monthly_charge_due_at ? new Date(user.monthly_charge_due_at) : new Date()
+        const { data: dueUser } = await db
+          .from('users')
+          .select('monthly_charge_due_at')
+          .eq('id', (await db.from('monthly_payments').select('user_id').eq('id', id).maybeSingle()).data?.user_id ?? '')
+          .maybeSingle()
+        const base = dueUser?.monthly_charge_due_at ? new Date(dueUser.monthly_charge_due_at) : new Date()
         if (base < new Date()) nextDueAt = new Date().toISOString()
         else nextDueAt = base.toISOString()
         const date = new Date(nextDueAt)
         date.setMonth(date.getMonth() + 1)
         nextDueAt = date.toISOString()
       }
-      const { error: updateError } = await db
+      // Idempotent claim: the status flip to a decided value happens exactly once.
+      const { data: payment, error: updateError } = await db
         .from('monthly_payments')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
-        .eq('id', payment.id)
+        .eq('id', id)
+        .eq('status', 'PENDING')
+        .select()
+        .maybeSingle()
       if (updateError) throw updateError
+      if (!payment) return fail('Pending monthly payment not found.', 404)
       if (nextDueAt) {
         const { error: userUpdateError } = await db
           .from('users')
@@ -1414,18 +1478,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { decision?: string }
       if (!['RELEASED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose release or reject for this withdrawal request.', 400)
       const id = path.split('/').pop()!
-      const { data: request } = await db.from('withdrawal_requests').select('*').eq('id', id).maybeSingle()
-      if (!request || request.status !== 'PENDING') return fail('Pending withdrawal request not found.', 404)
-      const { data: user } = await db
-        .from('users')
-        .select('role, commission_balance_ngn, email, full_name, special_account_unlocked')
-        .eq('id', request.user_id)
-        .maybeSingle()
-      const { error: updateError } = await db
+      // Idempotent claim: flip PENDING to the decision first; only the admin whose
+      // update matches wins, so a double-submit can never release money twice.
+      const { data: request, error: claimError } = await db
         .from('withdrawal_requests')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
-        .eq('id', request.id)
-      if (updateError) throw updateError
+        .eq('id', id)
+        .eq('status', 'PENDING')
+        .select()
+        .maybeSingle()
+      if (claimError) throw claimError
+      if (!request) return fail('Pending withdrawal request not found.', 404)
+      const { data: user } = await db
+        .from('users')
+        .select('role, email, full_name, special_account_unlocked')
+        .eq('id', request.user_id)
+        .maybeSingle()
       if (body.decision === 'RELEASED' && request.type === 'SPECIAL_ACCOUNT') {
         const { error: txError } = await db.from('special_account_transactions').insert({
           id: uuid(),
@@ -1438,11 +1506,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (txError) throw txError
       }
       if (body.decision === 'RELEASED' && user?.role === 'AGENT' && request.type === 'CASH') {
-        const { error: balanceError } = await db
-          .from('users')
-          .update({ commission_balance_ngn: Math.max(0, Number(user.commission_balance_ngn ?? 0) - Number(request.amount_ngn)) })
-          .eq('id', request.user_id)
+        // Atomic guarded deduction: the WHERE clause refuses to overdraw the balance.
+        const { data: deducted, error: balanceError } = await db
+          .rpc('deduct_commission_balance', { p_user_id: request.user_id, p_amount: Number(request.amount_ngn) })
         if (balanceError) throw balanceError
+        if (deducted === false) {
+          return fail('The commission balance no longer covers this payout. Reject it or release a smaller amount.', 409)
+        }
       }
       try {
         const released = body.decision === 'RELEASED'
@@ -1543,13 +1613,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const body = await req.json() as { decision?: string }
       if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this token payment.', 400)
       const id = path.split('/').pop()!
-      const { data: payment } = await db.from('token_payments').select('*').eq('id', id).maybeSingle()
-      if (!payment || payment.status !== 'PENDING') return fail('Pending token payment not found.', 404)
-      const { error: updateError } = await db
+      // Idempotent claim: only the admin whose update flips PENDING credits the tokens.
+      const { data: payment, error: claimError } = await db
         .from('token_payments')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
-        .eq('id', payment.id)
-      if (updateError) throw updateError
+        .eq('id', id)
+        .eq('status', 'PENDING')
+        .select()
+        .maybeSingle()
+      if (claimError) throw claimError
+      if (!payment) return fail('Pending token payment not found.', 404)
       if (body.decision === 'APPROVED') {
         const { error: txError } = await db.from('token_transactions').insert({
           id: uuid(),
@@ -1560,15 +1633,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
           created_at: nowIso(),
         })
         if (txError) throw txError
-        const { data: current } = await db
-          .from('users')
-          .select('token_balance')
-          .eq('id', payment.user_id)
-          .maybeSingle()
         const { error: balanceError } = await db
-          .from('users')
-          .update({ token_balance: Number(current?.token_balance ?? 0) + payment.tokens_purchased })
-          .eq('id', payment.user_id)
+          .rpc('credit_token_balance', { p_user_id: payment.user_id, p_tokens: payment.tokens_purchased })
         if (balanceError) throw balanceError
       }
       const { data: refreshed } = await db.from('users').select('*').eq('id', payment.user_id).maybeSingle()
@@ -1632,12 +1698,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const planId = uuid()
       const firstRemittanceId = uuid()
       const commissionNgn = agent && item ? calculateAgentPlanCommission(request.amount_per_period_ngn) : 0
-      const { error: updateError } = await db
+      const { data: claimedRequest, error: updateError } = await db
         .from('plan_requests')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: reviewedAt })
         .eq('id', request.id)
         .eq('status', 'PENDING')
+        .select()
+        .maybeSingle()
       if (updateError) throw updateError
+      if (!claimedRequest) return fail('Pending plan request not found.', 404)
       if (body.decision === 'APPROVED' && item) {
         const { error: planError } = await db.from('installment_plans').insert({
           id: planId,
@@ -1691,9 +1760,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           })
           if (commissionError) throw commissionError
           const { error: balanceError } = await db
-            .from('users')
-            .update({ commission_balance_ngn: Number(agentUser?.commission_balance_ngn ?? 0) + commissionNgn })
-            .eq('id', agent.id)
+            .rpc('credit_commission_balance', { p_user_id: agent.id, p_amount: commissionNgn })
           if (balanceError) throw balanceError
         }
       }
@@ -1996,9 +2063,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             })
             if (commissionError) throw commissionError
             const { error: agentBalanceError } = await db
-              .from('users')
-              .update({ commission_balance_ngn: Number(agent.commission_balance_ngn ?? 0) + agentCommissionNgn })
-              .eq('id', agent.id)
+              .rpc('credit_commission_balance', { p_user_id: agent.id, p_amount: agentCommissionNgn })
             if (agentBalanceError) throw agentBalanceError
           }
         }
@@ -2016,15 +2081,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
           created_at: nowIso(),
         })
         if (tokenTxError) throw tokenTxError
-        const { data: tokenOwner } = await db
-          .from('users')
-          .select('token_balance')
-          .eq('id', plan.user_id)
-          .maybeSingle()
         const { error: tokenBalanceError } = await db
-          .from('users')
-          .update({ token_balance: Number(tokenOwner?.token_balance ?? 0) + issuedToken })
-          .eq('id', plan.user_id)
+          .rpc('credit_token_balance', { p_user_id: plan.user_id, p_tokens: issuedToken })
         if (tokenBalanceError) throw tokenBalanceError
         const { error: issuedError } = await db
           .from('installment_remittances')
@@ -2315,7 +2373,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return fail('Not found.', 404)
   } catch (error) {
     console.error(error)
-    const detail = error instanceof Error ? error.message : String(error)
-    return json({ error: 'An unexpected server error occurred.', detail }, 500)
+    return fail('An unexpected server error occurred. Please try again.', 500)
   }
 })

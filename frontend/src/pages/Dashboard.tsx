@@ -2709,7 +2709,7 @@ function ActivationCard({
                 <input required minLength={3} value={reference} onChange={(event) => setReference(event.target.value)} className="form-control mt-2" placeholder="Payment reference" />
               </label>
               <label className="block text-sm font-semibold text-slate-700 sm:col-span-2">
-                Receipt image <span className="font-normal text-slate-400">(JPEG, PNG or WebP · max 5 MB)</span>
+                Receipt <span className="font-normal text-slate-400">(JPEG, PNG, WebP or PDF · max 5 MB)</span>
                 <ReceiptInput file={receipt} onFile={setReceipt} />
               </label>
               <button disabled={busy || !bank} className="primary-button sm:col-span-2">

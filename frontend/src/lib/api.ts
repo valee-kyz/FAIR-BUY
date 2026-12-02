@@ -38,12 +38,12 @@ export class ApiError extends Error {
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024
 
 export function validateReceipt(file: File): string | null {
-  const allowed = ['image/jpeg', 'image/png', 'image/webp']
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
   if (!allowed.includes(file.type)) {
-    return 'Receipt must be a JPEG, PNG, or WebP image.'
+    return 'Receipt must be a JPEG, PNG, WebP image, or PDF.'
   }
   if (file.size > MAX_RECEIPT_BYTES) {
-    return 'Receipt is too large. Please choose an image 5 MB or smaller.'
+    return 'Receipt is too large. Please choose a file 5 MB or smaller.'
   }
   return null
 }

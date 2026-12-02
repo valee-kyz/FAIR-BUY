@@ -17,7 +17,7 @@ export default function ReceiptInput({ file, onFile, className, required }: Rece
         <input
           type="file"
           required={required && !file}
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,application/pdf"
           onChange={(event) => onFile(event.target.files?.[0] ?? null)}
           className={fileStyle}
         />
@@ -28,7 +28,7 @@ export default function ReceiptInput({ file, onFile, className, required }: Rece
           onClick={() => {
             const input = document.createElement('input')
             input.type = 'file'
-            input.accept = 'image/jpeg,image/png,image/webp'
+            input.accept = 'image/jpeg,image/png,image/webp,application/pdf'
             input.capture = 'environment'
             input.onchange = () => {
               const captured = input.files?.[0] ?? null
