@@ -28,14 +28,14 @@
 - `AuthPage.tsx` uses CRLF line endings; multi-line search/replace must be line-ending-aware.
 - Withdrawal / Claim section moved unchanged from dashboard home/shop pages to the bottom of the Wallet tab; builds cleanly.
 - Netlify deployment evolution:
-  - Original setup published built `dist` at the repo root; a root `netlify.toml` locked the build command, publish dir, and `/assets/*` caching.
-  - Then Netlify config flipped to building inside `frontend` (base `/opt/build/repo/frontend`) while the build still emitted one level up — causing the `Deploy directory 'frontend/dist' does not exist` error.
-  - Current fix: build `outDir` changed to `dist` inside the frontend folder, and `netlify.toml` sets base `frontend`, publish `frontend/dist`, SPA redirect (`/*` → `/index.html`, 200), and asset caching.
-  - Building from inside `frontend` (Netlify's context) verified: exit code 0, `frontend/dist/index.html` present, page references only bundled `/assets/` files; stray root-level dist removed.
+  - Originally published built `dist` at repo root; later flipped to building inside `frontend`, which caused `Deploy directory 'frontend/dist' does not exist`.
+  - Next attempt set publish to `frontend/dist` while base was `frontend` — Netlify resolves publish relative to base, producing `frontend/frontend/dist` and failing again.
+  - Current fix: build `outDir` is `dist` inside the frontend folder, and `netlify.toml` sets base `frontend`, publish `dist` (relative → resolves to `frontend/dist`), SPA redirect (`/*` → `/index.html`, 200), and `/assets/*` caching.
+  - Verified locally: building from inside `frontend` exits 0 and produces `dist/index.html`, `_redirects`, and bundled `/assets/` files; stray root-level dist removed.
 - Workspace has no git connection; pushing commits to GitHub is the user's manual step.
 
 ## Open questions & assumptions
 
 - Pre-existing, unrelated build error in `SpecialAccountAdminSection.tsx`: expects a `role` field missing from the member list type. Left unfixed per scope; user may request a fix.
 - Assumption: inline/direct padding is acceptable over restructuring into a `flex items-center gap-3` wrapper.
-- Deployment success not yet confirmed: user must push the fix to GitHub, clear any Netlify dashboard "Base directory" override (config file now owns base/build/publish), and redeploy.
+- Deployment not yet confirmed: user must push to GitHub and redeploy. With the corrected relative publish path, no Netlify dashboard overrides should be needed — the config file owns base/build/publish. If it fails again, verify no dashboard base-directory override is set.
