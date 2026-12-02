@@ -6,7 +6,7 @@
 - Customer-facing user dashboard with tabbed sections (e.g., Overview/Shop, Wallet).
 - Wallet tab includes a token payment requests list and the Withdrawal / Claim section.
 - Frontend in `frontend/` using React/TSX; backend code exists but is out of scope for current UI fixes.
-- Intended to be deployed as a SPA on Netlify.
+- Deployed as a SPA on Netlify at `fair-buy.netlify.app`.
 
 ## Brand personality & voice
 
@@ -28,11 +28,13 @@
 - Shared `.form-control` rule lives outside any cascade layer, overriding Tailwind padding utilities; inline padding was needed to reliably reserve space for the left icon.
 - `AuthPage.tsx` uses CRLF line endings; multi-line search/replace must be line-ending-aware.
 - Withdrawal / Claim section moved unchanged from dashboard home/shop pages to the bottom of the Wallet tab; builds cleanly.
-- Netlify SPA setup: build output is `dist` at the project root (not `frontend/dist`); a `_redirects` file in the frontend's public folder with `/* /index.html 200` is copied into `dist`. `/assets/*` files are served directly since the redirect only applies to unmatched paths. Netlify should publish `dist` with build command `npm run build`.
-- Build verified exiting with code 0 after the Netlify change.
+- Netlify SPA setup: build output is `dist` at the project root (not `frontend/dist`); `_redirects` with `/* /index.html 200` in frontend public folder is copied into `dist`; `/assets/*` served directly since the redirect only matches unmatched paths.
+- New: root `netlify.toml` added to lock build command + publish dir (`dist`) and long-cache `/assets/*`; file overrides dashboard misconfig on next deploy.
+- Root cause of the `main.tsx` 404 / octet-stream MIME error on production: Netlify was publishing the frontend source folder (dev serves `/src/main.tsx` directly) instead of built `dist`. Verified built `dist/index.html` references only bundled `/assets/` files.
+- Build verified exiting with code 0; `_redirects` confirmed present in published folder.
 
 ## Open questions & assumptions
 
 - Pre-existing, unrelated build error in `SpecialAccountAdminSection.tsx`: expects a `role` field missing from the member list type. Left unfixed per scope; user may request a fix.
 - Assumption: inline/direct padding is acceptable over restructuring into a `flex items-center gap-3` wrapper.
-- Assumption: Netlify build command `npm run build` / publish dir `dist` as advised; user hasn't confirmed deployment yet.
+- User must clear any Netlify dashboard "Base directory" set to `frontend/` (or publish dir `frontend/dist`) and redeploy; deployment success not yet confirmed.
