@@ -658,6 +658,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ user: mapUser(user), customerProfile: mapProfile(profile) })
     }
 
+    if (path === '/auth/change-password' && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      const body = await req.json() as { currentPassword?: string; newPassword?: string }
+      const currentPassword = body.currentPassword ?? ''
+      const newPassword = body.newPassword ?? ''
+      if (!currentPassword || newPassword.length < 8) {
+        return fail('Enter your current password and a new password of at least 8 characters.', 400)
+      }
+      if (newPassword.length > 128) return fail('Passwords must be 128 characters or fewer.', 400)
+      const { data: user } = await db
+        .from('users')
+        .select('password_hash')
+        .eq('id', claims.userId)
+        .maybeSingle()
+      if (!user) return fail('Account no longer exists.', 401)
+      if (!(await compare(currentPassword, user.password_hash))) {
+        return fail('Your current password is incorrect.', 401)
+      }
+      const { error: updateError } = await db
+        .from('users')
+        .update({ password_hash: await hash(newPassword, 12) })
+        .eq('id', claims.userId)
+      if (updateError) throw updateError
+      return json({ ok: true })
+    }
+
     if (path === '/agent/summary' && req.method === 'GET') {
       if (!claims) return fail('Authentication required.', 401)
       if (claims.role !== 'AGENT') return fail('Agent dashboard access is required.', 403)

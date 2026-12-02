@@ -232,6 +232,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     accountName: '',
     accountNumber: '',
   })
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(blankCatalog)
   const [catalogImage, setCatalogImage] = useState<File | null>(null)
   const [catalogImagePreview, setCatalogImagePreview] = useState('')
@@ -368,6 +371,30 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   function showNotice(message: string) {
     setNotice(message)
     setError('')
+  }
+
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (newPassword !== confirmPassword) {
+      showError(new Error('The new passwords do not match.'))
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await api('/auth/change-password', token, {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      })
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      showNotice('Your password has been changed. Use it the next time you sign in.')
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function reviewActivation(payment: AdminPayment, decision: 'APPROVED' | 'REJECTED') {
@@ -1679,6 +1706,29 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                   <DraftField label="Account number" value={bank.accountNumber} onChange={(value) => setBank({ ...bank, accountNumber: value })} placeholder="0123456789" />
                   <p className="text-[11px] text-slate-400">Account number must contain exactly 10 digits.</p>
                   <button disabled={busy} className="primary-button"><Save size={15} /> {busy ? 'Saving…' : 'Save bank details'}</button>
+                </form>
+              </section>
+
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+                <div className="mb-5 flex items-start gap-3">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><KeyRound size={18} /></span>
+                  <div><h2 className="text-base font-semibold text-slate-900">Change dashboard password</h2><p className="mt-1 text-xs leading-5 text-slate-400">Update the password used to sign in to this admin dashboard.</p></div>
+                </div>
+                <form onSubmit={changePassword} className="space-y-4">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Current password
+                    <input required type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="form-control mt-2" />
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    New password
+                    <input required type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="form-control mt-2" />
+                    <span className="mt-1 block text-[10px] font-normal text-slate-400">At least 8 characters.</span>
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Confirm new password
+                    <input required type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="form-control mt-2" />
+                  </label>
+                  <button disabled={busy} className="primary-button"><KeyRound size={15} /> {busy ? 'Saving…' : 'Change password'}</button>
                 </form>
               </section>
             </div>
