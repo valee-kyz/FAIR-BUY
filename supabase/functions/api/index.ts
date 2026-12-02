@@ -300,6 +300,14 @@ function mapRemittance(row: Record<string, unknown>): Record<string, unknown> {
   }
 }
 
+function parseSizeOptions(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw.trim()) return []
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
 function mapCatalogItem(row: Record<string, unknown>): Record<string, unknown> {
   return {
     id: row.id,
@@ -310,6 +318,9 @@ function mapCatalogItem(row: Record<string, unknown>): Record<string, unknown> {
     condition: row.condition,
     priceNgn: row.price_ngn,
     specs: row.specs,
+    color: row.color ?? null,
+    description: row.description ?? null,
+    sizeOptions: parseSizeOptions(row.size_options),
     imageUrl: row.image_url,
     inStock: row.in_stock,
     createdAt: row.created_at,
@@ -2083,6 +2094,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const brand = normalizeBrand(getValue('brand'))
       const model = getValue('model')
       const inchesOrSize = getValue('inchesOrSize')
+      const color = getValue('color')
+      const description = getValue('description')
+      const sizeOptions = getValue('sizeOptions')
       const condition = getValue('condition') || 'NEW'
       const priceNgn = Number(form.get('priceNgn') ?? 0)
       const specs = getValue('specs')
@@ -2112,6 +2126,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         condition,
         price_ngn: priceNgn,
         specs,
+        color: color || null,
+        description: description || null,
+        size_options: sizeOptions || null,
         image_url: imageUrl,
         in_stock: inStock,
         created_at: nowIso(),
@@ -2126,10 +2143,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const id = path.split('/').pop()!
       const form = await req.formData()
       const updates: Record<string, unknown> = {}
-      const textFields = ['category', 'brand', 'model', 'inchesOrSize', 'condition', 'specs'] as const
+      const textFields = ['category', 'brand', 'model', 'inchesOrSize', 'condition', 'specs', 'color', 'description', 'sizeOptions'] as const
       for (const field of textFields) {
         const value = form.get(field)
-        if (value !== null) updates[field === 'inchesOrSize' ? 'inches_or_size' : field] = field === 'brand' ? normalizeBrand(String(value).trim()) : String(value).trim()
+        if (value === null) continue
+        const columnName = field === 'inchesOrSize' ? 'inches_or_size' : field === 'sizeOptions' ? 'size_options' : field
+        updates[columnName] = field === 'brand' ? normalizeBrand(String(value).trim()) : String(value).trim()
       }
       if (form.get('priceNgn') !== null) {
         const price = Number(form.get('priceNgn'))

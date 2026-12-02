@@ -42,12 +42,14 @@ import {
 } from 'lucide-react'
 import { api, formatDate, formatDateTime, formatNaira, safeDate, validateReceipt } from '../lib/api'
 import SpecialAccountSection from '../components/SpecialAccountSection'
+import CartCheckout, { type CartCheckoutDetails } from '../components/CartCheckout'
 import ReceiptInput from '../components/ReceiptInput'
 import CatalogImage from '../components/CatalogImage'
 import { InstallAppButton } from '../components/InstallAppButton'
 import type {
   AppNotification,
   BankDetails,
+  CartEntry,
   CatalogItem,
   CustomerServiceContact,
   CustomerProfile,
@@ -170,6 +172,22 @@ export default function Dashboard({
   const [senderName, setSenderName] = useState('')
   const [reference, setReference] = useState('')
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
+  const [selectedSize, setSelectedSize] = useState('')
+  const [cartEntries, setCartEntries] = useState<CartEntry[]>(() => {
+    try {
+      const stored = window.localStorage.getItem('gst_cart_v1')
+      const parsed: unknown = stored ? JSON.parse(stored) : null
+      if (!Array.isArray(parsed)) return []
+      return parsed.filter((entry): entry is CartEntry =>
+        Boolean(entry) && typeof entry === 'object' &&
+        typeof (entry as CartEntry).id === 'string' &&
+        (entry as CartEntry).item != null &&
+        typeof (entry as CartEntry).quantity === 'number')
+    } catch {
+      return []
+    }
+  })
+  const [cartOpen, setCartOpen] = useState(false)
   const [planRequestReceipt, setPlanRequestReceipt] = useState<File | null>(null)
   const [planSenderName, setPlanSenderName] = useState('')
   const [planPaymentReference, setPlanPaymentReference] = useState('')
@@ -197,6 +215,16 @@ export default function Dashboard({
   const [breakdownPlan, setBreakdownPlan] = useState<InstallmentPlan | null>(null)
   const [remitTokenRequest, setRemitTokenRequest] = useState(false)
   const [showReferred, setShowReferred] = useState(false)
+
+  const cartCount = cartEntries.reduce((sum, entry) => sum + entry.quantity, 0)
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('gst_cart_v1', JSON.stringify(cartEntries))
+    } catch {
+      /* storage unavailable; cart simply stays in memory */
+    }
+  }, [cartEntries])
 
   const unreadCount = notifications.filter((item) => !item.readAt).length
 
@@ -287,7 +315,7 @@ export default function Dashboard({
   }, [activationStatus, token, onUserUpdate])
 
   const categories = useMemo(
-    () => [...new Set([...items.map((item) => item.category), 'FAIR BUY'])],
+    () => [...new Set(items.map((item) => item.category))],
     [items],
   )
   const visibleItems = useMemo(
@@ -733,6 +761,80 @@ export default function Dashboard({
     setNotice('')
   }
 
+  function addToCart(item: CatalogItem, chosenSize?: string) {
+    if (isAgent) {
+      setError('Agent and marketer accounts cannot purchase items.')
+      return
+    }
+    const size = (chosenSize ?? selectedSize ?? '').trim() || item.inchesOrSize
+    setCartEntries((current) => {
+      const existing = current.find((entry) => entry.id === item.id && entry.selectedSize === size)
+      if (existing) {
+        return current.map((entry) =>
+          entry.id === existing.id && entry.selectedSize === size
+            ? { ...entry, quantity: Math.min(99, entry.quantity + 1) }
+            : entry,
+        )
+      }
+      return [...current, { id: `${item.id}:${size}`, item, selectedSize: size, quantity: 1 }]
+    })
+    setSelectedItem(null)
+    setCartOpen(true)
+    playSuccessChime()
+  }
+
+  function changeCartQuantity(entryId: string, delta: number) {
+    setCartEntries((current) =>
+      current
+        .map((entry) => (entry.id === entryId ? { ...entry, quantity: Math.min(99, Math.max(0, entry.quantity + delta)) } : entry))
+        .filter((entry) => entry.quantity > 0),
+    )
+  }
+
+  function removeCartEntry(entryId: string) {
+    setCartEntries((current) => current.filter((entry) => entry.id !== entryId))
+  }
+
+  function clearCart() {
+    setCartEntries([])
+  }
+
+  async function checkoutCart(details: CartCheckoutDetails) {
+    if (isAgent) {
+      setError('Agent and marketer accounts cannot checkout or buy items.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const failures: string[] = []
+    for (const entry of cartEntries) {
+      for (let unit = 0; unit < entry.quantity; unit++) {
+        const form = new FormData()
+        form.set('catalogItemId', entry.item.id)
+        form.set('frequency', details.frequency)
+        form.set('totalPeriods', String(details.periods))
+        form.set('senderName', details.senderName)
+        form.set('paymentReference', details.paymentReference)
+        form.set('receipt', details.receipt)
+        try {
+          const result = await api<{ request: PlanRequest }>('/plan-requests', token, { method: 'POST', body: form })
+          setPlanRequests((current) => [result.request, ...current])
+        } catch (issue) {
+          failures.push(`${entry.item.brand} ${entry.item.model}: ${issue instanceof Error ? issue.message : 'could not be submitted'}`)
+        }
+      }
+    }
+    setBusy(false)
+    if (failures.length) {
+      setError(`Some items could not be submitted — ${failures.join(' | ')}`)
+      return
+    }
+    setCartEntries([])
+    setCartOpen(false)
+    setTab('Installments')
+    setNotice('Your order and first-payment receipt were submitted for Admin review as installment plan requests.')
+  }
+
   function playChime(frequencies: number[], duration = 0.7, volume = 0.09) {
     try {
       const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
@@ -878,6 +980,25 @@ export default function Dashboard({
           </button>
           <div className="flex items-center gap-3">
             <InstallAppButton />
+            {!isAgent && (
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              aria-label={cartCount ? `Cart, ${cartCount} item${cartCount === 1 ? '' : 's'}` : 'Cart'}
+              className={`relative rounded-xl border p-2.5 transition ${
+                cartCount
+                  ? 'border-[#C9A227] bg-[#F5EBCC] text-[#8a6d00]'
+                  : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+              }`}
+            >
+              <ShoppingCart size={17} />
+              {cartCount > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#0B2545] px-1 text-[10px] font-bold text-white">
+                  {cartCount > 9 ? '9+' : cartCount}
+                </span>
+              )}
+            </button>
+            )}
             <button
               type="button"
               onClick={() => setCustomerServiceOpen(true)}
@@ -1219,7 +1340,16 @@ export default function Dashboard({
                   )}
                   <div className="grid grid-cols-2 gap-2.5 px-2.5 sm:grid-cols-3 xl:grid-cols-4">
                     {(tab === 'Shop' ? marketItems : visibleItems.slice(0, 3)).map((item) => (
-                      <MarketCard key={item.id} item={item} token={token} onSelect={() => setSelectedItem(item)} />
+                      <MarketCard
+                        key={item.id}
+                        item={item}
+                        token={token}
+                        onSelect={() => {
+                          setSelectedSize(item.sizeOptions[0] ?? '')
+                          setSelectedItem(item)
+                        }}
+                        onAddToCart={(cartItem) => addToCart(cartItem, cartItem.sizeOptions[0] ?? '')}
+                      />
                     ))}
                   </div>
                   {tab === 'Shop' && !marketItems.length && (
@@ -1826,16 +1956,78 @@ export default function Dashboard({
         </div>
       )}
 
+      <CartCheckout
+        open={cartOpen}
+        entries={cartEntries}
+        token={token}
+        bank={bank}
+        busy={busy}
+        onClose={() => setCartOpen(false)}
+        onChangeQuantity={changeCartQuantity}
+        onRemove={removeCartEntry}
+        onClear={clearCart}
+        onSubmit={(details) => void checkoutCart(details)}
+      />
+
       {selectedItem && (
-        <Modal title="Choose your payment plan" onClose={() => setSelectedItem(null)}>
+        <Modal title="Product details" onClose={() => { setSelectedItem(null); setSelectedSize('') }}>
           <div className="mb-5 rounded-xl bg-[#F5EBCC] p-4">
             <p className="text-xs font-semibold text-slate-500">{selectedItem.brand} · {selectedItem.category}</p>
             <p className="mt-1 font-semibold text-slate-900">{selectedItem.model}</p>
             <dl className="mt-3 space-y-1.5 border-t border-slate-200 pt-3 text-xs">
-              <div className="flex justify-between"><dt className="text-slate-500">Base amount</dt><dd className="font-semibold text-slate-700">{formatNaira(selectedItem.priceNgn)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">Brand</dt><dd className="text-right font-semibold text-slate-700">{selectedItem.brand}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">Model</dt><dd className="text-right font-semibold text-slate-700">{selectedItem.model}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">{selectedItem.category.toLowerCase().includes('tv') ? 'Inches' : 'Size / dimensions'}</dt><dd className="text-right font-semibold text-slate-700">{selectedItem.inchesOrSize}</dd></div>
+              {selectedItem.color && <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">Color / variant</dt><dd className="text-right font-semibold text-slate-700">{selectedItem.color}</dd></div>}
+              <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">Condition</dt><dd className="text-right font-semibold text-slate-700">{selectedItem.condition}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">Base amount</dt><dd className="text-right font-semibold text-slate-700">{formatNaira(selectedItem.priceNgn)}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">5% charge</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.ceil(selectedItem.priceNgn * 0.05))}</dd></div>
               <div className="flex justify-between text-sm"><dt className="font-bold text-slate-800">Total payable balance</dt><dd className="font-bold text-[#A67C00]">{formatNaira(Math.ceil(selectedItem.priceNgn * 1.05))}</dd></div>
             </dl>
+          </div>
+          {selectedItem.description && (
+            <div className="mb-4 rounded-xl border border-slate-100 p-4">
+              <h3 className="text-xs font-bold text-slate-800">Description</h3>
+              <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedItem.description}</p>
+            </div>
+          )}
+          {selectedItem.specs && (
+            <div className="mb-4 rounded-xl border border-slate-100 p-4">
+              <h3 className="text-xs font-bold text-slate-800">Specifications</h3>
+              <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedItem.specs}</p>
+            </div>
+          )}
+          {selectedItem.sizeOptions.length > 0 && (
+            <div className="mb-4">
+              <p className="text-xs font-bold text-slate-800">Choose your option</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {selectedItem.sizeOptions.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setSelectedSize(option)}
+                    className={`rounded-full border px-4 py-2 text-xs font-bold transition ${
+                      selectedSize === option
+                        ? 'border-neutral-900 bg-neutral-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
+                    }`}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => addToCart(selectedItem)}
+            disabled={!selectedItem.inStock || (selectedItem.sizeOptions.length > 0 && !selectedSize)}
+            className="primary-button mb-4 w-full"
+          >
+            <ShoppingCart size={15} /> Add to cart
+          </button>
+          <div className="border-t border-slate-100 pt-4">
+            <p className="mb-3 text-xs font-bold text-slate-700">Or start an installment plan directly</p>
           </div>
           <form onSubmit={createPlan} className="space-y-4">
             <label className="block text-sm font-semibold text-slate-700">
@@ -2599,12 +2791,8 @@ function SummaryCard({
   )
 }
 
-function MarketCard({ item, token, onSelect }: { item: CatalogItem; token: string; onSelect: () => void }) {
+function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem; token: string; onSelect: () => void; onAddToCart: (item: CatalogItem) => void }) {
   const Icon = item.category.toLowerCase().includes('tv') ? Smartphone : Package
-  const seed = [...item.id].reduce((sum, character) => sum + character.charCodeAt(0), 0)
-  const sold = 20 + (seed % 180)
-  const reviews = 8 + (seed % 90)
-  const rating = 4 + (seed % 2)
   return (
     <article
       role="button"
@@ -2636,22 +2824,18 @@ function MarketCard({ item, token, onSelect }: { item: CatalogItem; token: strin
           <ChevronRight size={12} className="shrink-0 text-neutral-400" />
         </div>
         <p className="mt-0.5 text-[11px] font-medium text-[#A67C00]">{item.inStock ? 'Installment available' : 'Currently unavailable'}</p>
-        <p className="mt-0.5 text-[11px] text-neutral-900" aria-label={`Rated ${rating} out of 5 from ${reviews} plans`}>
-          {'★'.repeat(rating)}{'☆'.repeat(5 - rating)} <span className="text-neutral-500">({reviews})</span>
-        </p>
         <div className="mt-1 flex items-end justify-between gap-1.5 pb-1">
           <div className="min-w-0">
             <p className="text-base font-extrabold leading-tight text-neutral-950"><span className="text-xs font-bold">₦</span>{item.priceNgn.toLocaleString('en-NG')}</p>
-            <p className="text-[11px] text-neutral-500">{sold} sold</p>
           </div>
           <button
             type="button"
             disabled={!item.inStock}
             onClick={(event) => {
               event.stopPropagation()
-              onSelect()
+              onAddToCart(item)
             }}
-            aria-label={`Start an installment plan for ${item.brand} ${item.model}`}
+            aria-label={`Add ${item.brand} ${item.model} to cart`}
             className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-neutral-800 px-2.5 py-1 text-neutral-900 transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ShoppingCart size={12} />

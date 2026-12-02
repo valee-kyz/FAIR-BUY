@@ -49,9 +49,19 @@ export interface CatalogItem {
   condition: string
   priceNgn: number
   specs: string
+  color: string | null
+  description: string | null
+  sizeOptions: string[]
   imageUrl: string | null
   inStock: boolean
   createdAt: string
+}
+
+export interface CartEntry {
+  id: string
+  item: CatalogItem
+  selectedSize: string
+  quantity: number
 }
 
 export interface BankDetails {

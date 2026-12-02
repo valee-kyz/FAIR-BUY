@@ -124,6 +124,9 @@ interface CatalogDraft {
   condition: string
   priceNgn: string
   specs: string
+  color: string
+  description: string
+  sizeOptions: string
   imageUrl: string | null
   inStock: boolean
 }
@@ -178,6 +181,9 @@ const blankCatalog: CatalogDraft = {
   condition: 'NEW',
   priceNgn: '',
   specs: '',
+  color: '',
+  description: '',
+  sizeOptions: '',
   imageUrl: null,
   inStock: true,
 }
@@ -522,6 +528,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
         condition: item.condition,
         priceNgn: String(item.priceNgn),
         specs: item.specs,
+        color: item.color ?? '',
+        description: item.description ?? '',
+        sizeOptions: item.sizeOptions.join(', '),
         inStock: item.inStock,
         imageUrl: item.imageUrl,
       })
@@ -551,6 +560,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     body.set('condition', catalogDraft.condition)
     body.set('priceNgn', catalogDraft.priceNgn)
     body.set('specs', catalogDraft.specs)
+    body.set('color', catalogDraft.color)
+    body.set('description', catalogDraft.description)
+    body.set('sizeOptions', catalogDraft.sizeOptions)
     body.set('inStock', String(catalogDraft.inStock))
     if (catalogImage) body.set('image', catalogImage)
     else if (catalogDraft.imageUrl) body.set('imageUrl', catalogDraft.imageUrl)
@@ -1183,6 +1195,12 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                         </datalist>
                       )}
                     </label>
+                    <DraftField label="Color / variant" value={catalogDraft.color} onChange={(value) => setCatalogDraft({ ...catalogDraft, color: value })} placeholder="Black, White, Silver" />
+                    <label className="block text-xs font-semibold text-slate-600">
+                      Selectable size / model options
+                      <input value={catalogDraft.sizeOptions} onChange={(event) => setCatalogDraft({ ...catalogDraft, sizeOptions: event.target.value })} placeholder="6x6, 6x4.5, 4.5x6  (comma separated)" className="form-control mt-2" />
+                      <span className="mt-1 block text-[10px] font-normal text-slate-400">Comma-separated options customers can pick from, e.g. TV inches or mattress sizes. Leave empty for a single-size product.</span>
+                    </label>
                     <DraftField label="Condition" value={catalogDraft.condition} onChange={(value) => setCatalogDraft({ ...catalogDraft, condition: value })} placeholder="New / refurbished" />
                     <DraftField label="Price (₦)" type="number" value={catalogDraft.priceNgn} onChange={(value) => setCatalogDraft({ ...catalogDraft, priceNgn: value })} placeholder="785000" />
                     <label className="block text-xs font-semibold text-slate-600">
@@ -1211,8 +1229,12 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       Available in stock
                     </label>
                     <label className="block text-xs font-semibold text-slate-600 sm:col-span-2 xl:col-span-3">
-                      Description and other information
-                      <textarea required minLength={1} maxLength={1000} rows={3} value={catalogDraft.specs} onChange={(event) => setCatalogDraft({ ...catalogDraft, specs: event.target.value })} className="form-control mt-2 resize-y" placeholder="Describe the item and add any other relevant information…" />
+                      Full description
+                      <textarea required minLength={1} maxLength={2000} rows={4} value={catalogDraft.description} onChange={(event) => setCatalogDraft({ ...catalogDraft, description: event.target.value })} className="form-control mt-2 resize-y" placeholder="The complete product description shown to customers…" />
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-600 sm:col-span-2 xl:col-span-3">
+                      Specifications and other information
+                      <textarea required minLength={1} maxLength={1000} rows={3} value={catalogDraft.specs} onChange={(event) => setCatalogDraft({ ...catalogDraft, specs: event.target.value })} className="form-control mt-2 resize-y" placeholder="Technical specifications and any other relevant information…" />
                     </label>
                     <div className="flex gap-3 sm:col-span-2 xl:col-span-3">
                       <button disabled={busy} className="primary-button"><Save size={15} /> {busy ? 'Saving…' : editingItem ? 'Save changes' : 'Add item'}</button>
@@ -1842,12 +1864,18 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                 fields={[
                   { label: 'Category', value: selectedCatalogItem.category },
                   { label: 'Size', value: selectedCatalogItem.inchesOrSize },
+                  { label: 'Color / variant', value: selectedCatalogItem.color ?? '—' },
+                  { label: 'Selectable options', value: selectedCatalogItem.sizeOptions.length ? selectedCatalogItem.sizeOptions.join(', ') : '—' },
                   { label: 'Condition', value: selectedCatalogItem.condition },
                   { label: 'Price', value: formatNaira(selectedCatalogItem.priceNgn) },
                   { label: 'Availability', value: selectedCatalogItem.inStock ? 'In stock' : 'Unavailable' },
                   { label: 'Added', value: formatDate(selectedCatalogItem.createdAt) },
                 ]}
               />
+              <section className="rounded-xl border border-slate-100 p-4">
+                <h3 className="text-xs font-bold text-slate-800">Description</h3>
+                <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedCatalogItem.description || '—'}</p>
+              </section>
               <section className="rounded-xl border border-slate-100 p-4">
                 <h3 className="text-xs font-bold text-slate-800">Specifications</h3>
                 <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedCatalogItem.specs}</p>
