@@ -174,6 +174,17 @@ export interface WithdrawalRequest {
   createdAt: string
 }
 
+export interface ItemClaim {
+  id: string
+  planId: string
+  userId: string
+  catalogItemId: string
+  status: 'CLAIM_REQUESTED' | 'CLAIMED' | 'REJECTED'
+  requestedAt: string
+  reviewedAt: string | null
+  createdAt: string
+}
+
 export interface AppNotification {
   id: string
   title: string

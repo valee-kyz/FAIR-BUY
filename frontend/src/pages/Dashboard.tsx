@@ -54,6 +54,7 @@ import type {
   CustomerServiceContact,
   CustomerProfile,
   InstallmentPlan,
+  ItemClaim,
   MonthlyPayment,
   PlanRequest,
   TokenPayment,
@@ -213,6 +214,8 @@ export default function Dashboard({
   const [selectedWithdrawal, setSelectedWithdrawal] = useState<WithdrawalRequest | null>(null)
   const [submittedSearch, setSubmittedSearch] = useState('')
   const [breakdownPlan, setBreakdownPlan] = useState<InstallmentPlan | null>(null)
+  const [itemClaims, setItemClaims] = useState<ItemClaim[]>([])
+  const [claimBusy, setClaimBusy] = useState(false)
   const [remitTokenRequest, setRemitTokenRequest] = useState(false)
   const [showReferred, setShowReferred] = useState(false)
 
@@ -244,7 +247,7 @@ export default function Dashboard({
     let active = true
     async function load() {
       try {
-        const [profile, bankData, contactData, catalog, installmentData, planRequestData, walletData, transactionData, tokenPurchaseData, monthlyData, withdrawalData, agentSummary] =
+        const [profile, bankData, contactData, catalog, installmentData, planRequestData, walletData, transactionData, tokenPurchaseData, monthlyData, withdrawalData, claimData, agentSummary] =
           await Promise.all([
             api<{ user: User; customerProfile: CustomerProfile | null }>('/auth/me', token),
             api<BankDetails>('/settings/activation-bank'),
@@ -257,6 +260,7 @@ export default function Dashboard({
             api<{ payments: TokenPayment[] }>('/tokens/purchases', token),
             api<{ payments: MonthlyPayment[] }>('/monthly-payments/mine', token),
             api<{ requests: WithdrawalRequest[] }>('/withdrawals/mine', token),
+            api<{ claims: ItemClaim[] }>('/item-claims', token).catch(() => ({ claims: [] as ItemClaim[] })),
             initialUser.role === 'AGENT'
               ? api<AgentSummary>('/agent/summary', token)
               : Promise.resolve(null),
@@ -276,6 +280,7 @@ export default function Dashboard({
         setTokenPurchases(tokenPurchaseData.payments)
         setMonthlyPayments(monthlyData.payments)
         setWithdrawalRequests(withdrawalData.requests)
+        setItemClaims(claimData.claims)
         setCategory((current) => current || catalog.items[0]?.category || 'Television')
       } catch (issue) {
         if (active) setError(issue instanceof Error ? issue.message : 'Your dashboard could not be loaded.')
@@ -521,6 +526,23 @@ export default function Dashboard({
       setError(issue instanceof Error ? issue.message : 'Payment status could not be refreshed.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function submitItemClaim(plan: InstallmentPlan) {
+    setClaimBusy(true)
+    setError('')
+    try {
+      const result = await api<{ claim: ItemClaim }>('/item-claims', token, {
+        method: 'POST',
+        body: JSON.stringify({ planId: plan.id }),
+      })
+      setItemClaims((current) => [result.claim, ...current.filter((entry) => entry.planId !== plan.id)])
+      setNotice('Your item claim has been sent to Admin. Keep your payment history handy — it stays on file.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Your item claim could not be submitted.')
+    } finally {
+      setClaimBusy(false)
     }
   }
 
@@ -1424,6 +1446,7 @@ export default function Dashboard({
                         <InstallmentCard
                           key={plan.id}
                           plan={plan}
+                          claimStatus={plan.status === 'COMPLETED' ? itemClaims.find((claim) => claim.planId === plan.id)?.status : undefined}
                           onRemit={() => setRemittancePlan(plan)}
                           onOpen={() => setBreakdownPlan(plan)}
                         />
@@ -2479,6 +2502,57 @@ export default function Dashboard({
                 You can pay up to {maxUnits} payments ahead ({formatNaira(maxUnits * unit)}).
               </p>
             )}
+            {plan.status === 'COMPLETED' && (() => {
+              const claim = itemClaims.find((entry) => entry.planId === plan.id)
+              return (
+                <section className="mt-5 rounded-xl border border-[#E5D9A8] bg-[#FDFBF3] p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-bold text-slate-900">Claim this item</h3>
+                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                      claim?.status === 'CLAIMED' ? 'bg-emerald-50 text-emerald-700'
+                        : claim?.status === 'CLAIM_REQUESTED' ? 'bg-amber-50 text-amber-700'
+                        : claim?.status === 'REJECTED' ? 'bg-rose-50 text-rose-700'
+                        : 'bg-slate-100 text-slate-500'}`}>
+                      {claim?.status === 'CLAIMED' ? 'Claimed'
+                        : claim?.status === 'CLAIM_REQUESTED' ? 'Claim requested · awaiting pickup'
+                        : claim?.status === 'REJECTED' ? 'Claim rejected'
+                        : 'Unclaimed'}
+                    </span>
+                  </div>
+                  <dl className="mt-3 space-y-1.5 text-xs">
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Item</dt><dd className="text-right font-semibold text-slate-700">{itemBrand} {itemModel}{plan.item?.inchesOrSize ? ` · ${plan.item.inchesOrSize}` : ''}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Category</dt><dd className="text-right font-semibold text-slate-700">{itemCategory || '—'}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Plan reference</dt><dd className="text-right font-mono text-[11px] font-semibold text-slate-700">{plan.id.slice(0, 8).toUpperCase()}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Paid</dt><dd className="text-right font-semibold text-slate-700">{formatNaira(plan.totalPriceNgn)} fully paid</dd></div>
+                  </dl>
+                  {!claim && (
+                    <button
+                      type="button"
+                      disabled={claimBusy}
+                      onClick={() => void submitItemClaim(plan)}
+                      className="primary-button mt-4 w-full"
+                    >
+                      {claimBusy ? 'Submitting…' : 'Claim Item'}
+                    </button>
+                  )}
+                  {claim?.status === 'CLAIM_REQUESTED' && (
+                    <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                      Your claim was sent to Admin on {formatDate(claim.requestedAt)}. Your payment history above stays on file — visit the office with a valid ID to collect your item.
+                    </p>
+                  )}
+                  {claim?.status === 'CLAIMED' && (
+                    <p className="mt-3 text-[11px] leading-5 text-emerald-700 font-semibold">
+                      Item claimed on {claim.reviewedAt ? formatDate(claim.reviewedAt) : formatDate(claim.requestedAt)}. Congratulations — enjoy your purchase!
+                    </p>
+                  )}
+                  {claim?.status === 'REJECTED' && (
+                    <p className="mt-3 text-[11px] leading-5 text-rose-700">
+                      Admin could not process this claim. Please contact Fair Buy customer care.
+                    </p>
+                  )}
+                </section>
+              )
+            })()}
           </Modal>
         )
       })()}
@@ -2847,7 +2921,7 @@ function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem;
   )
 }
 
-function InstallmentCard({ plan, onRemit, onOpen }: { plan: InstallmentPlan; onRemit: () => void; onOpen: () => void }) {
+function InstallmentCard({ plan, claimStatus, onRemit, onOpen }: { plan: InstallmentPlan; claimStatus?: ItemClaim['status']; onRemit: () => void; onOpen: () => void }) {
   const percent = Math.min(100, Math.round((plan.amountRemittedNgn / plan.totalPriceNgn) * 100))
   const pending = plan.remittances
     .filter((entry) => entry.status === 'PENDING')
@@ -2875,6 +2949,18 @@ function InstallmentCard({ plan, onRemit, onOpen }: { plan: InstallmentPlan; onR
         <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>
           {plan.status === 'ACTIVE' ? 'In progress' : 'Completed'}
         </span>
+        {plan.status === 'COMPLETED' && claimStatus && (
+          <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+            claimStatus === 'CLAIMED' ? 'bg-emerald-50 text-emerald-700'
+              : claimStatus === 'CLAIM_REQUESTED' ? 'bg-amber-50 text-amber-700'
+              : claimStatus === 'REJECTED' ? 'bg-rose-50 text-rose-700'
+              : 'bg-slate-100 text-slate-500'}`}>
+            {claimStatus === 'CLAIMED' ? 'Claimed'
+              : claimStatus === 'CLAIM_REQUESTED' ? 'Claim requested'
+              : claimStatus === 'REJECTED' ? 'Claim rejected'
+              : 'Unclaimed'}
+          </span>
+        )}
       </div>
       <div className="mt-6">
         <div className="mb-2 flex items-center justify-between text-xs">

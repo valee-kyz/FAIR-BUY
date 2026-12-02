@@ -340,6 +340,19 @@ function mapRemittance(row: Record<string, unknown>): Record<string, unknown> {
   }
 }
 
+function mapItemClaim(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    planId: row.plan_id,
+    userId: row.user_id,
+    catalogItemId: row.catalog_item_id,
+    status: row.status,
+    requestedAt: row.requested_at,
+    reviewedAt: row.reviewed_at,
+    createdAt: row.created_at,
+  }
+}
+
 function parseSizeOptions(raw: unknown): string[] {
   if (typeof raw !== 'string' || !raw.trim()) return []
   return raw
@@ -1098,6 +1111,53 @@ Deno.serve(async (req: Request): Promise<Response> => {
         })),
       })
     }
+    if (path === '/item-claims' && req.method === 'GET') {
+      if (!claims) return fail('Authentication required.', 401)
+      const { data, error } = await db
+        .from('item_claims')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({ claims: (data ?? []).map(mapItemClaim) })
+    }
+
+    // Claim the item of a COMPLETED installment plan. One claim per plan (unique index),
+    // so resubmitting after a rejection is impossible and double-taps are harmless.
+    if (path === '/item-claims' && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      const body = await req.json() as { planId?: string }
+      const planId = typeof body.planId === 'string' ? body.planId : ''
+      if (!/^[0-9a-f-]{36}$/i.test(planId)) {
+        return fail('This installment plan could not be found.', 404)
+      }
+      const { data: plan } = await db
+        .from('installment_plans')
+        .select('id, user_id, catalog_item_id, status')
+        .eq('id', planId)
+        .maybeSingle()
+      if (!plan || plan.user_id !== claims.userId) return fail('This installment plan could not be found.', 404)
+      if (plan.status !== 'COMPLETED') return fail('You can claim this item once every installment is paid.', 409)
+      const { data: existing } = await db
+        .from('item_claims')
+        .select('id')
+        .eq('plan_id', plan.id)
+        .maybeSingle()
+      if (existing) return fail('A claim for this item is already on file.', 409)
+      const row = {
+        id: uuid(),
+        plan_id: plan.id,
+        user_id: claims.userId,
+        catalog_item_id: plan.catalog_item_id,
+        status: 'CLAIM_REQUESTED',
+        requested_at: nowIso(),
+        created_at: nowIso(),
+      }
+      const { error: insertError } = await db.from('item_claims').insert(row)
+      if (insertError) throw insertError
+      return json({ claim: mapItemClaim(row) }, 201)
+    }
+
     if (path === '/withdrawals/mine' && req.method === 'GET') {
       if (!claims) return fail('Authentication required.', 401)
       const { data, error } = await db
@@ -1532,6 +1592,44 @@ Deno.serve(async (req: Request): Promise<Response> => {
         console.error('Payout decision notification error:', notifyIssue)
       }
       return json({ id: request.id, status: body.decision })
+    }
+
+    if (path === '/admin/item-claims' && req.method === 'GET') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const { data, error } = await db
+        .from('item_claims')
+        .select('*, installment_plans(catalog_items(*), users(full_name, email))')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return json({
+        claims: (data ?? []).map((row: Record<string, unknown>) => {
+          const plan = row.installment_plans as Record<string, unknown> | null
+          const planUser = plan?.users as Record<string, unknown> | null
+          return {
+            claim: mapItemClaim(row),
+            fullName: planUser?.full_name ?? null,
+            email: planUser?.email ?? null,
+            item: plan?.catalog_items ? mapCatalogItem(plan.catalog_items as Record<string, unknown>) : null,
+          }
+        }),
+      })
+    }
+
+    if (/^\/admin\/item-claims\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { status?: string }
+      if (!['CLAIMED', 'REJECTED'].includes(body.status ?? '')) return fail('Choose mark collected or reject for this claim.', 400)
+      const id = path.split('/').pop()!
+      const { data: claim, error: claimError } = await db
+        .from('item_claims')
+        .update({ status: body.status, reviewed_by_admin_id: claims.userId, reviewed_at: nowIso() })
+        .eq('id', id)
+        .eq('status', 'CLAIM_REQUESTED')
+        .select()
+        .maybeSingle()
+      if (claimError) throw claimError
+      if (!claim) return fail('This claim has already been decided or does not exist.', 404)
+      return json({ claim: mapItemClaim(claim) })
     }
 
     // Commission payout: an agent requests their own available balance as cash.

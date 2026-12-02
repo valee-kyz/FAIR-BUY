@@ -41,6 +41,7 @@ import type {
   MonthlyPayment,
   PlanRequest,
   Remittance,
+  ItemClaim,
   TokenPayment,
   User,
   WithdrawalRequest,
@@ -96,6 +97,13 @@ interface AdminWithdrawal {
   role: User['role']
   commissionBalanceNgn: number
   customerProfile: CustomerProfile | null
+}
+
+interface AdminItemClaimRow {
+  claim: ItemClaim
+  fullName: string
+  email: string
+  item: CatalogItem | null
 }
 
 interface AdminPlanRequest {
@@ -215,6 +223,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [catalog, setCatalog] = useState<CatalogItem[]>([])
   const [plans, setPlans] = useState<AdminPlanRow[]>([])
   const [remittances, setRemittances] = useState<AdminRemittanceRow[]>([])
+  const [itemClaims, setItemClaims] = useState<AdminItemClaimRow[]>([])
+  const [receiptViewer, setReceiptViewer] = useState<{ path: string; title: string } | null>(null)
   const [terms, setTerms] = useState('')
   const [termsEditorOpen, setTermsEditorOpen] = useState(false)
   const [bank, setBank] = useState<BankDetails>({
@@ -251,7 +261,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     let active = true
     async function load() {
       try {
-        const [stats, pendingActivationData, approvedActivationData, rejectedActivationData, monthlyData, withdrawalData, planRequestData, tokenPaymentData, userData, catalogData, installmentData, settingsData] =
+        const [stats, pendingActivationData, approvedActivationData, rejectedActivationData, monthlyData, withdrawalData, planRequestData, tokenPaymentData, userData, catalogData, installmentData, settingsData, itemClaimData] =
           await Promise.all([
             api<Overview>('/admin/overview', token).catch(() => null),
             api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=PENDING', token).catch(() => null),
@@ -265,6 +275,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             api<{ items: CatalogItem[] }>('/catalog').catch(() => null),
             api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token).catch(() => null),
             api<{ terms: string; bank: BankDetails | null }>('/admin/settings', token).catch(() => null),
+            api<{ claims: AdminItemClaimRow[] }>('/admin/item-claims', token).catch(() => null),
           ])
         if (!active) return
         if (stats) setOverview(stats)
@@ -288,6 +299,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
         setCatalog(catalogData?.items ?? [])
         setPlans(installmentData?.plans ?? [])
         setRemittances(installmentData?.remittances ?? [])
+        setItemClaims(itemClaimData?.claims ?? [])
         if (settingsData) {
           setTerms(settingsData.terms)
           if (settingsData.bank) setBank(settingsData.bank)
@@ -302,7 +314,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
         const failed = [
           stats, pendingActivationData, approvedActivationData, rejectedActivationData,
           monthlyData, withdrawalData, planRequestData, tokenPaymentData, userData,
-          catalogData, installmentData, settingsData,
+          catalogData, installmentData, settingsData, itemClaimData,
         ].filter((entry) => entry === null).length
         if (failed && active) setError(failed === 1
           ? 'One admin view could not be loaded. Press Retry to refresh it.'
@@ -412,6 +424,29 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       showNotice(decision === 'APPROVED'
         ? `${payment.fullName}’s monthly payment was approved and account access restored.`
         : `${payment.fullName}’s monthly payment was rejected.`)
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reviewItemClaim(row: AdminItemClaimRow, status: 'CLAIMED' | 'REJECTED') {
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/admin/item-claims/${row.claim.id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      })
+      setItemClaims((current) => current.map((entry) =>
+        entry.claim.id === row.claim.id
+          ? { ...entry, claim: { ...entry.claim, status, reviewedAt: new Date().toISOString() } }
+          : entry,
+      ))
+      showNotice(status === 'CLAIMED'
+        ? `Item marked collected for ${row.fullName}.`
+        : `Item claim from ${row.fullName} was rejected.`)
     } catch (issue) {
       showError(issue)
     } finally {
@@ -1079,6 +1114,40 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                 <h2 className="text-base font-semibold text-slate-900">Withdrawal requests</h2>
                 <p className="mt-1 text-xs text-slate-400">Review the claim and the user’s registered account details before releasing funds/items.</p>
               </div>
+              {itemClaims.length > 0 && (
+                <div className="mb-6">
+                  <h3 className="mb-3 text-sm font-bold text-slate-800">Completed installment item claims</h3>
+                  <div className="space-y-3">
+                    {itemClaims.map((row) => (
+                      <article key={row.claim.id} className="rounded-xl border border-slate-100 p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <h4 className="text-sm font-bold text-slate-800">{row.fullName}</h4>
+                            <p className="mt-1 text-xs text-slate-400">{row.email} · requested {formatDate(row.claim.requestedAt)}</p>
+                          </div>
+                          <span className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${row.claim.status === 'CLAIMED' ? 'bg-emerald-50 text-emerald-700' : row.claim.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>
+                            {row.claim.status === 'CLAIMED' ? 'Collected' : row.claim.status === 'REJECTED' ? 'Rejected' : 'Awaiting pickup'}
+                          </span>
+                        </div>
+                        <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-3">
+                          <InfoField label="Item" value={row.item ? `${row.item.brand} ${row.item.model}` : 'Unknown item'} />
+                          <InfoField label="Size" value={row.item?.inchesOrSize || '—'} />
+                          <InfoField label="Category" value={row.item?.category || '—'} />
+                          <InfoField label="Plan reference" value={row.claim.planId.slice(0, 8).toUpperCase()} />
+                          <InfoField label="Item price" value={row.item ? formatNaira(row.item.priceNgn) : '—'} />
+                          <InfoField label="Requested" value={formatDate(row.claim.requestedAt)} />
+                        </div>
+                        {row.claim.status === 'CLAIM_REQUESTED' && (
+                          <div className="mt-4 flex justify-end gap-2">
+                            <button disabled={busy} onClick={() => void reviewItemClaim(row, 'REJECTED')} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 disabled:opacity-50">Reject</button>
+                            <button disabled={busy} onClick={() => void reviewItemClaim(row, 'CLAIMED')} className="rounded-xl bg-[#0B2545] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Mark collected</button>
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
               {withdrawals.length ? (
                 <div className="space-y-4">
                   {withdrawals.map((entry) => (
@@ -1542,11 +1611,12 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     {remittances.map((entry) => (
                       <article key={entry.remittance.id} className="grid gap-4 rounded-xl border border-slate-100 p-4 md:grid-cols-[1fr_auto] md:items-center">
                         <div className="flex items-center gap-3">
-                          {entry.remittance.receiptUrl ? (
-                            <AuthenticatedImage path={entry.remittance.receiptUrl} token={token} alt={`Remittance receipt from ${entry.fullName ?? 'member'}`} className="h-20 w-24 rounded-lg border border-slate-100 bg-slate-50 object-contain" />
-                          ) : (
-                            <span className="grid h-20 w-24 place-items-center rounded-lg border border-slate-100 bg-slate-50 text-slate-300"><Package size={20} /></span>
-                          )}
+                          <div>
+                            <button type="button" onClick={() => setReceiptViewer({ path: entry.remittance.receiptUrl || '', title: `Remittance receipt · ${entry.fullName ?? 'Member'}` })} className="block cursor-zoom-in" aria-label="View full-size receipt">
+                              <AuthenticatedImage path={entry.remittance.receiptUrl} token={token} alt={`Remittance receipt from ${entry.fullName ?? 'member'}`} className="h-20 w-24 rounded-lg border border-slate-100 bg-slate-50 object-contain" />
+                            </button>
+                            <button type="button" onClick={() => setReceiptViewer({ path: entry.remittance.receiptUrl || '', title: `Remittance receipt · ${entry.fullName ?? 'Member'}` })} className="mt-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-50"><Eye size={11} className="mr-1 inline" /> View receipt</button>
+                          </div>
                           <div>
                             <p className="text-xs font-bold text-slate-800">{entry.fullName ?? 'Member'} · {entry.model || 'Unknown item'}</p>
                             <p className="mt-1.5 text-xs text-slate-500">{formatNaira(Number(entry.remittance.amountNgn ?? 0))} · {entry.remittance.createdAt ? formatDate(entry.remittance.createdAt) : 'Date pending'}</p>
@@ -1571,7 +1641,10 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                             })()}
                           </div>
                         </div>
-                        {entry.remittance.status === 'PENDING' && <button disabled={busy} onClick={() => void confirmRemittance(entry)} className="rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white hover:bg-[#12335c] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment</button>}
+                        <div className="flex flex-col items-end gap-2">
+                          <button type="button" onClick={() => setReceiptViewer({ path: entry.remittance.receiptUrl || '', title: `Remittance receipt · ${entry.fullName ?? 'Member'}` })} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"><Eye size={14} className="mr-1 inline" /> View receipt</button>
+                          {entry.remittance.status === 'PENDING' && <button disabled={busy} onClick={() => void confirmRemittance(entry)} className="rounded-xl bg-[#0B2545] px-4 py-3 text-xs font-bold text-white hover:bg-[#12335c] disabled:opacity-50"><Check size={14} className="mr-1 inline" /> Confirm payment</button>}
+                        </div>
                       </article>
                     ))}
                   </div>
@@ -1784,6 +1857,21 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               )}
             </div>
           </div>
+        </AdminModal>
+      )}
+
+      {receiptViewer && (
+        <AdminModal title={receiptViewer.title} onClose={() => setReceiptViewer(null)}>
+          {receiptViewer.path ? (
+            <AuthenticatedImage
+              path={receiptViewer.path}
+              token={token}
+              alt={receiptViewer.title}
+              className="max-h-[70vh] w-full rounded-xl border border-slate-100 bg-slate-50 object-contain"
+            />
+          ) : (
+            <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">No receipt file was attached to this payment.</p>
+          )}
         </AdminModal>
       )}
 
