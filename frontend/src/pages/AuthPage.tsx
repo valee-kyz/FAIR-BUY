@@ -28,6 +28,18 @@ type AuthMode = 'login' | 'register' | 'admin'
 
 const iconInputStyle: CSSProperties = { paddingLeft: '2.85rem', paddingRight: '1rem' }
 
+// Shown when the terms service is unreachable or not yet configured, so that
+// registration never blocks on a failed terms request.
+const DEFAULT_TERMS = [
+  'Agreement to Sell & Customer Declaration',
+  '',
+  '1. Gastine Supa Trade Limited (GST) agrees to reserve your selected item while you complete the agreed installment plan.',
+  '2. The 5% service charge and your full payment schedule are shown before you confirm a plan.',
+  '3. Confirmed remittances are recorded in your dashboard against your plan balance.',
+  '4. Goods are released for inspection and collection within 14 days after your final payment.',
+  '5. Your registration details are used to administer your Fair Buy account and orders.',
+].join('\n')
+
 interface RegistrationValues {
   fullName: string
   gender: string
@@ -215,7 +227,9 @@ export default function AuthPage({
       setPendingAuth(pending)
       setTermsAccepted(false)
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : 'The agreement could not be loaded.')
+      setTerms(DEFAULT_TERMS)
+      setPendingAuth(pending)
+      setTermsAccepted(false)
     } finally {
       setBusy(false)
     }

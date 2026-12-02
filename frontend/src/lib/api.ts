@@ -14,7 +14,13 @@ const SUPABASE_URL: string =
     return ''
   })()
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
-const API_URL = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/api`
+// Optional dedicated backend origin (e.g. https://fair-buy.onrender.com).
+// When set, requests go to `${VITE_API_URL}/api/...`; otherwise the Supabase
+// edge function continues to serve every call.
+const API_BASE = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+const API_URL = API_BASE
+  ? `${API_BASE}/api`
+  : `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/api`
 
 function apiUrl(path: string): string {
   const base = API_URL.replace(/\/$/, '')

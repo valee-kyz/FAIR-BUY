@@ -412,13 +412,28 @@ router.post('/special-account/unlock', requireAuth, async (req: Request, res: Re
   res.json({ unlocked: true })
 })
 
+const DEFAULT_TERMS_CONTENT = [
+  'Agreement to Sell & Customer Declaration',
+  '',
+  '1. Gastine Supa Trade Limited (GST) agrees to reserve your selected item while you complete the agreed installment plan.',
+  '2. The 5% service charge and your full payment schedule are shown before you confirm a plan.',
+  '3. Confirmed remittances are recorded in your dashboard against your plan balance.',
+  '4. Goods are released for inspection and collection within 14 days after your final payment.',
+  '5. Your registration details are used to administer your Fair Buy account and orders.',
+].join('\n')
+
 router.get('/settings/terms', (_req: Request, res: Response) => {
-  const setting = settingContent('TERMS_AND_CONDITIONS')
-  if (!setting) {
-    res.status(503).json({ error: 'Terms and conditions are not configured yet.' })
-    return
+  try {
+    const setting = settingContent('TERMS_AND_CONDITIONS')
+    if (!setting) {
+      res.json({ content: DEFAULT_TERMS_CONTENT, updatedAt: null })
+      return
+    }
+    res.json({ content: setting.content, updatedAt: setting.updatedAt })
+  } catch (error) {
+    console.error('GET /settings/terms failed:', error)
+    res.json({ content: DEFAULT_TERMS_CONTENT, updatedAt: null })
   }
-  res.json({ content: setting.content, updatedAt: setting.updatedAt })
 })
 
 router.get('/settings/activation-bank', (_req: Request, res: Response) => {
