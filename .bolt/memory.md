@@ -5,8 +5,8 @@
 - App with authentication: Sign In, Create Account, Admin sign-in flows.
 - Customer-facing user dashboard with tabbed sections (e.g., Overview/Shop, Wallet).
 - Wallet tab includes a token payment requests list and the Withdrawal / Claim section.
-- Frontend in `frontend/` using React/TSX; backend code exists but is out of scope for current UI fixes.
-- Deployed as a SPA on Netlify at `fair-buy.netlify.app`.
+- Backend lives in `backend/` (server-rendered API, deployed on Render); frontend is a React/TSX SPA in `frontend/`, deployed on Netlify at `fair-buy.netlify.app`.
+- Registration flow includes a terms agreement fetched from the backend (`/api/settings/terms`).
 
 ## Brand personality & voice
 
@@ -29,13 +29,17 @@
 - Withdrawal / Claim section moved unchanged from dashboard home/shop pages to the bottom of the Wallet tab; builds cleanly.
 - Netlify deployment evolution:
   - Originally published built `dist` at repo root; later flipped to building inside `frontend`, which caused `Deploy directory 'frontend/dist' does not exist`.
-  - Next attempt set publish to `frontend/dist` while base was `frontend` — Netlify resolves publish relative to base, producing `frontend/frontend/dist` and failing again.
   - Current fix: build `outDir` is `dist` inside the frontend folder, and `netlify.toml` sets base `frontend`, publish `dist` (relative → resolves to `frontend/dist`), SPA redirect (`/*` → `/index.html`, 200), and `/assets/*` caching.
-  - Verified locally: building from inside `frontend` exits 0 and produces `dist/index.html`, `_redirects`, and bundled `/assets/` files; stray root-level dist removed.
-- Workspace has no git connection; pushing commits to GitHub is the user's manual step.
+  - Verified locally: building from inside `frontend` exits 0 and produces `dist/index.html`, `_redirects`, and bundled `/assets/` files; stray root-level dist removed (note: root builds recreate it).
+- API/env architecture:
+  - Frontend originally talked only to a hosted API (Supabase edge function) with no `VITE_API_URL` support. Added `VITE_API_URL` env handling: when set (e.g., Render URL), requests go to that server's `/api` routes; URL builder strips accidental double `/api` segments.
+  - Customer Registration no longer blocks on terms failure — falls back to a clean default agreement in the confirmation dialog.
+  - Backend `settings/terms` route hardened: missing row returns default terms with HTTP 200; DB query errors are logged server-side but the client still receives default terms (no 503/crash).
+- Workspace has no git connection; pushing commits to GitHub (`main`) is the user's manual step, followed by Redeploy on Render/Netlify.
 
 ## Open questions & assumptions
 
 - Pre-existing, unrelated build error in `SpecialAccountAdminSection.tsx`: expects a `role` field missing from the member list type. Left unfixed per scope; user may request a fix.
 - Assumption: inline/direct padding is acceptable over restructuring into a `flex items-center gap-3` wrapper.
-- Deployment not yet confirmed: user must push to GitHub and redeploy. With the corrected relative publish path, no Netlify dashboard overrides should be needed — the config file owns base/build/publish. If it fails again, verify no dashboard base-directory override is set.
+- Deployment not yet confirmed: user must push to GitHub and redeploy. With the corrected relative publish path, no Netlify dashboard overrides should be needed. If frontend should talk to Render, `VITE_API_URL` must be set in Netlify env vars.
+- Whether the Render backend is live/verified end-to-end is unknown; hosted API needed no changes.
