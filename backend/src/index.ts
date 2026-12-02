@@ -18,7 +18,7 @@ app.use(cors({ origin: allowedOrigin }))
 app.use(express.json({ limit: '1mb' }))
 app.use('/api', api)
 
-app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
+app.get('/api/health', (_req: express.Request, res: express.Response) => res.json({ status: 'ok' }))
 
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof multer.MulterError) {

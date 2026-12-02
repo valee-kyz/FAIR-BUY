@@ -191,7 +191,7 @@ const loginSchema = z.object({
   message: 'Enter your email address or username.',
 })
 
-router.post('/auth/register', async (req, res) => {
+router.post('/auth/register', async (req: Request, res: Response) => {
   const parsed = registerSchema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Check the registration details and make sure both password fields match.' })
@@ -294,9 +294,9 @@ async function login(req: Request, res: Response, adminOnly: boolean) {
   res.json({ token: createToken({ userId: user.id, role: user.role }), user: safeUser })
 }
 
-router.post('/auth/login', async (req, res) => login(req, res, false))
-router.post('/admin/login', async (req, res) => login(req, res, true))
-router.get('/auth/me', requireAuth, async (req, res) => {
+router.post('/auth/login', async (req: Request, res: Response) => login(req, res, false))
+router.post('/admin/login', async (req: Request, res: Response) => login(req, res, true))
+router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   const [user] = await db.select(userPublicFields).from(users).where(eq(users.id, req.auth!.userId))
   if (!user) {
     res.status(401).json({ error: 'Account no longer exists.' })
@@ -309,7 +309,7 @@ router.get('/auth/me', requireAuth, async (req, res) => {
   res.json({ user, customerProfile: profile ?? null })
 })
 
-router.get('/agent/summary', requireAuth, async (req, res) => {
+router.get('/agent/summary', requireAuth, async (req: Request, res: Response) => {
   if (req.auth!.role !== 'AGENT') {
     res.status(403).json({ error: 'Agent dashboard access is required.' })
     return
@@ -335,7 +335,7 @@ router.get('/agent/summary', requireAuth, async (req, res) => {
   res.json({ ...agent, commissions })
 })
 
-router.get('/special-account', requireAuth, async (req, res) => {
+router.get('/special-account', requireAuth, async (req: Request, res: Response) => {
   const [user] = await db
     .select({
       unlocked: users.specialAccountUnlocked,
@@ -359,7 +359,7 @@ router.get('/special-account', requireAuth, async (req, res) => {
   res.json({ unlocked: true, balanceNgn: user.balanceNgn, transactions })
 })
 
-router.post('/special-account/unlock', requireAuth, async (req, res) => {
+router.post('/special-account/unlock', requireAuth, async (req: Request, res: Response) => {
   const parsed = z.object({
     pin: z.string().trim().toUpperCase().regex(
       /^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/,
@@ -412,7 +412,7 @@ router.post('/special-account/unlock', requireAuth, async (req, res) => {
   res.json({ unlocked: true })
 })
 
-router.get('/settings/terms', (_req, res) => {
+router.get('/settings/terms', (_req: Request, res: Response) => {
   const setting = settingContent('TERMS_AND_CONDITIONS')
   if (!setting) {
     res.status(503).json({ error: 'Terms and conditions are not configured yet.' })
@@ -421,7 +421,7 @@ router.get('/settings/terms', (_req, res) => {
   res.json({ content: setting.content, updatedAt: setting.updatedAt })
 })
 
-router.get('/settings/activation-bank', (_req, res) => {
+router.get('/settings/activation-bank', (_req: Request, res: Response) => {
   const setting = settingContent('ACTIVATION_BANK_DETAILS')
   if (!setting) {
     res.status(503).json({ error: 'Activation bank details are not configured yet.' })
@@ -434,12 +434,12 @@ router.get('/settings/activation-bank', (_req, res) => {
   }
 })
 
-router.get('/settings/contact', (_req, res) => {
+router.get('/settings/contact', (_req: Request, res: Response) => {
   const setting = settingContent('CUSTOMER_SERVICE_CONTACT')
   res.json(setting ? JSON.parse(setting.content) as unknown : CUSTOMER_SERVICE_CONTACT)
 })
 
-router.get('/activations/mine', requireAuth, async (req, res) => {
+router.get('/activations/mine', requireAuth, async (req: Request, res: Response) => {
   const payments = await db
     .select()
     .from(activationPayments)
@@ -448,7 +448,7 @@ router.get('/activations/mine', requireAuth, async (req, res) => {
   res.json({ payments })
 })
 
-router.post('/activations/submit', requireAuth, receiptUpload.single('receipt'), async (req, res) => {
+router.post('/activations/submit', requireAuth, receiptUpload.single('receipt'), async (req: Request, res: Response) => {
   const parsed = z.object({
     senderName: z.string().trim().min(2).max(100),
     paymentReference: z.string().trim().min(3).max(100),
@@ -493,7 +493,7 @@ router.post('/activations/submit', requireAuth, receiptUpload.single('receipt'),
   res.status(201).json({ payment })
 })
 
-router.get('/monthly-payments/mine', requireAuth, async (req, res) => {
+router.get('/monthly-payments/mine', requireAuth, async (req: Request, res: Response) => {
   const payments = await db
     .select()
     .from(monthlyPayments)
@@ -502,7 +502,7 @@ router.get('/monthly-payments/mine', requireAuth, async (req, res) => {
   res.json({ payments })
 })
 
-router.post('/monthly-payments/submit', requireAuth, receiptUpload.single('receipt'), async (req, res) => {
+router.post('/monthly-payments/submit', requireAuth, receiptUpload.single('receipt'), async (req: Request, res: Response) => {
   const parsed = z.object({
     senderName: z.string().trim().min(2).max(100),
     paymentReference: z.string().trim().min(3).max(100),
@@ -547,7 +547,7 @@ router.post('/monthly-payments/submit', requireAuth, receiptUpload.single('recei
   res.status(201).json({ payment })
 })
 
-router.get('/uploads/:filename', requireAuth, async (req, res) => {
+router.get('/uploads/:filename', requireAuth, async (req: Request, res: Response) => {
   const filename = routeParam(req, 'filename')
   if (!/^[\da-f-]{36}\.(jpg|png|webp)$/i.test(filename)) {
     res.status(404).json({ error: 'Receipt not found.' })
@@ -583,7 +583,7 @@ router.get('/uploads/:filename', requireAuth, async (req, res) => {
   res.sendFile(resolve(uploadDirectory, filename))
 })
 
-router.get('/catalog', async (req, res) => {
+router.get('/catalog', async (req: Request, res: Response) => {
   const category = typeof req.query.category === 'string' ? req.query.category : undefined
   const items = category
     ? await db.select().from(catalogItems).where(eq(catalogItems.category, category)).orderBy(catalogItems.brand)
@@ -591,7 +591,7 @@ router.get('/catalog', async (req, res) => {
   res.json({ items })
 })
 
-router.get('/catalog/images/:filename', (req, res) => {
+router.get('/catalog/images/:filename', (req: Request, res: Response) => {
   const filename = routeParam(req, 'filename')
   if (!/^[\da-f-]{36}\.(jpg|png|webp)$/i.test(filename)) {
     res.status(404).json({ error: 'Catalog image not found.' })
@@ -606,8 +606,8 @@ const tokenPlans = [
   { id: 'pro', name: 'Pro', tokens: 75, amountNgn: 10000 },
 ]
 
-router.get('/tokens/plans', requireAuth, (_req, res) => res.json({ plans: tokenPlans }))
-router.get('/tokens/transactions', requireAuth, async (req, res) => {
+router.get('/tokens/plans', requireAuth, (_req: Request, res: Response) => res.json({ plans: tokenPlans }))
+router.get('/tokens/transactions', requireAuth, async (req: Request, res: Response) => {
   const transactions = await db
     .select()
     .from(tokenTransactions)
@@ -615,7 +615,7 @@ router.get('/tokens/transactions', requireAuth, async (req, res) => {
     .orderBy(desc(tokenTransactions.createdAt))
   res.json({ transactions })
 })
-router.get('/tokens/purchases', requireAuth, async (req, res) => {
+router.get('/tokens/purchases', requireAuth, async (req: Request, res: Response) => {
   const payments = await db
     .select()
     .from(tokenPayments)
@@ -623,7 +623,7 @@ router.get('/tokens/purchases', requireAuth, async (req, res) => {
     .orderBy(desc(tokenPayments.createdAt))
   res.json({ payments })
 })
-router.post('/tokens/purchase', requireApprovedAuth, receiptUpload.single('receipt'), async (req, res) => {
+router.post('/tokens/purchase', requireApprovedAuth, receiptUpload.single('receipt'), async (req: Request, res: Response) => {
   const parsed = z.object({
     planId: z.enum(['starter', 'plus', 'pro']),
     senderName: z.string().trim().min(2).max(100),
@@ -656,7 +656,7 @@ router.post('/tokens/purchase', requireApprovedAuth, receiptUpload.single('recei
   res.status(201).json({ payment })
 })
 
-router.get('/admin/token-purchases', requireAdminAuth, async (_req, res) => {
+router.get('/admin/token-purchases', requireAdminAuth, async (_req: Request, res: Response) => {
   const payments = await db
     .select({ payment: tokenPayments, fullName: users.fullName, email: users.email })
     .from(tokenPayments)
@@ -665,7 +665,7 @@ router.get('/admin/token-purchases', requireAdminAuth, async (_req, res) => {
   res.json({ payments })
 })
 
-router.patch('/admin/token-purchases/:id', requireAdminAuth, async (req, res) => {
+router.patch('/admin/token-purchases/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Choose approve or reject for this token payment.' })
@@ -719,7 +719,7 @@ router.patch('/admin/token-purchases/:id', requireAdminAuth, async (req, res) =>
   res.json({ payment: reviewedPayment, user: safeUser })
 })
 
-router.get('/admin/plan-requests', requireAdminAuth, async (_req, res) => {
+router.get('/admin/plan-requests', requireAdminAuth, async (_req: Request, res: Response) => {
   const requests = await db
     .select({
       request: planRequests,
@@ -736,7 +736,7 @@ router.get('/admin/plan-requests', requireAdminAuth, async (_req, res) => {
   res.json({ requests })
 })
 
-router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req, res) => {
+router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Choose approve or reject for this plan request.' })
@@ -848,7 +848,7 @@ router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req, res) => {
   res.json({ id: request.id, status: parsed.data.decision, planId: parsed.data.decision === 'APPROVED' ? planId : null })
 })
 
-router.get('/installments', requireAuth, async (req, res) => {
+router.get('/installments', requireAuth, async (req: Request, res: Response) => {
   const plans = await db
     .select({ plan: installmentPlans, item: catalogItems })
     .from(installmentPlans)
@@ -862,7 +862,7 @@ router.get('/installments', requireAuth, async (req, res) => {
   res.json({ plans: plans.map(({ plan, item }) => ({ ...plan, item, remittances: remittances.filter((entry) => entry.installmentPlanId === plan.id) })) })
 })
 
-router.get('/plan-requests/mine', requireAuth, async (req, res) => {
+router.get('/plan-requests/mine', requireAuth, async (req: Request, res: Response) => {
   const requests = await db
     .select({ request: planRequests, item: catalogItems })
     .from(planRequests)
@@ -872,7 +872,7 @@ router.get('/plan-requests/mine', requireAuth, async (req, res) => {
   res.json({ requests })
 })
 
-router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt'), async (req, res) => {
+router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt'), async (req: Request, res: Response) => {
   const parsed = z.object({
     catalogItemId: z.uuid(),
     frequency: z.enum(['WEEKLY', 'MONTHLY']),
@@ -914,11 +914,11 @@ router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt
   res.status(201).json({ request: { ...request, item } })
 })
 
-router.post('/installments', requireApprovedAuth, (_req, res) => {
+router.post('/installments', requireApprovedAuth, (_req: Request, res: Response) => {
   res.status(410).json({ error: 'Submit a payment receipt with your plan request before a plan can be funded.' })
 })
 
-router.post('/installments/:id/remittances', requireApprovedAuth, receiptUpload.single('receipt'), async (req, res) => {
+router.post('/installments/:id/remittances', requireApprovedAuth, receiptUpload.single('receipt'), async (req: Request, res: Response) => {
   const parsed = z.object({ amountNgn: z.coerce.number().int().positive() }).safeParse(req.body)
   if (!parsed.success || !req.file) {
     res.status(400).json({ error: 'Enter a valid remittance amount and attach a receipt image.' })
@@ -954,7 +954,7 @@ router.post('/installments/:id/remittances', requireApprovedAuth, receiptUpload.
   res.status(201).json({ remittance })
 })
 
-router.get('/admin/special-account-pins', requireAdminAuth, async (_req, res) => {
+router.get('/admin/special-account-pins', requireAdminAuth, async (_req: Request, res: Response) => {
   const [pins, members] = await Promise.all([
     db.select().from(specialAccountPins).orderBy(desc(specialAccountPins.createdAt)),
     db.select({
@@ -973,7 +973,7 @@ router.get('/admin/special-account-pins', requireAdminAuth, async (_req, res) =>
   })
 })
 
-router.post('/admin/special-account-pins', requireAdminAuth, async (req, res) => {
+router.post('/admin/special-account-pins', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({ userId: z.string().min(1) }).safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Select a user account for this PIN.' })
@@ -1011,7 +1011,7 @@ router.post('/admin/special-account-pins', requireAdminAuth, async (req, res) =>
   res.status(201).json({ pin: createdPin })
 })
 
-router.patch('/admin/special-account-pins/:id', requireAdminAuth, async (req, res) => {
+router.patch('/admin/special-account-pins/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.discriminatedUnion('action', [
     z.object({ action: z.literal('ASSIGN'), userId: z.string().min(1) }),
     z.object({ action: z.literal('REVOKE') }),
@@ -1069,7 +1069,7 @@ router.patch('/admin/special-account-pins/:id', requireAdminAuth, async (req, re
   res.json({ pin: updatedPin })
 })
 
-router.get('/admin/overview', requireAdminAuth, async (_req, res) => {
+router.get('/admin/overview', requireAdminAuth, async (_req: Request, res: Response) => {
   const [userCounts] = await db
     .select({
       totalUsers: sql<number>`count(*)`,
@@ -1090,7 +1090,7 @@ router.get('/admin/overview', requireAdminAuth, async (_req, res) => {
   })
 })
 
-router.get('/admin/activations', requireAdminAuth, async (req, res) => {
+router.get('/admin/activations', requireAdminAuth, async (req: Request, res: Response) => {
   const status = req.query.status === 'APPROVED' || req.query.status === 'REJECTED' ? req.query.status : 'PENDING'
   const payments = await db
     .select({ payment: activationPayments, fullName: users.fullName, email: users.email })
@@ -1101,7 +1101,7 @@ router.get('/admin/activations', requireAdminAuth, async (req, res) => {
   res.json({ payments })
 })
 
-router.patch('/admin/activations/:id', requireAdminAuth, async (req, res) => {
+router.patch('/admin/activations/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Choose approve or reject.' })
@@ -1143,7 +1143,7 @@ router.patch('/admin/activations/:id', requireAdminAuth, async (req, res) => {
   res.json({ id: payment.id, status: parsed.data.decision })
 })
 
-router.get('/admin/monthly-payments', requireAdminAuth, async (_req, res) => {
+router.get('/admin/monthly-payments', requireAdminAuth, async (_req: Request, res: Response) => {
   const payments = await db
     .select({
       payment: monthlyPayments,
@@ -1158,7 +1158,7 @@ router.get('/admin/monthly-payments', requireAdminAuth, async (_req, res) => {
   res.json({ payments })
 })
 
-router.patch('/admin/monthly-payments/:id', requireAdminAuth, async (req, res) => {
+router.patch('/admin/monthly-payments/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Choose approve or reject for this monthly payment.' })
@@ -1217,7 +1217,7 @@ router.patch('/admin/monthly-payments/:id', requireAdminAuth, async (req, res) =
   res.json({ id: payment.id, status: parsed.data.decision, monthlyChargeDueAt: nextDueAt })
 })
 
-router.get('/withdrawals/mine', requireAuth, async (req, res) => {
+router.get('/withdrawals/mine', requireAuth, async (req: Request, res: Response) => {
   const requests = await db
     .select()
     .from(withdrawalRequests)
@@ -1226,7 +1226,7 @@ router.get('/withdrawals/mine', requireAuth, async (req, res) => {
   res.json({ requests })
 })
 
-router.post('/withdrawals', requireApprovedAuth, async (req, res) => {
+router.post('/withdrawals', requireApprovedAuth, async (req: Request, res: Response) => {
   const parsed = z.object({
     type: z.enum(['ITEM', 'CASH']),
     amountNgn: z.number().int().positive().max(100_000_000),
@@ -1249,7 +1249,7 @@ router.post('/withdrawals', requireApprovedAuth, async (req, res) => {
   res.status(201).json({ request })
 })
 
-router.get('/admin/withdrawals', requireAdminAuth, async (_req, res) => {
+router.get('/admin/withdrawals', requireAdminAuth, async (_req: Request, res: Response) => {
   const requests = await db
     .select({
       request: withdrawalRequests,
@@ -1266,7 +1266,7 @@ router.get('/admin/withdrawals', requireAdminAuth, async (_req, res) => {
   res.json({ requests })
 })
 
-router.patch('/admin/withdrawals/:id', requireAdminAuth, async (req, res) => {
+router.patch('/admin/withdrawals/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({ decision: z.enum(['RELEASED', 'REJECTED']) }).safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Choose release or reject for this withdrawal.' })
@@ -1333,7 +1333,7 @@ router.patch('/admin/withdrawals/:id', requireAdminAuth, async (req, res) => {
   res.json({ id: request.id, status: parsed.data.decision })
 })
 
-router.get('/admin/users', requireAdminAuth, async (_req, res) => {
+router.get('/admin/users', requireAdminAuth, async (_req: Request, res: Response) => {
   const allUsers = await db
     .select({ ...userPublicFields, customerProfile: customerProfiles })
     .from(users)
@@ -1342,7 +1342,7 @@ router.get('/admin/users', requireAdminAuth, async (_req, res) => {
   res.json({ users: allUsers })
 })
 
-router.patch('/admin/users/:id', requireAdminAuth, async (req, res) => {
+router.patch('/admin/users/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({
     tokenBalance: z.number().int().min(0).optional(),
     role: z.enum(['USER', 'CUSTOMER', 'AGENT', 'ADMIN']).optional(),
@@ -1384,7 +1384,7 @@ const catalogSchema = z.object({
   ).default(true),
 })
 
-router.post('/admin/catalog', requireAdminAuth, catalogImageUpload.single('image'), async (req, res) => {
+router.post('/admin/catalog', requireAdminAuth, catalogImageUpload.single('image'), async (req: Request, res: Response) => {
   const parsed = catalogSchema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Enter a valid category, brand, model, size, price, and specifications.' })
@@ -1400,7 +1400,7 @@ router.post('/admin/catalog', requireAdminAuth, catalogImageUpload.single('image
   res.status(201).json({ item })
 })
 
-router.patch('/admin/catalog/:id', requireAdminAuth, catalogImageUpload.single('image'), async (req, res) => {
+router.patch('/admin/catalog/:id', requireAdminAuth, catalogImageUpload.single('image'), async (req: Request, res: Response) => {
   const parsed = catalogSchema.partial().safeParse(req.body)
   if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) {
     res.status(400).json({ error: 'Provide valid catalog fields to update.' })
@@ -1421,7 +1421,7 @@ router.patch('/admin/catalog/:id', requireAdminAuth, catalogImageUpload.single('
   res.json({ item })
 })
 
-router.delete('/admin/catalog/:id', requireAdminAuth, async (req, res) => {
+router.delete('/admin/catalog/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const itemId = routeParam(req, 'id')
   const [existingPlan] = await db.select({ id: installmentPlans.id }).from(installmentPlans).where(eq(installmentPlans.catalogItemId, itemId))
   if (existingPlan) {
@@ -1441,7 +1441,7 @@ router.delete('/admin/catalog/:id', requireAdminAuth, async (req, res) => {
   res.json({ deleted: true })
 })
 
-router.get('/admin/installments', requireAdminAuth, async (_req, res) => {
+router.get('/admin/installments', requireAdminAuth, async (_req: Request, res: Response) => {
   const plans = await db
     .select({ plan: installmentPlans, item: catalogItems, fullName: users.fullName, email: users.email })
     .from(installmentPlans)
@@ -1458,7 +1458,7 @@ router.get('/admin/installments', requireAdminAuth, async (_req, res) => {
   res.json({ plans, remittances })
 })
 
-router.patch('/admin/remittances/:id', requireAdminAuth, async (req, res) => {
+router.patch('/admin/remittances/:id', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({ decision: z.literal('CONFIRMED') }).safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Only confirmation is supported for remittances.' })
@@ -1520,13 +1520,13 @@ router.patch('/admin/remittances/:id', requireAdminAuth, async (req, res) => {
   res.json({ id: remittance.id, status: 'CONFIRMED', amountRemittedNgn, periodsPaid })
 })
 
-router.get('/admin/settings', requireAdminAuth, (_req, res) => {
+router.get('/admin/settings', requireAdminAuth, (_req: Request, res: Response) => {
   const terms = settingContent('TERMS_AND_CONDITIONS')
   const bank = settingContent('ACTIVATION_BANK_DETAILS')
   res.json({ terms: terms?.content ?? '', bank: bank ? JSON.parse(bank.content) as unknown : null })
 })
 
-router.put('/admin/settings/terms', requireAdminAuth, async (req, res) => {
+router.put('/admin/settings/terms', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({ content: z.string().trim().min(10).max(20000) }).safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Terms and conditions must contain at least 10 characters.' })
@@ -1536,7 +1536,7 @@ router.put('/admin/settings/terms', requireAdminAuth, async (req, res) => {
   res.json({ content: parsed.data.content })
 })
 
-router.put('/admin/settings/bank', requireAdminAuth, async (req, res) => {
+router.put('/admin/settings/bank', requireAdminAuth, async (req: Request, res: Response) => {
   const parsed = z.object({
     bankName: z.string().trim().min(2).max(100),
     accountName: z.string().trim().min(2).max(100),
