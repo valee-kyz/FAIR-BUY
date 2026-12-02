@@ -22,6 +22,7 @@ import {
 import { api } from '../lib/api'
 import type { User } from '../lib/types'
 import { InstallAppButton } from '../components/InstallAppButton'
+import PasswordInput from '../components/PasswordInput'
 
 type AuthMode = 'login' | 'register' | 'admin'
 
@@ -241,7 +242,13 @@ export default function AuthPage({
   }
 
   return (
-    <main className="min-h-screen bg-[#F8FAFC] px-4 py-8 text-slate-900 sm:px-7 sm:py-12">
+    <main className="relative isolate min-h-screen overflow-hidden bg-[#F8FAFC] px-4 py-8 text-slate-900 sm:px-7 sm:py-12">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
+        <div className="absolute -top-32 -left-24 h-[26rem] w-[26rem] rounded-full bg-[radial-gradient(circle,rgba(11,37,69,.16),transparent_70%)]" />
+        <div className="absolute -top-16 right-[-8rem] h-[24rem] w-[24rem] rounded-full bg-[radial-gradient(circle,rgba(201,162,39,.18),transparent_70%)]" />
+        <div className="absolute bottom-[-12rem] left-1/2 h-[30rem] w-[52rem] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(11,37,69,.12),transparent_72%)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(11,37,69,.045)_1px,transparent_1px),linear-gradient(90deg,rgba(11,37,69,.045)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_78%)]" />
+      </div>
       <div className="mx-auto max-w-5xl">
         <header className="mb-8 flex items-center justify-between">
           <a href="/" className="flex items-center gap-3">
@@ -450,10 +457,10 @@ export default function AuthPage({
                       </p>
                     )}
                     <Field label="Password">
-                      <IconInput icon={LockKeyhole}><input type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={registration.password} onChange={(event) => updateRegistration('password', event.target.value)} className="form-control" /></IconInput>
+                      <PasswordInput value={registration.password} onChange={(value) => updateRegistration('password', value)} autoComplete="new-password" required minLength={8} maxLength={128} />
                     </Field>
                     <Field label="Confirm Password">
-                      <IconInput icon={LockKeyhole}><input type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={registration.confirmPassword} onChange={(event) => updateRegistration('confirmPassword', event.target.value)} className="form-control" /></IconInput>
+                      <PasswordInput value={registration.confirmPassword} onChange={(value) => updateRegistration('confirmPassword', value)} autoComplete="new-password" required minLength={8} maxLength={128} />
                     </Field>
                   </div>
                 </FormSection>
@@ -474,10 +481,7 @@ export default function AuthPage({
                   </div>
                 </Field>
                 <Field label="Password">
-                  <div className="relative">
-                    <LockKeyhole size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} className="form-control" style={iconInputStyle} />
-                  </div>
+                  <PasswordInput value={loginPassword} onChange={setLoginPassword} autoComplete="current-password" required />
                 </Field>
               </div>
             )}

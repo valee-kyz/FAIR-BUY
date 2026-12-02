@@ -30,6 +30,7 @@ import { AuthenticatedImage } from '../components/AuthenticatedImage'
 import CatalogImage from '../components/CatalogImage'
 import SpecialAccountAdminSection from '../components/SpecialAccountAdminSection'
 import { InstallAppButton } from '../components/InstallAppButton'
+import PasswordInput from '../components/PasswordInput'
 import { api, formatDate, formatNaira, safeDate } from '../lib/api'
 import type {
   ActivationPayment,
@@ -1717,16 +1718,16 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                 <form onSubmit={changePassword} className="space-y-4">
                   <label className="block text-xs font-semibold text-slate-600">
                     Current password
-                    <input required type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="form-control mt-2" />
+                    <PasswordInput value={currentPassword} onChange={setCurrentPassword} autoComplete="current-password" required className="mt-2" />
                   </label>
                   <label className="block text-xs font-semibold text-slate-600">
                     New password
-                    <input required type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="form-control mt-2" />
+                    <PasswordInput value={newPassword} onChange={setNewPassword} autoComplete="new-password" required minLength={8} className="mt-2" />
                     <span className="mt-1 block text-[10px] font-normal text-slate-400">At least 8 characters.</span>
                   </label>
                   <label className="block text-xs font-semibold text-slate-600">
                     Confirm new password
-                    <input required type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="form-control mt-2" />
+                    <PasswordInput value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" required minLength={8} className="mt-2" />
                   </label>
                   <button disabled={busy} className="primary-button"><KeyRound size={15} /> {busy ? 'Saving…' : 'Change password'}</button>
                 </form>
