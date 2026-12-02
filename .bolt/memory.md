@@ -24,17 +24,18 @@
 ## Decisions, constraints & rationale
 
 - Standing user rule: surgical edits only; never rewrite, refactor, delete, or alter existing routes, components, schemas, styles, or unrelated code.
-- Earlier scope was auth forms only; later expanded to dashboard layout changes.
 - Shared `.form-control` rule lives outside any cascade layer, overriding Tailwind padding utilities; inline padding was needed to reliably reserve space for the left icon.
 - `AuthPage.tsx` uses CRLF line endings; multi-line search/replace must be line-ending-aware.
 - Withdrawal / Claim section moved unchanged from dashboard home/shop pages to the bottom of the Wallet tab; builds cleanly.
-- Netlify SPA setup: build output is `dist` at the project root (not `frontend/dist`); `_redirects` with `/* /index.html 200` in frontend public folder is copied into `dist`; `/assets/*` served directly since the redirect only matches unmatched paths.
-- New: root `netlify.toml` added to lock build command + publish dir (`dist`) and long-cache `/assets/*`; file overrides dashboard misconfig on next deploy.
-- Root cause of the `main.tsx` 404 / octet-stream MIME error on production: Netlify was publishing the frontend source folder (dev serves `/src/main.tsx` directly) instead of built `dist`. Verified built `dist/index.html` references only bundled `/assets/` files.
-- Build verified exiting with code 0; `_redirects` confirmed present in published folder.
+- Netlify deployment evolution:
+  - Original setup published built `dist` at the repo root; a root `netlify.toml` locked the build command, publish dir, and `/assets/*` caching.
+  - Then Netlify config flipped to building inside `frontend` (base `/opt/build/repo/frontend`) while the build still emitted one level up — causing the `Deploy directory 'frontend/dist' does not exist` error.
+  - Current fix: build `outDir` changed to `dist` inside the frontend folder, and `netlify.toml` sets base `frontend`, publish `frontend/dist`, SPA redirect (`/*` → `/index.html`, 200), and asset caching.
+  - Building from inside `frontend` (Netlify's context) verified: exit code 0, `frontend/dist/index.html` present, page references only bundled `/assets/` files; stray root-level dist removed.
+- Workspace has no git connection; pushing commits to GitHub is the user's manual step.
 
 ## Open questions & assumptions
 
 - Pre-existing, unrelated build error in `SpecialAccountAdminSection.tsx`: expects a `role` field missing from the member list type. Left unfixed per scope; user may request a fix.
 - Assumption: inline/direct padding is acceptable over restructuring into a `flex items-center gap-3` wrapper.
-- User must clear any Netlify dashboard "Base directory" set to `frontend/` (or publish dir `frontend/dist`) and redeploy; deployment success not yet confirmed.
+- Deployment success not yet confirmed: user must push the fix to GitHub, clear any Netlify dashboard "Base directory" override (config file now owns base/build/publish), and redeploy.
