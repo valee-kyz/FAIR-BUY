@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, KeyRound, Plus, ShieldCheck, X } from 'lucide-react'
+import { Check, Copy, KeyRound, MinusCircle, Plus, ShieldCheck, X } from 'lucide-react'
 import { api, formatDate } from '../lib/api'
 import type { SpecialAccountPin, UserRole } from '../lib/types'
 
@@ -24,6 +24,10 @@ export default function SpecialAccountAdminSection({
   const [latestPinId, setLatestPinId] = useState('')
   const [busy, setBusy] = useState(false)
   const [busyPinId, setBusyPinId] = useState('')
+  const [deductUserId, setDeductUserId] = useState('')
+  const [deductAmount, setDeductAmount] = useState('')
+  const [deductReason, setDeductReason] = useState('')
+  const [deductBusy, setDeductBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -103,6 +107,35 @@ export default function SpecialAccountAdminSection({
     }
   }
 
+  async function deductBalance() {
+    const amountNgn = Number(deductAmount)
+    if (!deductUserId) {
+      setError('Choose the member whose Special Account balance to deduct from.')
+      return
+    }
+    if (!Number.isInteger(amountNgn) || amountNgn <= 0) {
+      setError('Enter the amount to deduct in whole naira.')
+      return
+    }
+    setDeductBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api<{ balanceNgn: number }>('/admin/special-account/deduct', token, {
+        method: 'POST',
+        body: JSON.stringify({ userId: deductUserId, amountNgn, reason: deductReason }),
+      })
+      const member = eligibleUsers.find((user) => user.id === deductUserId)
+      setNotice(`₦${amountNgn.toLocaleString('en-NG')} deducted from ${member?.fullName ?? 'member'}'s Special Account. Remaining balance: ₦${result.balanceNgn.toLocaleString('en-NG')}.`)
+      setDeductAmount('')
+      setDeductReason('')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'The deduction could not be completed.')
+    } finally {
+      setDeductBusy(false)
+    }
+  }
+
   async function copyPin(pin: string) {
     try {
       await navigator.clipboard.writeText(pin)
@@ -150,6 +183,50 @@ export default function SpecialAccountAdminSection({
             </button>
           </div>
         )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+        <div className="mb-5 flex items-start gap-3">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><MinusCircle size={18} /></span>
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Deduct Special Account balance</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-500">Remove an amount from a member's Special Account. The deduction is recorded as a withdrawal entry in the member's transaction history.</p>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-semibold text-slate-700">
+            Member
+            <select value={deductUserId} onChange={(event) => setDeductUserId(event.target.value)} className="form-control mt-2">
+              <option value="">Select a member</option>
+              {eligibleUsers.map((user) => (
+                <option key={user.id} value={user.id}>{user.fullName} · {user.email}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-semibold text-slate-700">
+            Amount to deduct (₦)
+            <input
+              inputMode="numeric"
+              required
+              value={deductAmount}
+              onChange={(event) => setDeductAmount(event.target.value.replace(/[^0-9]/g, ''))}
+              className="form-control mt-2"
+            />
+          </label>
+          <label className="block text-xs font-semibold text-slate-700 sm:col-span-2">
+            Reason (optional)
+            <input
+              maxLength={200}
+              value={deductReason}
+              onChange={(event) => setDeductReason(event.target.value)}
+              placeholder="e.g. Balance adjustment"
+              className="form-control mt-2"
+            />
+          </label>
+        </div>
+        <button type="button" disabled={deductBusy || !deductUserId || !deductAmount} onClick={() => void deductBalance()} className="primary-button mt-4">
+          <MinusCircle size={15} /> {deductBusy ? 'Deducting…' : 'Deduct amount'}
+        </button>
       </section>
 
       {(error || notice) && (

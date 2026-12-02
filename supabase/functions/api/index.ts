@@ -2017,6 +2017,45 @@ Deno.serve(async (req: Request): Promise<Response> => {
       })
     }
 
+    if (path === '/admin/special-account/deduct' && req.method === 'POST') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { userId?: string; amountNgn?: number; reason?: string }
+      const reason = (body.reason ?? '').trim()
+      if (!body.userId || !Number.isInteger(body.amountNgn) || (body.amountNgn as number) <= 0 || (body.amountNgn as number) > 100_000_000) {
+        return fail('Choose a member and enter a deduction amount in whole naira.', 400)
+      }
+      if (reason.length > 200) return fail('Keep the reason under 200 characters.', 400)
+      const { data: member } = await db
+        .from('users')
+        .select('id, role, special_account_unlocked')
+        .eq('id', body.userId)
+        .maybeSingle()
+      if (!member || member.role === 'ADMIN') return fail('Select an existing non-admin member account.', 404)
+      if (!member.special_account_unlocked) return fail('This member has not unlocked their Special Account.', 409)
+      const { data: allTx, error: txError } = await db
+        .from('special_account_transactions')
+        .select('amount_ngn')
+      if (txError) throw txError
+      const balance = (allTx ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
+      if ((body.amountNgn as number) > balance) {
+        return fail(`Insufficient balance. The Special Account holds ₦${balance.toLocaleString('en-NG')}.`, 400)
+      }
+      const { data: deducted, error: insertError } = await db
+        .from('special_account_transactions')
+        .insert({
+          id: uuid(),
+          user_id: member.id,
+          installment_remittance_id: null,
+          type: 'WITHDRAWAL',
+          amount_ngn: -(body.amountNgn as number),
+          created_at: nowIso(),
+        })
+        .select('id')
+        .maybeSingle()
+      if (insertError) throw insertError
+      return json({ id: deducted?.id ?? null, amountNgn: body.amountNgn, balanceNgn: balance - (body.amountNgn as number) }, 201)
+    }
+
     if (path === '/admin/users' && req.method === 'GET') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data, error } = await db
