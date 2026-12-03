@@ -5,6 +5,7 @@ import cors from 'cors'
 import express from 'express'
 import multer from 'multer'
 import api from './api.js'
+import { runSeed } from './db/seed.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 4000)
@@ -41,6 +42,14 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
   res.status(500).json({ error: 'An unexpected server error occurred.' })
 })
 
-app.listen(port, () => {
-  console.info(`Fair Buy API listening on http://localhost:${port}`)
+async function start() {
+  await runSeed()
+  app.listen(port, () => {
+    console.info(`Fair Buy API listening on http://localhost:${port}`)
+  })
+}
+
+start().catch((err) => {
+  console.error('Failed to start server:', err)
+  process.exit(1)
 })
