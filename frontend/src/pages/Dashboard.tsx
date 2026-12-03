@@ -26,7 +26,6 @@ import {
   LayoutDashboard,
   KeyRound,
   LogOut,
-  Menu,
   Package,
   Plus,
   Search,
