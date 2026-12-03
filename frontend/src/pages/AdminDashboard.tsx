@@ -14,6 +14,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Menu,
   Package,
   Plus,
   Search,
@@ -197,6 +198,23 @@ const blankCatalog: CatalogDraft = {
   inStock: true,
 }
 
+function catalogText(value: unknown, fallback = '—'): string {
+  if (typeof value === 'string') return value || fallback
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return fallback
+}
+
+function catalogAmount(value: unknown): string {
+  if (typeof value !== 'number' && typeof value !== 'string') return '—'
+  if (typeof value === 'string' && !value.trim()) return '—'
+  const amount = Number(value)
+  return Number.isFinite(amount) ? formatNaira(amount) : '—'
+}
+
+function catalogDate(value: unknown): string {
+  return typeof value === 'string' && value ? formatDate(value) : '—'
+}
+
 const sections: { name: AdminTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
   { name: 'Special Account', icon: KeyRound },
@@ -214,6 +232,7 @@ const sections: { name: AdminTab; icon: typeof LayoutDashboard }[] = [
 
 export default function AdminDashboard({ token, onLogout }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('Overview')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [overview, setOverview] = useState<Overview | null>(null)
   const [payments, setPayments] = useState<AdminPayment[]>([])
   const [monthlyPayments, setMonthlyPayments] = useState<AdminMonthlyPayment[]>([])
@@ -300,8 +319,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           (tokenPaymentData?.payments ?? []).map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
         )
         setUsers(userData?.users ?? [])
-        setCatalog(catalogData?.items ?? [])
-        setPlans(installmentData?.plans ?? [])
+        setCatalog(Array.isArray(catalogData?.items) ? catalogData.items : [])
+        setPlans(Array.isArray(installmentData?.plans) ? installmentData.plans : [])
         setRemittances(installmentData?.remittances ?? [])
         setItemClaims(itemClaimData?.claims ?? [])
         if (settingsData) {
@@ -785,9 +804,17 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     ? visibleUsersBySearch
     : visibleUsersBySearch.filter((user) => activityFilter === 'ACTIVE' ? user.hasInstallmentPlan : !user.hasInstallmentPlan)
   const activeCount = users.filter((user) => user.hasInstallmentPlan).length
-  const selectedItemPlans = selectedCatalogItem
-    ? plans.filter((row) => row.plan.catalogItemId === selectedCatalogItem.id)
+  const selectedItemPlans = selectedCatalogItem && Array.isArray(plans)
+    ? plans.filter((row) => row?.plan?.catalogItemId === selectedCatalogItem.id)
     : []
+  const pendingCount = (name: AdminTab): number => {
+    if (name === 'Activations') return overview?.pendingPayments ?? 0
+    if (name === 'Plan Requests') return planRequests.filter((entry) => entry.request.status === 'PENDING').length
+    if (name === 'Monthly Remittance') return monthlyPayments.filter((payment) => payment.status === 'PENDING').length
+    if (name === 'Withdrawal Requests') return withdrawals.filter((entry) => entry.request.status === 'PENDING').length
+    if (name === 'Token Payments') return overview?.pendingTokenPayments ?? 0
+    return 0
+  }
 
   return (
     <div className="min-h-screen bg-[#f7f8fa] text-slate-900">
@@ -819,21 +846,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             >
               <Icon size={18} />
               {name}
-              {(name === 'Activations' && overview?.pendingPayments) ||
-              (name === 'Plan Requests' && planRequests.filter((entry) => entry.request.status === 'PENDING').length) ||
-              (name === 'Monthly Remittance' && monthlyPayments.filter((payment) => payment.status === 'PENDING').length) ||
-              (name === 'Withdrawal Requests' && withdrawals.filter((entry) => entry.request.status === 'PENDING').length) ||
-              (name === 'Token Payments' && overview?.pendingTokenPayments) ? (
+              {pendingCount(name) > 0 ? (
                 <span className="ml-auto rounded-full bg-[#0B2545] px-2 py-0.5 text-[10px] text-white">
-                  {name === 'Activations'
-                    ? overview?.pendingPayments
-                    : name === 'Monthly Remittance'
-                      ? monthlyPayments.filter((payment) => payment.status === 'PENDING').length
-                      : name === 'Plan Requests'
-                        ? planRequests.filter((entry) => entry.request.status === 'PENDING').length
-                      : name === 'Withdrawal Requests'
-                        ? withdrawals.filter((entry) => entry.request.status === 'PENDING').length
-                        : overview?.pendingTokenPayments}
+                  {pendingCount(name)}
                 </span>
               ) : null}
             </button>
@@ -851,6 +866,16 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       <main className="lg:pl-[250px]">
         <header className="sticky top-0 z-20 flex h-[76px] items-center justify-between border-b border-slate-100 bg-white/90 px-5 backdrop-blur-xl sm:px-8 lg:px-10">
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open admin navigation"
+              aria-expanded={mobileNavOpen}
+              aria-controls="admin-mobile-navigation"
+              className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 lg:hidden"
+            >
+              <Menu size={19} />
+            </button>
             {tab !== 'Overview' && (
               <button
                 type="button"
@@ -876,20 +901,73 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           </div>
         </header>
 
-        <nav aria-label="Admin sections" className="flex gap-2 overflow-x-auto border-b border-slate-100 bg-white px-5 py-3 lg:hidden">
-          {sections.map(({ name, icon: Icon }) => (
+        {mobileNavOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden">
             <button
-              key={name}
               type="button"
-              onClick={() => setTab(name)}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold ${
-                tab === name ? 'bg-[#F5EBCC] text-[#A67C00]' : 'text-slate-500 hover:bg-slate-50'
-              }`}
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close admin navigation"
+              className="absolute inset-0 bg-slate-950/50"
+            />
+            <aside
+              id="admin-mobile-navigation"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Admin navigation"
+              className="absolute inset-y-0 left-0 flex w-[min(85vw,300px)] flex-col overflow-y-auto bg-white px-5 py-6 shadow-2xl"
             >
-              <Icon size={15} /> {name}
-            </button>
-          ))}
-        </nav>
+              <div className="mb-8 flex items-center justify-between gap-3 px-2">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0B2545] p-1.5">
+                    <img src="/use_this_2026-11-22_at_6.44.36_AM%20copy.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />
+                  </div>
+                  <span className="min-w-0 leading-tight">
+                    <span className="block text-sm font-extrabold tracking-[.19em] text-slate-900">FAIR-BUY</span>
+                    <span className="mt-0.5 block text-[9px] font-medium uppercase tracking-wide text-slate-400">Gastine Supa Trade Limited</span>
+                  </span>
+                </div>
+                <button type="button" onClick={() => setMobileNavOpen(false)} aria-label="Close admin navigation" className="rounded-full p-2 text-slate-400 hover:bg-slate-100">
+                  <X size={19} />
+                </button>
+              </div>
+              <div className="mb-6 rounded-xl bg-[#0B2545] px-4 py-3.5 text-white">
+                <div className="flex items-center gap-2 text-xs font-bold">
+                  <BadgeCheck size={16} className="text-[#F0E3B8]" /> Admin workspace
+                </div>
+                <p className="mt-1.5 text-[10px] text-[#F0E3B8]/65">Manage your Fair Buy community</p>
+              </div>
+              <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[.17em] text-slate-400">Management</p>
+              <nav aria-label="Admin sections" className="space-y-1">
+                {sections.map(({ name, icon: Icon }) => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => {
+                      setTab(name)
+                      setMobileNavOpen(false)
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
+                      tab === name ? 'bg-[#F5EBCC] text-[#A67C00]' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+                    }`}
+                  >
+                    <Icon size={18} />
+                    {name}
+                    {pendingCount(name) > 0 && (
+                      <span className="ml-auto rounded-full bg-[#0B2545] px-2 py-0.5 text-[10px] text-white">{pendingCount(name)}</span>
+                    )}
+                  </button>
+                ))}
+              </nav>
+              <div className="mt-auto rounded-2xl bg-[#F5EBCC] p-4">
+                <p className="text-xs font-bold text-slate-800">Keep the community moving</p>
+                <p className="mt-1.5 text-[11px] leading-5 text-slate-500">Review receipts and remit payments promptly.</p>
+              </div>
+              <button onClick={onLogout} className="mt-5 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-800">
+                <LogOut size={18} /> Sign out
+              </button>
+            </aside>
+          </div>
+        )}
 
         <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 sm:py-9 lg:px-10">
           {(error || notice) && (
@@ -1978,11 +2056,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
         <AdminModal title="Catalog item details" onClose={() => setSelectedCatalogItem(null)}>
           <div className="grid gap-5 lg:grid-cols-[.9fr_1.1fr]">
             <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-xl bg-slate-50 p-4">
-              {selectedCatalogItem.imageUrl ? (
+              {typeof selectedCatalogItem.imageUrl === 'string' && selectedCatalogItem.imageUrl ? (
                 <CatalogImage
                   path={selectedCatalogItem.imageUrl}
                   token={token}
-                  alt={`${selectedCatalogItem.brand} ${selectedCatalogItem.model}`}
+                  alt={`${catalogText(selectedCatalogItem.brand, '')} ${catalogText(selectedCatalogItem.model, '')}`.trim()}
                   className="max-h-80 w-full object-contain"
                 />
               ) : (
@@ -1991,25 +2069,25 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             </div>
             <div className="space-y-4">
               <AdminDetailSection
-                title={`${selectedCatalogItem.brand} ${selectedCatalogItem.model}`}
+                title={`${catalogText(selectedCatalogItem.brand, '')} ${catalogText(selectedCatalogItem.model, '')}`.trim() || 'Catalog item'}
                 fields={[
-                  { label: 'Category', value: selectedCatalogItem.category },
-                  { label: 'Size', value: selectedCatalogItem.inchesOrSize },
-                  { label: 'Color / variant', value: selectedCatalogItem.color ?? '—' },
-                  { label: 'Selectable options', value: selectedCatalogItem.sizeOptions.length ? selectedCatalogItem.sizeOptions.join(', ') : '—' },
-                  { label: 'Condition', value: selectedCatalogItem.condition },
-                  { label: 'Price', value: formatNaira(selectedCatalogItem.priceNgn) },
-                  { label: 'Availability', value: selectedCatalogItem.inStock ? 'In stock' : 'Unavailable' },
-                  { label: 'Added', value: formatDate(selectedCatalogItem.createdAt) },
+                  { label: 'Category', value: catalogText(selectedCatalogItem.category) },
+                  { label: 'Size', value: catalogText(selectedCatalogItem.inchesOrSize) },
+                  { label: 'Color / variant', value: catalogText(selectedCatalogItem.color) },
+                  { label: 'Selectable options', value: Array.isArray(selectedCatalogItem.sizeOptions) ? selectedCatalogItem.sizeOptions.filter((option): option is string => typeof option === 'string').join(', ') || '—' : '—' },
+                  { label: 'Condition', value: catalogText(selectedCatalogItem.condition) },
+                  { label: 'Price', value: catalogAmount(selectedCatalogItem.priceNgn) },
+                  { label: 'Availability', value: selectedCatalogItem.inStock === true ? 'In stock' : 'Unavailable' },
+                  { label: 'Added', value: catalogDate(selectedCatalogItem.createdAt) },
                 ]}
               />
               <section className="rounded-xl border border-slate-100 p-4">
                 <h3 className="text-xs font-bold text-slate-800">Description</h3>
-                <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedCatalogItem.description || '—'}</p>
+                <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{catalogText(selectedCatalogItem.description)}</p>
               </section>
               <section className="rounded-xl border border-slate-100 p-4">
                 <h3 className="text-xs font-bold text-slate-800">Specifications</h3>
-                <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedCatalogItem.specs}</p>
+                <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{catalogText(selectedCatalogItem.specs)}</p>
               </section>
             </div>
           </div>
@@ -2020,16 +2098,21 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             </div>
             {selectedItemPlans.length ? (
               <div className="space-y-2">
-                {selectedItemPlans.map(({ plan, fullName, email }) => (
-                  <div key={plan.id} className="grid gap-2 rounded-lg bg-slate-50 px-3 py-3 text-xs sm:grid-cols-[1fr_auto_auto] sm:items-center">
-                    <div>
-                      <p className="font-semibold text-slate-800">{fullName}</p>
-                      <p className="mt-0.5 text-[10px] text-slate-400">{email} · {formatDate(plan.createdAt)}</p>
+                {selectedItemPlans.map((row, index) => {
+                  const plan = row?.plan
+                  if (!plan || typeof plan !== 'object') return null
+                  const frequency = catalogText(plan.frequency, '').toLowerCase()
+                  return (
+                    <div key={catalogText(plan.id, String(index))} className="grid gap-2 rounded-lg bg-slate-50 px-3 py-3 text-xs sm:grid-cols-[1fr_auto_auto] sm:items-center">
+                      <div>
+                        <p className="font-semibold text-slate-800">{catalogText(row.fullName)}</p>
+                        <p className="mt-0.5 text-[10px] text-slate-400">{catalogText(row.email)} · {catalogDate(plan.createdAt)}</p>
+                      </div>
+                      <span className="text-slate-600">{frequency || 'Plan'} · {catalogText(plan.totalPeriods)} periods</span>
+                      <span className="font-semibold text-slate-700">{catalogAmount(plan.amountRemittedNgn)} / {catalogAmount(plan.totalPriceNgn)} · {catalogText(plan.status)}</span>
                     </div>
-                    <span className="text-slate-600">{plan.frequency.toLowerCase()} · {plan.totalPeriods} periods</span>
-                    <span className="font-semibold text-slate-700">{formatNaira(plan.amountRemittedNgn)} / {formatNaira(plan.totalPriceNgn)} · {plan.status}</span>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             ) : (
               <p className="text-xs text-slate-500">No installment plans have been created for this item yet.</p>
