@@ -15,12 +15,12 @@ const SUPABASE_URL: string =
   })()
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
 const configuredApiBase = String(import.meta.env.VITE_API_URL ?? '').trim()
-const API_BASE = (configuredApiBase || (import.meta.env.PROD
-  ? 'https://fair-buy.onrender.com'
-  : '')).replace(/\/+$/, '').replace(/\/api$/i, '')
+const API_BASE = configuredApiBase
+  .replace(/\/+$/, '')
+  .replace(/\/api$/i, '')
 const API_URL = API_BASE
   ? `${API_BASE}/api`
-  : `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/api`
+  : `${SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/api`
 const AUTH_REQUEST_TIMEOUT_MS = 65_000
 
 function isAuthEndpoint(path: string): boolean {
