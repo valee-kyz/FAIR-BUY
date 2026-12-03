@@ -791,7 +791,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
   return (
     <div className="min-h-screen bg-[#f7f8fa] text-slate-900">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] flex-col overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden lg:flex w-[250px] flex-col overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 lg:flex">
         <div className="mb-9 flex items-center gap-3 px-2">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0B2545] p-1.5">
             <img src="/use_this_2026-11-22_at_6.44.36_AM%20copy.jpeg" alt="Gastine Supa Trade logo" className="h-full w-full object-contain" />

@@ -989,7 +989,7 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => window.innerWidth < 1024 ? setMobileMenu(true) : setTab('Shop')}
-            className="absolute left-1/2 !hidden -translate-x-1/2 rounded-full border border-slate-200 bg-white px-5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 sm:inline-flex"
+            className="absolute left-1/2 lg:hidden -translate-x-1/2 rounded-full border border-slate-200 bg-white px-5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 sm:inline-flex"
           >
             Menu
           </button>
