@@ -970,13 +970,7 @@ export default function Dashboard({
       <main className="min-h-screen lg:pl-[260px]">
         <header className="sticky top-3 z-20 mx-3 flex h-[68px] items-center justify-between rounded-full border border-slate-200/80 bg-white/85 px-4 shadow-sm backdrop-blur-md sm:mx-6 sm:px-6 lg:mx-10 lg:px-8">
           <div className="flex items-center gap-3">
-            <button
-              aria-label="Open menu"
-              onClick={() => setMobileMenu(true)}
-              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
-            >
-              <Menu size={20} />
-            </button>
+            
             {tab !== 'Overview' && (
               <button
                 type="button"
