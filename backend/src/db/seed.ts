@@ -11,6 +11,7 @@ const adminEmail = 'admin@gst.com'
 const adminUsername = 'gstadmin'
 const legacyTerms =
   'By using GST, you agree to provide accurate account and payment information. A one-time ₦2,000 activation payment is required before shopping and installment features are available. Submitted payment receipts are reviewed by GST administrators. Token purchases and installment remittances are recorded in your account. Product availability and prices may change; a plan is confirmed only after review by GST.'
+export async function runSeed(): Promise<void> {
 const [admin] = await db.select().from(users).where(eq(users.email, adminEmail))
 
 const adminId = admin?.id ?? randomUUID()
@@ -186,4 +187,12 @@ for (const item of samples) {
 console.info(
   `Seed complete. Admin: ${adminEmail} / Admin@123${admin ? ' (existing account preserved)' : ''}`,
 )
-sqlite.close()
+}
+
+// When executed directly (`npm run db:seed`), run the seed and close the
+// database. When imported for startup seeding, the caller owns the connection.
+const invokedDirectly = process.argv[1]?.endsWith('db/seed.ts')
+if (invokedDirectly) {
+  await runSeed()
+  sqlite.close()
+}
