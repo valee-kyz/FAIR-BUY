@@ -14,13 +14,50 @@ const SUPABASE_URL: string =
     return ''
   })()
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
-// Optional dedicated backend origin (e.g. https://fair-buy.onrender.com).
-// When set, requests go to `${VITE_API_URL}/api/...`; otherwise the Supabase
-// edge function continues to serve every call.
-const API_BASE = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+const configuredApiBase = String(import.meta.env.VITE_API_URL ?? '').trim()
+const API_BASE = (configuredApiBase || (import.meta.env.PROD
+  ? 'https://fair-buy.onrender.com'
+  : '')).replace(/\/+$/, '').replace(/\/api$/i, '')
 const API_URL = API_BASE
   ? `${API_BASE}/api`
   : `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/api`
+const AUTH_REQUEST_TIMEOUT_MS = 65_000
+
+function isAuthEndpoint(path: string): boolean {
+  const endpoint = path.replace(/^\/api(?=\/)/, '').split('?')[0]
+  return endpoint === '/auth/login' ||
+    endpoint === '/admin/login' ||
+    endpoint === '/auth/register'
+}
+
+async function fetchAuthRequest(endpoint: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController()
+    const timeoutId = globalThis.setTimeout(
+      () => controller.abort(),
+      AUTH_REQUEST_TIMEOUT_MS,
+    )
+    const externalSignal = init.signal ?? undefined
+    const abortFromCaller = () => controller.abort()
+    if (externalSignal?.aborted) controller.abort()
+    else externalSignal?.addEventListener('abort', abortFromCaller, { once: true })
+
+    try {
+      const response = await fetch(endpoint, { ...init, signal: controller.signal })
+      if (attempt === 0 && (response.status === 502 || response.status === 503)) {
+        await response.body?.cancel()
+        continue
+      }
+      return response
+    } catch (issue) {
+      if (externalSignal?.aborted || attempt === 1) throw issue
+    } finally {
+      globalThis.clearTimeout(timeoutId)
+      externalSignal?.removeEventListener('abort', abortFromCaller)
+    }
+  }
+  throw new Error('The authentication request could not be completed.')
+}
 
 function apiUrl(path: string): string {
   const base = API_URL.replace(/\/$/, '')
@@ -69,7 +106,10 @@ export async function api<T>(
   const endpoint = apiUrl(path)
   let response: Response
   try {
-    response = await fetch(endpoint, { ...init, headers })
+    const request = { ...init, headers }
+    response = isAuthEndpoint(path)
+      ? await fetchAuthRequest(endpoint, request)
+      : await fetch(endpoint, request)
   } catch {
     throw new ApiError(
       'We could not reach the Fair Buy service. Check your internet connection and try again.',
@@ -91,6 +131,8 @@ export async function api<T>(
     const fallback =
       response.status === 404
         ? `The service for ${path} is unavailable right now (HTTP 404). If this keeps happening, contact support.`
+        : response.status === 502 || response.status === 503
+          ? 'The Fair Buy service is waking up. Please try again in a moment.'
         : 'The request could not be completed.'
     const message =
       typeof payload === 'object' &&

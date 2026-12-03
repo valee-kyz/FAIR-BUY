@@ -9,13 +9,25 @@ import { runSeed } from './db/seed.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 4000)
-const allowedOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173'
+const allowedOrigins = new Set(
+  (process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean),
+)
 mkdirSync(resolve(process.cwd(), process.env.UPLOAD_DIR ?? './uploads'), {
   recursive: true,
 })
 
 app.disable('x-powered-by')
-app.use(cors({ origin: allowedOrigin }))
+app.use(cors({
+  origin: (origin, callback) => {
+    callback(null, !origin || allowedOrigins.has(origin.replace(/\/+$/, '')))
+  },
+  methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Authorization', 'Content-Type', 'apikey'],
+  optionsSuccessStatus: 204,
+}))
 app.use(express.json({ limit: '1mb' }))
 app.use('/api', api)
 
