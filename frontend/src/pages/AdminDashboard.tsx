@@ -315,14 +315,6 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             activationStatus: user.activationStatus,
           }])))
         }
-        const failed = [
-          stats, pendingActivationData, approvedActivationData, rejectedActivationData,
-          monthlyData, withdrawalData, planRequestData, tokenPaymentData, userData,
-          catalogData, installmentData, settingsData, itemClaimData,
-        ].filter((entry) => entry === null).length
-        //if (failed && active) setError(failed === 1
-         // ? 'One admin view could not be loaded. Press Retry to refresh it.'
-         // : `${failed} admin views could not be loaded. Press Retry to refresh them.`)
       } catch (issue) {
         if (active) setError(issue instanceof Error ? issue.message : 'The admin dashboard could not be loaded.')
       }
