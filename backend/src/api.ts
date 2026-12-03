@@ -168,15 +168,12 @@ const registerSchema = z.object({
     .transform((username) => username.toLowerCase()),
   password: z.string().min(8).max(128),
   confirmPassword: z.string().min(8).max(128),
-  agentMarketerCode: z.string().regex(/^\d{4}$/),
+  agentMarketerCode: z.string().regex(/^\d{4,5}$/),
   accountType: z.enum(['CUSTOMER', 'AGENT']).default('CUSTOMER'),
-  agentCode: z.string().regex(/^[0-9]{4}$/).optional(),
+  agentCode: z.string().regex(/^[0-9]{4,5}$/).optional(),
 }).refine((data) => data.password === data.confirmPassword, {
   path: ['confirmPassword'],
   message: 'Passwords do not match.',
-}).refine((data) => data.accountType !== 'AGENT' || Boolean(data.agentCode && data.agentCode !== '0000'), {
-  path: ['agentCode'],
-  message: 'Agents must choose a unique four-digit code other than 0000.',
 }).refine((data) => data.accountType !== 'CUSTOMER' || !data.agentCode, {
   path: ['agentCode'],
   message: 'Only agents may register an agent code.',
@@ -211,16 +208,6 @@ router.post('/auth/register', async (req: Request, res: Response) => {
     res.status(400).json({ error: 'Agent/Marketer Code is not registered. Use 0000 for the default Admin code.' })
     return
   }
-  if (registration.accountType === 'AGENT') {
-    const [existingAgent] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.agentCode, registration.agentCode!))
-    if (existingAgent) {
-      res.status(409).json({ error: 'That agent code is already assigned. Choose another four-digit code.' })
-      return
-    }
-  }
   const [existing] = await db
     .select({ id: users.id })
     .from(users)
@@ -230,6 +217,37 @@ router.post('/auth/register', async (req: Request, res: Response) => {
     return
   }
 
+  let allocatedAgentCode: string | null = null
+  if (registration.accountType === 'AGENT') {
+    if (registration.agentCode) {
+      const [existingAgent] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.agentCode, registration.agentCode))
+      if (existingAgent) {
+        res.status(409).json({ error: 'That agent code is already assigned. Choose another code.' })
+        return
+      }
+      allocatedAgentCode = registration.agentCode
+    } else {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const candidate = String(10000 + Math.floor(Math.random() * 90000))
+        const [existingAgent] = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.agentCode, candidate))
+        if (!existingAgent) {
+          allocatedAgentCode = candidate
+          break
+        }
+      }
+      if (!allocatedAgentCode) {
+        res.status(500).json({ error: 'Could not allocate a referral code. Please try again.' })
+        return
+      }
+    }
+  }
+
   const user = {
     id: randomUUID(),
     fullName: registration.fullName,
@@ -237,9 +255,9 @@ router.post('/auth/register', async (req: Request, res: Response) => {
     username: registration.username,
     passwordHash: await bcrypt.hash(registration.password, 12),
     role: registration.accountType === 'AGENT' ? 'AGENT' as const : 'CUSTOMER' as const,
-    activationStatus: 'UNPAID' as const,
+    activationStatus: registration.accountType === 'AGENT' ? 'APPROVED' as const : 'UNPAID' as const,
     tokenBalance: 0,
-    agentCode: registration.accountType === 'AGENT' ? registration.agentCode! : null,
+    agentCode: allocatedAgentCode,
     commissionBalanceNgn: 0,
     monthlyChargeDueAt: null,
     createdAt: new Date(),

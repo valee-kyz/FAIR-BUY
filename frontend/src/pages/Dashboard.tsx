@@ -26,6 +26,7 @@ import {
   LayoutDashboard,
   KeyRound,
   LogOut,
+  Menu,
   Package,
   Plus,
   Search,
@@ -121,6 +122,10 @@ const frequencyLabel: Record<PaymentFrequency, string> = {
   MONTHLY: 'monthly',
 }
 
+const TOKEN_ACTIVITY_PAGE_SIZE = 4
+const INSTALLMENT_PAGE_SIZE = 2
+const POPULAR_CATEGORY_PAGE_SIZE = 8
+
 const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
   { name: 'Shop', icon: ShoppingBag },
@@ -130,6 +135,42 @@ const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Profile', icon: UserRound },
   { name: 'Earnings', icon: Trophy },
 ]
+
+function PaginationControls({
+  page,
+  pageCount,
+  onPageChange,
+}: {
+  page: number
+  pageCount: number
+  onPageChange: (page: number) => void
+}) {
+  if (pageCount <= 1) return null
+
+  return (
+    <nav aria-label="Pagination" className="mt-4 flex items-center justify-end gap-3">
+      <button
+        type="button"
+        disabled={page <= 1}
+        onClick={() => onPageChange(page - 1)}
+        aria-label="Previous page"
+        className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <ChevronLeft size={15} />
+      </button>
+      <span className="text-xs text-slate-500">Page {page} of {pageCount}</span>
+      <button
+        type="button"
+        disabled={page >= pageCount}
+        onClick={() => onPageChange(page + 1)}
+        aria-label="Next page"
+        className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <ChevronRight size={15} />
+      </button>
+    </nav>
+  )
+}
 
 export default function Dashboard({
   token,
@@ -163,6 +204,9 @@ export default function Dashboard({
   const [payoutFromDate, setPayoutFromDate] = useState('')
   const [payoutToDate, setPayoutToDate] = useState('')
   const [shopSearch, setShopSearch] = useState('')
+  const [activityPage, setActivityPage] = useState(1)
+  const [installmentPage, setInstallmentPage] = useState(1)
+  const [categoryPage, setCategoryPage] = useState(1)
   const [showTop, setShowTop] = useState(false)
   const [tab, setTab] = useState<DashboardTab>('Overview')
   const [category, setCategory] = useState('')
@@ -324,7 +368,7 @@ export default function Dashboard({
   )
   const visibleItems = useMemo(
     () => items.filter((item) =>
-      item.category === category && item.inStock && (!brand || item.brand === brand),
+      item.category === category && (!brand || item.brand === brand),
     ),
     [items, category, brand],
   )
@@ -338,12 +382,32 @@ export default function Dashboard({
     if (!liveQuery) return visibleItems
     const query = (submittedSearch || liveQuery).toLowerCase()
     return items.filter((item) =>
-      item.inStock &&
       [item.brand, item.model, item.category, item.specs]
         .some((value) => value.toLowerCase().includes(query)),
     )
   }, [items, visibleItems, shopSearch, submittedSearch])
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
+  const installmentRows = tab === 'Overview' ? activePlans : plans
+  const installmentPageCount = Math.max(1, Math.ceil(installmentRows.length / INSTALLMENT_PAGE_SIZE))
+  const visibleInstallmentPage = Math.min(installmentPage, installmentPageCount)
+  const visibleInstallments = installmentRows.slice(
+    (visibleInstallmentPage - 1) * INSTALLMENT_PAGE_SIZE,
+    visibleInstallmentPage * INSTALLMENT_PAGE_SIZE,
+  )
+  const activityPageCount = Math.max(1, Math.ceil(transactions.length / TOKEN_ACTIVITY_PAGE_SIZE))
+  const visibleActivityPage = Math.min(activityPage, activityPageCount)
+  const visibleTransactions = transactions.slice(
+    (visibleActivityPage - 1) * TOKEN_ACTIVITY_PAGE_SIZE,
+    visibleActivityPage * TOKEN_ACTIVITY_PAGE_SIZE,
+  )
+  const categoryPageCount = Math.max(1, Math.ceil(categories.length / POPULAR_CATEGORY_PAGE_SIZE))
+  const visibleCategoryPage = Math.min(categoryPage, categoryPageCount)
+  const visibleCategories = tab === 'Overview'
+    ? categories.slice(
+      (visibleCategoryPage - 1) * POPULAR_CATEGORY_PAGE_SIZE,
+      visibleCategoryPage * POPULAR_CATEGORY_PAGE_SIZE,
+    )
+    : categories
   const tokenRequests = useMemo(
     () =>
       plans
@@ -900,6 +964,7 @@ export default function Dashboard({
         />
       )}
       <aside
+        id="customer-navigation"
         className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-slate-100 bg-white px-5 py-6 transition-transform lg:translate-x-0 ${
           mobileMenu ? 'translate-x-0' : '-translate-x-full'
         }`}
@@ -967,63 +1032,67 @@ export default function Dashboard({
       </aside>
 
       <main className="min-h-screen lg:pl-[260px]">
-        <header className="sticky top-3 z-20 mx-3 flex h-[68px] items-center justify-between rounded-full border border-slate-200/80 bg-white/85 px-4 shadow-sm backdrop-blur-md sm:mx-6 sm:px-6 lg:mx-10 lg:px-8">
-          <div className="flex items-center gap-3">
-            
+        <header className="sticky top-3 z-20 mx-2 flex h-[68px] items-center justify-between rounded-full border border-slate-200/80 bg-white/85 px-3 shadow-sm backdrop-blur-md sm:mx-6 sm:px-6 lg:mx-10 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenu(true)}
+              aria-label="Open dashboard menu"
+              aria-controls="customer-navigation"
+              aria-expanded={mobileMenu}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-200 text-slate-700 transition hover:bg-slate-50 lg:hidden"
+            >
+              <Menu size={18} />
+            </button>
             {tab !== 'Overview' && (
               <button
                 type="button"
                 onClick={() => setTab('Overview')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                className="hidden items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50 sm:inline-flex"
               >
                 <ArrowLeft size={15} /> <span className="hidden sm:inline">Back</span>
               </button>
             )}
-            <div>
-              <p className="text-sm font-bold text-slate-900">{tab}</p>
+            <div className="min-w-0">
+              <p className="max-w-[72px] truncate text-sm font-bold text-slate-900 sm:max-w-none">{tab}</p>
               <p className="mt-0.5 hidden text-[11px] text-slate-400 sm:block">
                 Good things, within reach.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => window.innerWidth < 1024 ? setMobileMenu(true) : setTab('Shop')}
-            className="absolute left-1/2 lg:hidden -translate-x-1/2 rounded-full border border-slate-200 bg-white px-5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 sm:inline-flex"
-          >
-            Menu
-          </button>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
             <InstallAppButton />
-            {!isAgent && (
-            <button
-              type="button"
-              onClick={() => setCartOpen(true)}
-              aria-label={cartCount ? `Cart, ${cartCount} item${cartCount === 1 ? '' : 's'}` : 'Cart'}
-              className={`relative rounded-xl border p-2.5 transition ${
-                cartCount
-                  ? 'border-[#C9A227] bg-[#F5EBCC] text-[#8a6d00]'
-                  : 'border-slate-200 text-slate-500 hover:bg-slate-50'
-              }`}
-            >
-              <ShoppingCart size={17} />
-              {cartCount > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#0B2545] px-1 text-[10px] font-bold text-white">
-                  {cartCount > 9 ? '9+' : cartCount}
-                </span>
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              {!isAgent && (
+                <button
+                  type="button"
+                  onClick={() => setCartOpen(true)}
+                  aria-label={cartCount ? `Cart, ${cartCount} item${cartCount === 1 ? '' : 's'}` : 'Cart'}
+                  className={`relative grid h-8 w-8 place-items-center rounded-xl border transition sm:h-10 sm:w-10 ${
+                    cartCount
+                      ? 'border-[#C9A227] bg-[#F5EBCC] text-[#8a6d00]'
+                      : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <ShoppingCart size={17} />
+                  {cartCount > 0 && (
+                    <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#0B2545] px-1 text-[10px] font-bold text-white">
+                      {cartCount > 9 ? '9+' : cartCount}
+                    </span>
+                  )}
+                </button>
               )}
-            </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setCustomerServiceOpen(true)}
-              aria-label="Customer Service"
-              title="Customer Service"
-              className="inline-flex items-center gap-2 rounded-full bg-[#0B2545] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#0B2545] sm:px-4"
-            >
-              <Headset size={16} />
-              <span className="hidden sm:inline">Customer Service</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setCustomerServiceOpen(true)}
+                aria-label="Customer Service"
+                title="Customer Service"
+                className="inline-flex h-8 w-8 items-center justify-center gap-2 rounded-full bg-[#0B2545] text-xs font-bold text-white transition hover:bg-[#0B2545] sm:h-auto sm:w-auto sm:px-4 sm:py-2.5"
+              >
+                <Headset size={15} />
+                <span className="hidden sm:inline">Customer Service</span>
+              </button>
+            </div>
             <div className="hidden rounded-full bg-[#F5EBCC] px-3 py-2 text-xs font-bold text-[#A67C00] sm:flex sm:items-center sm:gap-2">
               <Sparkles size={14} /> {user.tokenBalance} tokens
             </div>
@@ -1032,7 +1101,7 @@ export default function Dashboard({
                 type="button"
                 onClick={() => setNotifOpen((open) => !open)}
                 aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
-                className={`relative rounded-xl border p-2.5 transition ${
+                className={`relative grid h-8 w-8 place-items-center rounded-xl border transition sm:h-10 sm:w-10 ${
                   notifOpen
                     ? 'border-[#C9A227] bg-[#F5EBCC] text-[#8a6d00]'
                     : 'border-slate-200 text-slate-500 hover:bg-slate-50'
@@ -1082,8 +1151,8 @@ export default function Dashboard({
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-2.5 border-l border-slate-100 pl-3 sm:pl-4">
-              <div className="grid h-9 w-9 place-items-center rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00]">
+            <div className="flex items-center gap-2 border-l border-slate-100 pl-2 sm:gap-2.5 sm:pl-4">
+              <div className="grid h-8 w-8 place-items-center rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00] sm:h-9 sm:w-9">
                 {user.fullName
                   .split(' ')
                   .map((part) => part[0])
@@ -1328,7 +1397,7 @@ export default function Dashboard({
                     </div>
                   )}
                   <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    {categories.map((name) => (
+                    {visibleCategories.map((name) => (
                       <button
                         key={name}
                         onClick={() => {
@@ -1345,6 +1414,13 @@ export default function Dashboard({
                       </button>
                     ))}
                   </div>
+                  {tab === 'Overview' && (
+                    <PaginationControls
+                      page={visibleCategoryPage}
+                      pageCount={categoryPageCount}
+                      onPageChange={setCategoryPage}
+                    />
+                  )}
                   {brands.length > 1 && (
                     <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       <button onClick={() => setBrand('')} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === '' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>All brands</button>
@@ -1433,9 +1509,9 @@ export default function Dashboard({
                       </button>
                     )}
                   </div>
-                  {plans.length ? (
+                  {installmentRows.length ? (
                     <div className="grid gap-4 xl:grid-cols-2">
-                      {(tab === 'Overview' ? activePlans.slice(0, 2) : plans).map((plan) => (
+                      {visibleInstallments.map((plan) => (
                         <InstallmentCard
                           key={plan.id}
                           plan={plan}
@@ -1455,6 +1531,13 @@ export default function Dashboard({
                       }
                       action={isAgent ? undefined : 'Explore the catalog'}
                       onAction={isAgent ? undefined : () => setTab('Shop')}
+                    />
+                  )}
+                  {installmentRows.length > 0 && (
+                    <PaginationControls
+                      page={visibleInstallmentPage}
+                      pageCount={installmentPageCount}
+                      onPageChange={setInstallmentPage}
                     />
                   )}
                   {tab === 'Installments' && (
@@ -1490,7 +1573,7 @@ export default function Dashboard({
                   </div>
                   {transactions.length ? (
                     <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
-                      {transactions.slice(0, tab === 'Wallet' ? undefined : 4).map((transaction, index) => (
+                      {visibleTransactions.map((transaction, index) => (
                         <div
                           key={transaction.id}
                           className={`flex items-center gap-3 px-4 py-4 sm:px-5 ${
@@ -1518,6 +1601,13 @@ export default function Dashboard({
                       icon={Wallet}
                       title="Your wallet is ready"
                       text="Your token balance and approved wallet activity will appear here."
+                    />
+                  )}
+                  {transactions.length > 0 && (
+                    <PaginationControls
+                      page={visibleActivityPage}
+                      pageCount={activityPageCount}
+                      onPageChange={setActivityPage}
                     />
                   )}
                 </section>
@@ -2036,7 +2126,7 @@ export default function Dashboard({
           )}
           <button
             type="button"
-            onClick={() => addToCart(selectedItem)}
+            onClick={() => addToCart(selectedItem, selectedSize)}
             disabled={!selectedItem.inStock || (selectedItem.sizeOptions.length > 0 && !selectedSize)}
             className="primary-button mb-4 w-full"
           >
@@ -2864,6 +2954,8 @@ function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem;
     <article
       role="button"
       tabIndex={0}
+      aria-label={`View details for ${item.brand} ${item.model}`}
+      aria-haspopup="dialog"
       onClick={onSelect}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
