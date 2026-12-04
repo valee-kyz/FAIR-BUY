@@ -1440,10 +1440,17 @@ export default function Dashboard({
                         item={item}
                         token={token}
                         onSelect={() => {
-                          setSelectedSize(item.sizeOptions[0] ?? '')
+                          setSelectedSize('')
                           setSelectedItem(item)
                         }}
-                        onAddToCart={(cartItem) => addToCart(cartItem, cartItem.sizeOptions[0] ?? '')}
+                        onAddToCart={(cartItem) => {
+                          if (cartItem.sizeOptions.length > 0) {
+                            setSelectedSize('')
+                            setSelectedItem(cartItem)
+                            return
+                          }
+                          addToCart(cartItem)
+                        }}
                       />
                     ))}
                   </div>
@@ -2131,6 +2138,7 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => addToCart(selectedItem, selectedSize)}
+            disabled={selectedItem.sizeOptions.length > 0 && !selectedSize}
             className="primary-button mb-4 w-full"
           >
             <ShoppingCart size={15} /> Add to cart
@@ -2960,7 +2968,7 @@ function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem;
         onClick={onSelect}
         aria-label={`View details for ${item.brand} ${item.model}`}
         aria-haspopup="dialog"
-        className="block w-full cursor-pointer text-left active:scale-[.98]"
+        className="block w-full cursor-pointer touch-manipulation text-left active:scale-[.98]"
       >
         <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-neutral-100">
           {item.imageUrl ? (

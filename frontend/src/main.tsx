@@ -3,6 +3,18 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 
+if ('serviceWorker' in navigator) {
+  void navigator.serviceWorker.getRegistrations()
+    .then((registrations) => Promise.all(
+      registrations
+        .filter((registration) => new URL(registration.scope).pathname === '/')
+        .map((registration) => registration.unregister()),
+    ))
+    .catch((error: unknown) => {
+      console.error('Unable to remove a stale service worker registration:', error)
+    })
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
