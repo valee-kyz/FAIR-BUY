@@ -2951,57 +2951,46 @@ function SummaryCard({
 function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem; token: string; onSelect: () => void; onAddToCart: (item: CatalogItem) => void }) {
   const Icon = item.category.toLowerCase().includes('tv') ? Smartphone : Package
   return (
-    <article
-      role="button"
-      tabIndex={0}
-      aria-label={`View details for ${item.brand} ${item.model}`}
-      aria-haspopup="dialog"
-      onClick={onSelect}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onSelect()
-        }
-      }}
-      className="cursor-pointer transition active:scale-[.98]"
-    >
-      <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-neutral-100">
-        {item.imageUrl ? (
-          <CatalogImage path={item.imageUrl} token={token} alt={`${item.brand} ${item.model}`} className="h-full w-full object-cover" />
-        ) : (
-          <span className="grid h-full w-full place-items-center text-neutral-400">
-            <Icon size={34} strokeWidth={1.4} />
-          </span>
-        )}
-        {!item.inStock && (
-          <span className="absolute inset-0 grid place-items-center bg-white/70 text-[10px] font-bold text-neutral-600">Out of stock</span>
-        )}
-      </div>
-      <div className="px-0.5 pt-1.5">
-        <div className="flex items-center gap-1">
-          <p className="min-w-0 flex-1 truncate text-xs text-neutral-800">{item.brand} {item.model} · {item.inchesOrSize}</p>
-          <ChevronRight size={12} className="shrink-0 text-neutral-400" />
+    <article className="transition">
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-label={`View details for ${item.brand} ${item.model}`}
+        aria-haspopup="dialog"
+        className="block w-full cursor-pointer text-left active:scale-[.98]"
+      >
+        <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-neutral-100">
+          {item.imageUrl ? (
+            <CatalogImage path={item.imageUrl} token={token} alt={`${item.brand} ${item.model}`} className="h-full w-full object-cover" />
+          ) : (
+            <span className="grid h-full w-full place-items-center text-neutral-400">
+              <Icon size={34} strokeWidth={1.4} />
+            </span>
+          )}
+          {!item.inStock && (
+            <span className="absolute inset-0 grid place-items-center bg-white/70 text-[10px] font-bold text-neutral-600">Out of stock</span>
+          )}
         </div>
-        <p className="mt-0.5 text-[11px] font-medium text-[#A67C00]">{item.inStock ? 'Installment available' : 'Currently unavailable'}</p>
-        <div className="mt-1 flex items-end justify-between gap-1.5 pb-1">
-          <div className="min-w-0">
-            <p className="text-base font-extrabold leading-tight text-neutral-950"><span className="text-xs font-bold">₦</span>{item.priceNgn.toLocaleString('en-NG')}</p>
+        <div className="px-0.5 pt-1.5">
+          <div className="flex items-center gap-1">
+            <p className="min-w-0 flex-1 truncate text-xs text-neutral-800">{item.brand} {item.model} · {item.inchesOrSize}</p>
+            <ChevronRight size={12} className="shrink-0 text-neutral-400" />
           </div>
-          <button
-            type="button"
-            disabled={!item.inStock}
-            onClick={(event) => {
-              event.stopPropagation()
-              onAddToCart(item)
-            }}
-            aria-label={`Add ${item.brand} ${item.model} to cart`}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-neutral-800 px-2.5 py-1 text-neutral-900 transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <ShoppingCart size={12} />
-            <Plus size={12} />
-          </button>
+          <p className="mt-0.5 text-[11px] font-medium text-[#A67C00]">{item.inStock ? 'Installment available' : 'Currently unavailable'}</p>
+          <p className="mt-1 text-base font-extrabold leading-tight text-neutral-950"><span className="text-xs font-bold">₦</span>{item.priceNgn.toLocaleString('en-NG')}</p>
         </div>
-      </div>
+      </button>
+      <button
+        type="button"
+        disabled={!item.inStock}
+        onClick={() => onAddToCart(item)}
+        aria-label={`Add ${item.brand} ${item.model} to cart`}
+        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-full border border-neutral-800 px-2 py-2 text-[10px] font-bold text-neutral-900 transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <ShoppingCart size={12} />
+        <Plus size={12} />
+        Add to cart
+      </button>
     </article>
   )
 }
