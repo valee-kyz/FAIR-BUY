@@ -851,6 +851,10 @@ export default function Dashboard({
       setError('Agent and marketer accounts cannot purchase items.')
       return
     }
+    if (!item.inStock) {
+      setError(`${item.brand} ${item.model} is currently out of stock.`)
+      return
+    }
     const size = (chosenSize ?? selectedSize ?? '').trim() || item.inchesOrSize
     setCartEntries((current) => {
       const existing = current.find((entry) => entry.id === item.id && entry.selectedSize === size)
@@ -2127,7 +2131,6 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => addToCart(selectedItem, selectedSize)}
-            disabled={!selectedItem.inStock || (selectedItem.sizeOptions.length > 0 && !selectedSize)}
             className="primary-button mb-4 w-full"
           >
             <ShoppingCart size={15} /> Add to cart
@@ -2982,10 +2985,9 @@ function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem;
       </button>
       <button
         type="button"
-        disabled={!item.inStock}
         onClick={() => onAddToCart(item)}
         aria-label={`Add ${item.brand} ${item.model} to cart`}
-        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-full border border-neutral-800 px-2 py-2 text-[10px] font-bold text-neutral-900 transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-2 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-neutral-800 px-2 py-2 text-[10px] font-bold text-neutral-900 transition hover:bg-neutral-900 hover:text-white"
       >
         <ShoppingCart size={12} />
         <Plus size={12} />
