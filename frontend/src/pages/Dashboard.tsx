@@ -315,7 +315,13 @@ export default function Dashboard({
         setBank(bankData)
         setCustomerServiceContact(contactData)
         setAgentSummary(agentSummary)
-        setItems(catalog.items)
+        const catalogItems = catalog.items.map((item) => ({
+          ...item,
+          sizeOptions: Array.isArray(item.sizeOptions)
+            ? item.sizeOptions.filter((option): option is string => typeof option === 'string')
+            : [],
+        }))
+        setItems(catalogItems)
         setPlans(installmentData.plans)
         setPlanRequests(planRequestData.requests.map(({ request, item }) => ({ ...request, item })))
         setTokenPlans(walletData.plans)
@@ -324,7 +330,7 @@ export default function Dashboard({
         setMonthlyPayments(monthlyData.payments)
         setWithdrawalRequests(withdrawalData.requests)
         setItemClaims(claimData.claims)
-        setCategory((current) => current || catalog.items[0]?.category || 'Television')
+        setCategory((current) => current || catalogItems[0]?.category || 'Television')
       } catch (issue) {
         if (active) setError(issue instanceof Error ? issue.message : 'Your dashboard could not be loaded.')
       }
@@ -857,10 +863,10 @@ export default function Dashboard({
     }
     const size = (chosenSize ?? selectedSize ?? '').trim() || item.inchesOrSize
     setCartEntries((current) => {
-      const existing = current.find((entry) => entry.id === item.id && entry.selectedSize === size)
+      const existing = current.find((entry) => entry.item.id === item.id && entry.selectedSize === size)
       if (existing) {
         return current.map((entry) =>
-          entry.id === existing.id && entry.selectedSize === size
+          entry.item.id === item.id && entry.selectedSize === size
             ? { ...entry, quantity: Math.min(99, entry.quantity + 1) }
             : entry,
         )

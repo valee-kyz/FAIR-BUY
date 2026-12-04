@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { LogOut } from 'lucide-react'
 import AdminDashboard from './pages/AdminDashboard'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -23,7 +23,6 @@ export default function App() {
   const [loading, setLoading] = useState(Boolean(readStoredToken()))
   const [path, setPath] = useState(window.location.pathname)
   const [showExitPrompt, setShowExitPrompt] = useState(false)
-  const exitingRef = useRef(false)
 
   useEffect(() => {
     if (!token) {
@@ -52,8 +51,6 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       setPath(window.location.pathname)
-      // While exiting we pop the guard entry ourselves; never re-prompt then.
-      if (exitingRef.current) return
       setShowExitPrompt(true)
     }
     window.addEventListener('popstate', handlePopState)
@@ -69,26 +66,14 @@ export default function App() {
   }, [path, token])
 
   const stayOnPage = useCallback(() => {
-    const state = window.history.state as { exitGuard?: boolean } | null
-    if (!state?.exitGuard) {
-      window.history.pushState({ exitGuard: true }, '')
-    }
+    window.history.pushState({ exitGuard: true }, '')
     setShowExitPrompt(false)
   }, [])
 
   const exitApp = useCallback(() => {
     setShowExitPrompt(false)
-    exitingRef.current = true
     window.close()
-    // Unwind the guard entry (and any app route) so the browser leaves the
-    // app view instead of landing back on the page it tried to exit.
-    window.setTimeout(() => {
-      window.history.back()
-      window.setTimeout(() => {
-        exitingRef.current = false
-        setPath(window.location.pathname)
-      }, 120)
-    }, 0)
+    window.setTimeout(() => window.location.replace('about:blank'), 150)
   }, [])
 
   const handleUserUpdate = useCallback((updatedUser: User) => setUser(updatedUser), [])
