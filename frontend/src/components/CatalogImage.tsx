@@ -23,6 +23,12 @@ export default function CatalogImage({
       setSrc('')
       return
     }
+    if (path.startsWith('https://res.cloudinary.com/')) {
+      setSrc(path)
+      return () => {
+        active = false
+      }
+    }
     fetchReceipt(path, token ?? '')
       .then((url) => {
         objectUrl = url

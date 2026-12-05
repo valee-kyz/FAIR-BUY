@@ -361,6 +361,11 @@ function parseSizeOptions(raw: unknown): string[] {
     .filter(Boolean)
 }
 
+function isCatalogImageUrl(value: string): boolean {
+  return /^\/api\/catalog\/images\/[\da-f-]{36}\.(jpg|png|webp)$/i.test(value) ||
+    /^https:\/\/res\.cloudinary\.com\/[a-z0-9_-]+\/image\/upload\/\S+$/i.test(value)
+}
+
 function mapCatalogItem(row: Record<string, unknown>): Record<string, unknown> {
   return {
     id: row.id,
@@ -2344,6 +2349,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const color = getValue('color')
       const description = getValue('description')
       const sizeOptions = getValue('sizeOptions')
+      const submittedImageUrl = getValue('imageUrl')
       const condition = getValue('condition') || 'NEW'
       const priceNgn = Number(form.get('priceNgn') ?? 0)
       const specs = getValue('specs')
@@ -2351,7 +2357,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (category.length < 2 || brand.length < 1 || model.length < 1 || inchesOrSize.length < 1 || !Number.isInteger(priceNgn) || priceNgn <= 0 || specs.length < 1) {
         return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
       }
-      let imageUrl: string | null = null
+      let imageUrl: string | null = submittedImageUrl || null
+      if (imageUrl && !isCatalogImageUrl(imageUrl)) return fail('Provide a valid product image URL.', 400)
       const file = form.get('image')
       if (file instanceof File && file.size > 0) {
         if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
@@ -2403,6 +2410,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
         updates.price_ngn = price
       }
       if (form.get('inStock') !== null) updates.in_stock = String(form.get('inStock')) === 'true'
+      if (form.get('imageUrl') !== null) {
+        const imageUrl = String(form.get('imageUrl')).trim()
+        if (imageUrl && !isCatalogImageUrl(imageUrl)) return fail('Provide a valid product image URL.', 400)
+        updates.image_url = imageUrl || null
+      }
       const file = form.get('image')
       if (file instanceof File && file.size > 0) {
         const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.type]

@@ -1408,7 +1408,11 @@ const catalogSchema = z.object({
   specs: z.string().trim().min(1).max(1000),
   imageUrl: z
     .string()
-    .regex(/^\/api\/catalog\/images\/[\da-f-]{36}\.(jpg|png|webp)$/i)
+    .trim()
+    .refine((value) =>
+      /^\/api\/catalog\/images\/[\da-f-]{36}\.(jpg|png|webp)$/i.test(value) ||
+      /^https:\/\/res\.cloudinary\.com\/[a-z0-9_-]+\/image\/upload\/\S+$/i.test(value),
+    )
     .nullable()
     .optional(),
   inStock: z.preprocess(

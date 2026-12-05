@@ -33,6 +33,7 @@ import SpecialAccountAdminSection from '../components/SpecialAccountAdminSection
 import { InstallAppButton } from '../components/InstallAppButton'
 import PasswordInput from '../components/PasswordInput'
 import { api, formatDate, formatNaira, safeDate } from '../lib/api'
+import { uploadCloudinaryImage } from '../lib/cloudinary'
 import type {
   ActivationPayment,
   AppNotification,
@@ -256,8 +257,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(blankCatalog)
-  const [catalogImage, setCatalogImage] = useState<File | null>(null)
   const [catalogImagePreview, setCatalogImagePreview] = useState('')
+  const [catalogImageUploading, setCatalogImageUploading] = useState(false)
+  const [catalogImageError, setCatalogImageError] = useState('')
   const [catalogFormOpen, setCatalogFormOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<string | null>(null)
   const [selectedCatalogItem, setSelectedCatalogItem] = useState<CatalogItem | null>(null)
@@ -362,16 +364,6 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       active = false
     }
   }, [token])
-
-  useEffect(() => {
-    if (!catalogImage) {
-      setCatalogImagePreview('')
-      return
-    }
-    const preview = URL.createObjectURL(catalogImage)
-    setCatalogImagePreview(preview)
-    return () => URL.revokeObjectURL(preview)
-  }, [catalogImage])
 
   function showError(issue: unknown) {
     setError(issue instanceof Error ? issue.message : 'The requested change could not be saved.')
@@ -589,6 +581,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   }
 
   function editCatalog(item?: CatalogItem) {
+    setCatalogImagePreview('')
+    setCatalogImageError('')
     setCatalogFormOpen(true)
     if (item) {
       setEditingItem(item.id)
@@ -610,18 +604,38 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       setEditingItem(null)
       setCatalogDraft(blankCatalog)
     }
-    setCatalogImage(null)
   }
 
   function closeCatalogForm() {
+    if (catalogImageUploading) return
     setCatalogFormOpen(false)
     setEditingItem(null)
     setCatalogDraft(blankCatalog)
-    setCatalogImage(null)
+    setCatalogImagePreview('')
+    setCatalogImageError('')
+  }
+
+  async function uploadCatalogImage(file: File) {
+    setCatalogImageError('')
+    setCatalogImageUploading(true)
+    const preview = URL.createObjectURL(file)
+    setCatalogImagePreview(preview)
+    try {
+      const imageUrl = await uploadCloudinaryImage(file)
+      setCatalogDraft((current) => ({ ...current, imageUrl }))
+      setCatalogImagePreview(imageUrl)
+    } catch (issue) {
+      setCatalogImageError(issue instanceof Error ? issue.message : 'Product image upload failed.')
+      setCatalogImagePreview('')
+    } finally {
+      URL.revokeObjectURL(preview)
+      setCatalogImageUploading(false)
+    }
   }
 
   async function saveCatalog(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (catalogImageUploading) return
     setBusy(true)
     setError('')
     const body = new FormData()
@@ -636,8 +650,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     body.set('description', catalogDraft.description)
     body.set('sizeOptions', catalogDraft.sizeOptions)
     body.set('inStock', String(catalogDraft.inStock))
-    if (catalogImage) body.set('image', catalogImage)
-    else if (catalogDraft.imageUrl) body.set('imageUrl', catalogDraft.imageUrl)
+    if (catalogDraft.imageUrl) body.set('imageUrl', catalogDraft.imageUrl)
     try {
       const result = await api<{ item?: CatalogItem }>(
         editingItem ? `/admin/catalog/${editingItem}` : '/admin/catalog',
@@ -652,7 +665,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           : [savedItem, ...current],
       )
       setCatalogDraft(blankCatalog)
-      setCatalogImage(null)
+      setCatalogImagePreview('')
+      setCatalogImageError('')
       setEditingItem(null)
       setCatalogFormOpen(false)
       showNotice(editingItem ? 'Catalog item updated.' : 'Catalog item added.')
@@ -1373,10 +1387,18 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
-                        onChange={(event) => setCatalogImage(event.target.files?.[0] ?? null)}
+                        disabled={catalogImageUploading}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0]
+                          event.currentTarget.value = ''
+                          if (file) void uploadCatalogImage(file)
+                        }}
                         className="form-control mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5EBCC] file:px-3 file:py-2 file:text-xs file:font-bold file:text-[#A67C00]"
                       />
-                      <span className="mt-1 block text-[10px] font-normal text-slate-400">JPEG, PNG or WebP, up to 5 MB.</span>
+                      <span className="mt-1 block text-[10px] font-normal text-slate-400">
+                        {catalogImageUploading ? 'Uploading image to Cloudinary…' : 'JPEG, PNG or WebP, up to 5 MB.'}
+                      </span>
+                      {catalogImageError && <span role="alert" className="mt-1 block text-[10px] font-semibold text-rose-600">{catalogImageError}</span>}
                     </label>
                     <div className="flex h-[106px] items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-200 bg-slate-50 p-2">
                       {catalogImagePreview || catalogDraft.imageUrl ? (
@@ -1402,8 +1424,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       <textarea required minLength={1} maxLength={1000} rows={3} value={catalogDraft.specs} onChange={(event) => setCatalogDraft({ ...catalogDraft, specs: event.target.value })} className="form-control mt-2 resize-y" placeholder="Technical specifications and any other relevant information…" />
                     </label>
                     <div className="flex gap-3 sm:col-span-2 xl:col-span-3">
-                      <button disabled={busy} className="primary-button"><Save size={15} /> {busy ? 'Saving…' : editingItem ? 'Save changes' : 'Add item'}</button>
-                      <button type="button" onClick={closeCatalogForm} className="rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
+                      <button disabled={busy || catalogImageUploading} className="primary-button"><Save size={15} /> {busy ? 'Saving…' : editingItem ? 'Save changes' : 'Add item'}</button>
+                      <button type="button" disabled={catalogImageUploading} onClick={closeCatalogForm} className="rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
                     </div>
                   </form>
                 </section>
