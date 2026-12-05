@@ -16,8 +16,8 @@ const SUPABASE_URL: string =
   })()
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
 const configuredApiBase = String(import.meta.env.VITE_API_URL ?? '').trim() ||
-  (SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/api` : '') ||
-  (import.meta.env.PROD ? 'https://fair-buy.onrender.com' : '')
+  (import.meta.env.PROD ? 'https://fair-buy.onrender.com' : '') ||
+  (SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/api` : '')
 function resolveApiUrl(base: string): string {
   const normalizedBase = base.replace(/\/+$/, '')
   if (!normalizedBase) {
