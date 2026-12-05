@@ -294,8 +294,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             api<{ requests: AdminWithdrawal[] }>('/admin/withdrawals', token).catch(() => null),
             api<{ requests: AdminPlanRequest[] }>('/admin/plan-requests', token).catch(() => null),
             api<{ payments: { payment: TokenPayment; fullName: string; email: string }[] }>('/admin/token-purchases', token).catch(() => null),
-            api<{ users: AdminUser[] }>('/admin/users', token).catch(() => null),
-            api<{ items: CatalogItem[] }>('/catalog').catch(() => null),
+            api<{ users: AdminUser[] }>('/admin/users', token),
+            api<{ items: CatalogItem[] }>('/catalog'),
             api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token).catch(() => null),
             api<{ terms: string; bank: BankDetails | null }>('/admin/settings', token).catch(() => null),
             api<{ claims: AdminItemClaimRow[] }>('/admin/item-claims', token).catch(() => null),
@@ -318,8 +318,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
         setTokenPayments(
           (tokenPaymentData?.payments ?? []).map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
         )
-        setUsers(userData?.users ?? [])
-        setCatalog(Array.isArray(catalogData?.items) ? catalogData.items : [])
+        setUsers(userData.users)
+        setCatalog(catalogData.items)
         setPlans(Array.isArray(installmentData?.plans) ? installmentData.plans : [])
         setRemittances(installmentData?.remittances ?? [])
         setItemClaims(itemClaimData?.claims ?? [])
@@ -327,13 +327,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           setTerms(settingsData.terms)
           if (settingsData.bank) setBank(settingsData.bank)
         }
-        if (userData) {
-          setUserDrafts(Object.fromEntries(userData.users.map((user) => [user.id, {
-            tokenBalance: String(user.tokenBalance),
-            role: user.role,
-            activationStatus: user.activationStatus,
-          }])))
-        }
+        setUserDrafts(Object.fromEntries(userData.users.map((user) => [user.id, {
+          tokenBalance: String(user.tokenBalance),
+          role: user.role,
+          activationStatus: user.activationStatus,
+        }])))
       } catch (issue) {
         if (active) setError(issue instanceof Error ? issue.message : 'The admin dashboard could not be loaded.')
       }

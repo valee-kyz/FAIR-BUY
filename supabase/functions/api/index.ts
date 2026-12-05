@@ -384,19 +384,19 @@ function mapProfile(row: Record<string, unknown> | null): Record<string, unknown
   if (!row) return null
   return {
     userId: row.user_id,
-    gender: row.gender,
-    dateOfBirth: row.date_of_birth,
-    phoneNumber: row.phone_number,
-    residentialAddress: row.residential_address,
-    stateOfOrigin: row.state_of_origin,
-    maritalStatus: row.marital_status,
-    nextOfKinName: row.next_of_kin_name,
-    nextOfKinPhone: row.next_of_kin_phone,
-    nextOfKinRelationship: row.next_of_kin_relationship,
-    bankAccountName: row.bank_account_name,
-    bankName: row.bank_name,
-    bankAccountNumber: row.bank_account_number,
-    agentMarketerCode: row.agent_marketer_code,
+    gender: row.gender ?? '',
+    dateOfBirth: row.date_of_birth ?? '',
+    phoneNumber: row.phone_number ?? '',
+    residentialAddress: row.residential_address ?? '',
+    stateOfOrigin: row.state_of_origin ?? '',
+    maritalStatus: row.marital_status ?? '',
+    nextOfKinName: row.next_of_kin_name ?? '',
+    nextOfKinPhone: row.next_of_kin_phone ?? '',
+    nextOfKinRelationship: row.next_of_kin_relationship ?? '',
+    bankAccountName: row.bank_account_name ?? '',
+    bankName: row.bank_name ?? '',
+    bankAccountNumber: row.bank_account_number ?? '',
+    agentMarketerCode: row.agent_marketer_code ?? '',
   }
 }
 
@@ -496,11 +496,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // ---------- catalog (public read) ----------
     if (path === '/catalog' && req.method === 'GET') {
       const category = url.searchParams.get('category') ?? undefined
-      let query = db.from('catalog_items').select('*').order('category').order('brand')
-      if (category) query = query.eq('category', category)
-      const { data, error } = await query
-      if (error) throw error
-      return json({ items: (data ?? []).map(mapCatalogItem) })
+      const pageSize = 1000
+      const rows: Record<string, unknown>[] = []
+      for (let offset = 0; ; offset += pageSize) {
+        let query = db.from('catalog_items').select('*')
+        if (category) query = query.eq('category', category)
+        const { data, error } = await query
+          .order('category')
+          .order('brand')
+          .order('id')
+          .range(offset, offset + pageSize - 1)
+        if (error) throw error
+        const page = (data ?? []) as Record<string, unknown>[]
+        rows.push(...page)
+        if (page.length < pageSize) break
+      }
+      return json({ items: rows.map(mapCatalogItem) })
     }
 
     // ---------- auth ----------
@@ -627,11 +638,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!identifier || !password) {
         return fail(adminOnly ? 'Enter a valid email address and password.' : 'Enter your email address or username.', 400)
       }
-      const { data: user } = await db
+      const { data: user, error: loginError } = await db
         .from('users')
         .select('*')
         .or(`email.eq.${identifier},username.eq.${identifier}`)
         .maybeSingle()
+      if (loginError) throw loginError
       const rateKey = attemptKey('login', req, identifier)
       if (isRateLimited(rateKey)) {
         return fail('Too many attempts. Please wait 15 minutes and try again.', 429)
@@ -652,9 +664,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/auth/me' && req.method === 'GET') {
       if (!claims) return fail('Authentication required.', 401)
-      const { data: user } = await db.from('users').select('*').eq('id', claims.userId).maybeSingle()
+      const { data: user, error: userError } = await db.from('users').select('*').eq('id', claims.userId).maybeSingle()
+      if (userError) throw userError
       if (!user) return fail('Account no longer exists.', 401)
-      const { data: profile } = await db.from('customer_profiles').select('*').eq('user_id', claims.userId).maybeSingle()
+      const { data: profile, error: profileError } = await db
+        .from('customer_profiles')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .maybeSingle()
+      if (profileError) throw profileError
       return json({ user: mapUser(user), customerProfile: mapProfile(profile) })
     }
 
@@ -2058,12 +2076,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/admin/users' && req.method === 'GET') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const { data, error } = await db
-        .from('users')
-        .select('*, customer_profiles(*)')
-        .order('created_at', { ascending: true })
-      if (error) throw error
-      const rows = (data ?? []) as Record<string, unknown>[]
+      const pageSize = 1000
+      const rows: Record<string, unknown>[] = []
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await db
+          .from('users')
+          .select('*, customer_profiles(*)')
+          .order('created_at', { ascending: true })
+          .order('id')
+          .range(offset, offset + pageSize - 1)
+        if (error) throw error
+        const page = (data ?? []) as Record<string, unknown>[]
+        rows.push(...page)
+        if (page.length < pageSize) break
+      }
       const { data: planOwners } = await db.from('installment_plans').select('user_id')
       const activeOwnerIds = new Set((planOwners ?? []).map((owner: Record<string, unknown>) => owner.user_id as string))
       return json({
