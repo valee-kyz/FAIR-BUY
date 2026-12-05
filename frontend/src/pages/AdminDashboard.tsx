@@ -274,6 +274,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [busy, setBusy] = useState(false)
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [sentMessages, setSentMessages] = useState<AppNotification[]>([])
   const [messageTitle, setMessageTitle] = useState('')
@@ -335,8 +336,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           role: user.role,
           activationStatus: user.activationStatus,
         }])))
+        setLoadError('')
       } catch (issue) {
-        if (active) setError(issue instanceof Error ? issue.message : 'The admin dashboard could not be loaded.')
+        if (active) setLoadError(issue instanceof Error ? issue.message : 'The admin dashboard could not be loaded.')
       }
     }
     void load()
@@ -349,6 +351,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
   function retryLoad() {
     setError('')
+    setLoadError('')
     setLoadTick((tick) => tick + 1)
   }
 
@@ -1014,11 +1017,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
         )}
 
         <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 sm:py-9 lg:px-10">
-          {(error || notice) && (
-            <div role={error ? 'alert' : 'status'} className={`mb-6 flex justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-[#E5D9A8] bg-[#F5EBCC] text-[#8a6d00]'}`}>
-              <span className="self-center">{error || notice}</span>
+          {(error || loadError || notice) && (
+            <div role={error || loadError ? 'alert' : 'status'} className={`mb-6 flex justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${error || loadError ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-[#E5D9A8] bg-[#F5EBCC] text-[#8a6d00]'}`}>
+              <span className="self-center">{error || loadError || notice}</span>
               <span className="flex shrink-0 items-center gap-2">
-                {error && (
+                {(error || loadError) && (
                   <button
                     type="button"
                     onClick={retryLoad}
@@ -1027,7 +1030,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     Retry
                   </button>
                 )}
-                <button onClick={() => { setError(''); setNotice('') }} aria-label="Dismiss"><X size={17} /></button>
+                <button onClick={() => { setError(''); setLoadError(''); setNotice('') }} aria-label="Dismiss"><X size={17} /></button>
               </span>
             </div>
           )}

@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -163,7 +164,6 @@ const frequencyLabel: Record<PaymentFrequency, string> = {
 
 const TOKEN_ACTIVITY_PAGE_SIZE = 4
 const INSTALLMENT_PAGE_SIZE = 2
-const POPULAR_CATEGORY_PAGE_SIZE = 8
 
 const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
@@ -245,10 +245,12 @@ export default function Dashboard({
   const [shopSearch, setShopSearch] = useState('')
   const [activityPage, setActivityPage] = useState(1)
   const [installmentPage, setInstallmentPage] = useState(1)
-  const [categoryPage, setCategoryPage] = useState(1)
   const [showTop, setShowTop] = useState(false)
   const [tab, setTab] = useState<DashboardTab>('Overview')
   const [category, setCategory] = useState('')
+  const [categorySearch, setCategorySearch] = useState('')
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false)
+  const categoryDropdownRef = useRef<HTMLDivElement>(null)
   const [brand, setBrand] = useState('')
   const [activeFilter, setActiveFilter] = useState<'category' | 'brand'>('category')
   const [activationForm, setActivationForm] = useState(false)
@@ -388,7 +390,6 @@ export default function Dashboard({
         setMonthlyPayments(monthlyData.payments)
         setWithdrawalRequests(withdrawalData.requests)
         setItemClaims(claimData.claims)
-        setCategory((current) => current || catalogItems[0]?.category || 'Television')
       } catch (issue) {
         if (active) setError(issue instanceof Error ? issue.message : 'Your dashboard could not be loaded.')
       }
@@ -398,6 +399,24 @@ export default function Dashboard({
       active = false
     }
   }, [token, initialUser.role, onUserUpdate])
+
+  useEffect(() => {
+    if (!categoryDropdownOpen) return
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !categoryDropdownRef.current?.contains(event.target)) {
+        setCategoryDropdownOpen(false)
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCategoryDropdownOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [categoryDropdownOpen])
 
   const activationStatus = user.activationStatus
   useEffect(() => {
@@ -426,30 +445,66 @@ export default function Dashboard({
     }
   }, [activationStatus, token, onUserUpdate])
 
-  const categories = useMemo(
-    () => [...new Set(items.map((item) => item.category))],
-    [items],
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, { name: string; count: number }>()
+    for (const item of items) {
+      const name = item.category.trim()
+      if (!name) continue
+      const key = name.toLowerCase()
+      const existing = counts.get(key)
+      if (existing) existing.count += 1
+      else counts.set(key, { name, count: 1 })
+    }
+    return [...counts.values()]
+      .sort((left, right) => left.name.localeCompare(right.name))
+  }, [items])
+  const popularCategories = useMemo(
+    () => [...categoryCounts]
+      .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name))
+      .slice(0, 3),
+    [categoryCounts],
+  )
+  const filteredCategoryCounts = categoryCounts.filter(({ name }) =>
+    name.toLowerCase().includes(categorySearch.trim().toLowerCase()),
   )
   const visibleItems = useMemo(
     () => items.filter((item) =>
-      item.category === category && (!brand || item.brand === brand),
+      (!category || item.category.trim().toLowerCase() === category.toLowerCase()) && (!brand || item.brand === brand),
     ),
     [items, category, brand],
   )
   const brands = useMemo(
-    () => [...new Set(items.filter((item) => item.category === category).map((item) => item.brand))],
+    () => [...new Set(items
+      .filter((item) => !category || item.category.trim().toLowerCase() === category.toLowerCase())
+      .map((item) => item.brand))],
     [items, category],
   )
   const availableWithdrawalItems = items.filter((item) => item.inStock)
   const marketItems = useMemo(() => {
+    const categoryQuery = categorySearch.trim().toLowerCase()
     const liveQuery = shopSearch.trim().toLowerCase()
-    if (!liveQuery) return visibleItems
-    const query = (submittedSearch || liveQuery).toLowerCase()
-    return items.filter((item) =>
-      [item.brand, item.model, item.category, item.specs]
-        .some((value) => value.toLowerCase().includes(query)),
-    )
-  }, [items, visibleItems, shopSearch, submittedSearch])
+    let results = categoryQuery
+      ? items.filter((item) =>
+        [item.brand, item.model, item.category, item.specs]
+          .some((value) => value.toLowerCase().includes(categoryQuery)),
+      )
+      : visibleItems
+    if (liveQuery) {
+      const query = (submittedSearch || liveQuery).toLowerCase()
+      results = results.filter((item) =>
+        [item.brand, item.model, item.category, item.specs]
+          .some((value) => value.toLowerCase().includes(query)),
+      )
+    }
+    return results
+  }, [items, visibleItems, categorySearch, shopSearch, submittedSearch])
+  function selectCategory(nextCategory: string) {
+    setCategory(nextCategory)
+    setBrand('')
+    setActiveFilter('category')
+    setCategorySearch('')
+    setCategoryDropdownOpen(false)
+  }
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
   const installmentRows = tab === 'Overview' ? activePlans : plans
   const installmentPageCount = Math.max(1, Math.ceil(installmentRows.length / INSTALLMENT_PAGE_SIZE))
@@ -464,14 +519,6 @@ export default function Dashboard({
     (visibleActivityPage - 1) * TOKEN_ACTIVITY_PAGE_SIZE,
     visibleActivityPage * TOKEN_ACTIVITY_PAGE_SIZE,
   )
-  const categoryPageCount = Math.max(1, Math.ceil(categories.length / POPULAR_CATEGORY_PAGE_SIZE))
-  const visibleCategoryPage = Math.min(categoryPage, categoryPageCount)
-  const visibleCategories = tab === 'Overview'
-    ? categories.slice(
-      (visibleCategoryPage - 1) * POPULAR_CATEGORY_PAGE_SIZE,
-      visibleCategoryPage * POPULAR_CATEGORY_PAGE_SIZE,
-    )
-    : categories
   const tokenRequests = useMemo(
     () =>
       plans
@@ -1496,32 +1543,90 @@ export default function Dashboard({
                       </button>
                     </div>
                   )}
-                  <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    {visibleCategories.map((name) => (
+                  <div className="mb-4 grid min-w-0 gap-3 md:grid-cols-[minmax(220px,0.9fr)_minmax(0,1.1fr)] md:items-start">
+                    <div className="relative min-w-0" ref={categoryDropdownRef}>
                       <button
-                        key={name}
-                        onClick={() => {
-                          setCategory(name)
-                          setBrand('')
-                          setActiveFilter('category')
-                        }}
-                        className={`rounded-2xl px-4 py-3.5 text-left text-xs font-bold transition ${
-                          activeFilter === 'category' && category === name
-                            ? 'bg-neutral-900 text-white shadow-sm'
-                            : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'
-                        }`}
+                        type="button"
+                        aria-haspopup="listbox"
+                        aria-expanded={categoryDropdownOpen}
+                        aria-controls="category-filter-options"
+                        onClick={() => setCategoryDropdownOpen((open) => !open)}
+                        className="flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-left shadow-sm transition hover:border-neutral-400"
                       >
-                        {name}
+                        <span className="min-w-0">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Category</span>
+                          <span className="block truncate text-sm font-semibold text-neutral-900">{category || 'All Categories'}</span>
+                        </span>
+                        <ChevronDown size={16} className={`shrink-0 text-neutral-500 transition-transform ${categoryDropdownOpen ? 'rotate-180' : ''}`} />
                       </button>
-                    ))}
+                      {categoryDropdownOpen && (
+                        <div className="absolute left-0 right-0 top-full z-30 mt-2 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
+                          <div className="mb-2 flex min-w-0 items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2">
+                            <Search size={14} className="shrink-0 text-neutral-400" />
+                            <input
+                              type="search"
+                              value={categorySearch}
+                              onChange={(event) => setCategorySearch(event.target.value)}
+                              placeholder="Search categories or products"
+                              aria-label="Search categories and products"
+                              className="min-w-0 flex-1 bg-transparent text-xs text-neutral-800 outline-none placeholder:text-neutral-400"
+                            />
+                            {categorySearch && (
+                              <button type="button" onClick={() => setCategorySearch('')} aria-label="Clear category search" className="shrink-0 text-neutral-400 hover:text-neutral-700">
+                                <X size={14} />
+                              </button>
+                            )}
+                          </div>
+                          <div id="category-filter-options" role="listbox" aria-label="Categories" className="max-h-64 overflow-y-auto">
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={!category}
+                              onClick={() => selectCategory('')}
+                              className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-xs transition ${!category ? 'bg-neutral-900 font-semibold text-white' : 'text-neutral-700 hover:bg-neutral-100'}`}
+                            >
+                              All Categories
+                            </button>
+                            {filteredCategoryCounts.map(({ name, count }) => (
+                              <button
+                                key={name}
+                                type="button"
+                                role="option"
+                                aria-selected={category === name}
+                                onClick={() => selectCategory(name)}
+                                className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition ${category === name ? 'bg-neutral-900 font-semibold text-white' : 'text-neutral-700 hover:bg-neutral-100'}`}
+                              >
+                                <span className="truncate">{name}</span>
+                                <span className={`shrink-0 text-[10px] ${category === name ? 'text-white/70' : 'text-neutral-400'}`}>{count}</span>
+                              </button>
+                            ))}
+                            {filteredCategoryCounts.length === 0 && (
+                              <p className="px-3 py-4 text-center text-xs text-neutral-400">No matching categories.</p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <div role="group" aria-label="Popular category filters" className="flex min-w-0 items-center gap-2 overflow-x-auto pb-1">
+                      <button
+                        type="button"
+                        onClick={() => selectCategory('')}
+                        className={`shrink-0 rounded-full border px-3 py-2 text-[11px] font-semibold transition ${!category ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'}`}
+                      >
+                        All
+                      </button>
+                      {popularCategories.map(({ name }) => (
+                        <button
+                          key={name}
+                          type="button"
+                          onClick={() => selectCategory(name)}
+                          className={`shrink-0 rounded-full border px-3 py-2 text-[11px] font-semibold transition ${category === name ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'}`}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  {tab === 'Overview' && (
-                    <PaginationControls
-                      page={visibleCategoryPage}
-                      pageCount={categoryPageCount}
-                      onPageChange={setCategoryPage}
-                    />
-                  )}
                   {brands.length > 1 && (
                     <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       <button onClick={() => { setBrand(''); setActiveFilter('brand') }} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${activeFilter === 'brand' && brand === '' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>All brands</button>
@@ -1531,7 +1636,7 @@ export default function Dashboard({
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-2.5 px-2.5 sm:grid-cols-3 xl:grid-cols-4">
-                    {(tab === 'Shop' ? marketItems : visibleItems.slice(0, 3)).map((item) => (
+                    {(tab === 'Shop' || categorySearch.trim() ? marketItems : visibleItems.slice(0, 3)).map((item) => (
                       <MarketCard
                         key={item.id}
                         item={item}
@@ -1551,6 +1656,9 @@ export default function Dashboard({
                       />
                     ))}
                   </div>
+                  {(tab === 'Shop' || categorySearch.trim()) && marketItems.length === 0 && (
+                    <p className="px-3 py-8 text-center text-sm text-neutral-500">No products match your search.</p>
+                  )}
                   {tab === 'Shop' && !marketItems.length && (
                     <div className="mx-2.5 rounded-2xl border border-slate-100 bg-white px-6 py-12 text-center">
                       <span className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#F5EBCC]">

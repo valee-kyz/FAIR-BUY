@@ -16,8 +16,8 @@ const SUPABASE_URL: string =
   })()
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
 const configuredApiBase = String(import.meta.env.VITE_API_URL ?? '').trim() ||
-  (import.meta.env.PROD ? 'https://fair-buy.onrender.com' : '') ||
-  (SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/api` : '')
+  (SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/api` : '') ||
+  (import.meta.env.PROD ? 'https://fair-buy.onrender.com' : '')
 function resolveApiUrl(base: string): string {
   const normalizedBase = base.replace(/\/+$/, '')
   if (!normalizedBase) {
@@ -44,6 +44,16 @@ function resolveApiUrl(base: string): string {
 
 const API_URL = resolveApiUrl(configuredApiBase)
 const AUTH_REQUEST_TIMEOUT_MS = 65_000
+const GET_REQUEST_TIMEOUT_MS = 30_000
+const GET_RETRY_DELAYS_MS = [250, 500]
+
+function isRetryableFetchError(issue: unknown): boolean {
+  return issue instanceof TypeError || (issue instanceof Error && issue.name === 'AbortError')
+}
+
+function waitBeforeRetry(delayMs: number): Promise<void> {
+  return new Promise((resolve) => globalThis.setTimeout(resolve, delayMs))
+}
 
 function isAuthEndpoint(path: string): boolean {
   const endpoint = path.replace(/^\/api(?=\/)/, '').split('?')[0]
@@ -79,6 +89,57 @@ async function fetchAuthRequest(endpoint: string, init: RequestInit): Promise<Re
     }
   }
   throw new Error('The authentication request could not be completed.')
+}
+
+async function fetchWithGetRetries(endpoint: string, init: RequestInit): Promise<Response> {
+  if ((init.method ?? 'GET').toUpperCase() !== 'GET') return fetch(endpoint, init)
+
+  for (let attempt = 0; attempt <= GET_RETRY_DELAYS_MS.length; attempt += 1) {
+    const retryDelayMs = GET_RETRY_DELAYS_MS[attempt]
+    const controller = new AbortController()
+    let timedOut = false
+    const timeoutId = globalThis.setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, GET_REQUEST_TIMEOUT_MS)
+    const externalSignal = init.signal ?? undefined
+    const abortFromCaller = () => controller.abort()
+    if (externalSignal?.aborted) controller.abort()
+    else externalSignal?.addEventListener('abort', abortFromCaller, { once: true })
+
+    let response: Response | undefined
+    let requestError: unknown
+    let requestFailed = false
+    try {
+      response = await fetch(endpoint, { ...init, signal: controller.signal })
+    } catch (issue) {
+      requestFailed = true
+      requestError = issue
+    } finally {
+      globalThis.clearTimeout(timeoutId)
+      externalSignal?.removeEventListener('abort', abortFromCaller)
+    }
+
+    if (requestFailed) {
+      const retryable = timedOut || isRetryableFetchError(requestError)
+      if (externalSignal?.aborted || !retryable || retryDelayMs === undefined) {
+        throw requestError
+      }
+      await waitBeforeRetry(retryDelayMs)
+      continue
+    }
+
+    if (!response) throw new Error('The GET request did not return a response.')
+    const transientStatus = response.status === 502 || response.status === 503 || response.status === 504
+    if (transientStatus && retryDelayMs !== undefined) {
+      await response.body?.cancel()
+      await waitBeforeRetry(retryDelayMs)
+      continue
+    }
+    return response
+  }
+
+  throw new Error('The GET request retries were exhausted.')
 }
 
 function apiUrl(path: string): string {
@@ -131,10 +192,11 @@ export async function api<T>(
     const request = { ...init, headers }
     response = isAuthEndpoint(path)
       ? await fetchAuthRequest(endpoint, request)
-      : await fetch(endpoint, request)
-  } catch {
+      : await fetchWithGetRetries(endpoint, request)
+  } catch (issue) {
+    if (init.signal?.aborted || !isRetryableFetchError(issue)) throw issue
     throw new ApiError(
-      'We could not reach the Fair Buy service. Check your internet connection and try again.',
+      'We could not reach the Fair Buy server. Check your internet connection and try again.',
       0,
     )
   }
@@ -144,8 +206,11 @@ export async function api<T>(
   try {
     payload = JSON.parse(body)
   } catch {
+    const message = response.ok
+      ? `The server returned an invalid response for ${path} (HTTP ${response.status}).`
+      : `The request to ${path} failed (HTTP ${response.status}).`
     throw new ApiError(
-      `The server could not process the request to ${path} (HTTP ${response.status}). Check your internet connection and try again.`,
+      message,
       response.status,
     )
   }
@@ -153,9 +218,9 @@ export async function api<T>(
     const fallback =
       response.status === 404
         ? `The service for ${path} is unavailable right now (HTTP 404). If this keeps happening, contact support.`
-        : response.status === 502 || response.status === 503
+        : response.status === 502 || response.status === 503 || response.status === 504
           ? 'The Fair Buy service is waking up. Please try again in a moment.'
-        : 'The request could not be completed.'
+        : `The request could not be completed (HTTP ${response.status}).`
     const message =
       typeof payload === 'object' &&
       payload !== null &&
@@ -172,7 +237,7 @@ export async function fetchReceipt(path: string, token: string): Promise<string>
   const headers = new Headers()
   if (SUPABASE_ANON_KEY) headers.set('apikey', SUPABASE_ANON_KEY)
   headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(apiUrl(path), { headers })
+  const response = await fetchWithGetRetries(apiUrl(path), { headers })
   if (!response.ok) {
     const body = await response.text()
     let message = 'Receipt could not be opened.'
