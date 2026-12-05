@@ -9,7 +9,7 @@ type PaymentFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY'
 
 const frequencyPeriodOptions: Record<PaymentFrequency, number[]> = {
   DAILY: [7, 14, 30, 60],
-  WEEKLY: [3, 6, 12, 24],
+  WEEKLY: [1, 3, 6, 12, 24, 52],
   MONTHLY: [3, 6, 12, 24],
 }
 
@@ -93,9 +93,16 @@ export default function CartCheckout({
 
   const cartCount = entries.reduce((sum, entry) => sum + entry.quantity, 0)
   const subtotalNgn = entries.reduce((sum, entry) => sum + entry.item.priceNgn * entry.quantity, 0)
-  const surchargeNgn = Math.ceil(subtotalNgn * 0.05)
-  const totalNgn = subtotalNgn + surchargeNgn
-  const perPaymentNgn = Math.ceil(totalNgn / periods)
+  const totalNgn = entries.reduce((sum, entry) => sum + Math.ceil(entry.item.priceNgn * 1.05) * entry.quantity, 0)
+  const surchargeNgn = totalNgn - subtotalNgn
+  const perPaymentNgn = entries.reduce((sum, entry) =>
+    sum + Math.ceil(Math.ceil(entry.item.priceNgn * 1.05) / periods) * entry.quantity, 0)
+  const minimumPaymentNgn = entries.reduce((sum, entry) =>
+    sum + Math.floor(Math.ceil(entry.item.priceNgn * 1.05) / periods) * entry.quantity, 0)
+  const paymentRange = frequency === 'WEEKLY' && periods === 52
+    && minimumPaymentNgn < perPaymentNgn
+    ? `${formatNaira(minimumPaymentNgn)}–${formatNaira(perPaymentNgn)}`
+    : formatNaira(perPaymentNgn)
 
   if (!open) return null
 
@@ -269,13 +276,14 @@ export default function CartCheckout({
                   </select>
                 </label>
                 <div className="flex items-center justify-between rounded-xl bg-[#F5EBCC] px-4 py-3 text-xs">
-                  <span className="font-medium text-slate-600">Per payment</span>
-                  <span className="font-bold text-[#A67C00]">{formatNaira(perPaymentNgn)}</span>
+                  <span className="font-medium text-slate-600">{frequency === 'WEEKLY' && periods === 52 ? 'Weekly payment range' : 'Per payment'}</span>
+                  <span className="font-bold text-[#A67C00]">{paymentRange}</span>
                 </div>
                 {bank ? (
                   <div className="rounded-xl border border-slate-200 p-3 text-xs">
                     <p className="flex items-center gap-1.5 font-bold text-slate-700"><Banknote size={13} className="text-[#A67C00]" /> First payment to {bank.accountName}</p>
                     <p className="mt-1 text-slate-500">{bank.accountNumber} &middot; {bank.bankName}</p>
+                    <p className="mt-2 font-bold text-[#A67C00]">First installment: {formatNaira(perPaymentNgn)}</p>
                   </div>
                 ) : (
                   <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">Company payment details are unavailable.</p>

@@ -40,6 +40,42 @@ import {
 } from './specialAccount.js'
 
 const router = Router()
+
+function isFiftyTwoWeekPlan(frequency: string, totalPeriods: number): boolean {
+  return frequency === 'WEEKLY' && totalPeriods === 52
+}
+
+function fiftyTwoWeekPaymentAmount(totalPriceNgn: number, periodIndex: number): number {
+  if (periodIndex < 0 || periodIndex >= 52) return 0
+  const baseAmountNgn = Math.floor(totalPriceNgn / 52)
+  const extraNgnPeriods = totalPriceNgn % 52
+  return baseAmountNgn + (periodIndex < extraNgnPeriods ? 1 : 0)
+}
+
+function fiftyTwoWeekPaymentSum(totalPriceNgn: number, startPeriod: number, count: number): number {
+  let sum = 0
+  for (let period = startPeriod; period < startPeriod + count; period++) {
+    sum += fiftyTwoWeekPaymentAmount(totalPriceNgn, period)
+  }
+  return sum
+}
+
+function countFiftyTwoWeekPayments(totalPriceNgn: number, startPeriod: number, amountNgn: number): number | null {
+  if (amountNgn <= 0) return null
+  for (let count = 1; startPeriod + count <= 52; count++) {
+    if (fiftyTwoWeekPaymentSum(totalPriceNgn, startPeriod, count) === amountNgn) return count
+  }
+  return null
+}
+
+function findFiftyTwoWeekPaymentCount(totalPriceNgn: number, startPeriod: number, amountNgn: number): number | null {
+  for (let start = startPeriod; start < 52; start++) {
+    const count = countFiftyTwoWeekPayments(totalPriceNgn, start, amountNgn)
+    if (count !== null) return count
+  }
+  return null
+}
+
 const uploadDirectory = resolve(process.cwd(), process.env.UPLOAD_DIR ?? './uploads')
 const catalogImageDirectory = resolve(uploadDirectory, 'catalog')
 mkdirSync(uploadDirectory, { recursive: true })
@@ -835,7 +871,7 @@ router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req: Request, 
       amountPerPeriodNgn: request.amountPerPeriodNgn,
       periodsPaid: 1,
       amountRemittedNgn: request.amountPerPeriodNgn,
-      status: 'ACTIVE',
+      status: request.totalPeriods === 1 ? 'COMPLETED' : 'ACTIVE',
       createdAt: reviewedAt,
     }).run()
     tx.insert(installmentRemittances).values({
@@ -912,7 +948,7 @@ router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt
   const parsed = z.object({
     catalogItemId: z.uuid(),
     frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']),
-    totalPeriods: z.coerce.number().int().min(3).max(24),
+    totalPeriods: z.coerce.number().int().min(1).max(52),
     senderName: z.string().trim().min(2).max(100),
     paymentReference: z.string().trim().min(2).max(100),
     deliveryName: z.string().trim().min(2).max(150),
@@ -920,7 +956,11 @@ router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt
     deliveryAddress: z.string().trim().min(5).max(500),
   }).safeParse(req.body)
   const allowedPeriods = parsed.success
-    ? parsed.data.frequency === 'DAILY' ? [7, 14, 30, 60] : [3, 6, 12, 24]
+    ? parsed.data.frequency === 'DAILY'
+      ? [7, 14, 30, 60]
+      : parsed.data.frequency === 'WEEKLY'
+        ? [1, 3, 6, 12, 24, 52]
+        : [3, 6, 12, 24]
     : []
   if (!parsed.success || !allowedPeriods.includes(parsed.data.totalPeriods)) {
     res.status(400).json({ error: 'Provide valid payment and delivery details, and choose a valid installment schedule.' })
@@ -936,6 +976,10 @@ router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt
     return
   }
   const totalPriceNgn = Math.ceil(item.priceNgn * 1.05)
+  if (parsed.data.frequency === 'WEEKLY' && parsed.data.totalPeriods === 52 && totalPriceNgn < 52) {
+    res.status(400).json({ error: 'The 52-week plan total must be at least ₦52 so every weekly payment is at least ₦1.' })
+    return
+  }
   const request = {
     id: randomUUID(),
     userId: req.auth!.userId,
@@ -979,11 +1023,24 @@ router.post('/installments/:id/remittances', requireApprovedAuth, receiptUpload.
     return
   }
   const [pending] = await db
-    .select({ total: sql<number>`coalesce(sum(${installmentRemittances.amountNgn}), 0)` })
+    .select({ total: sql<number>`coalesce(sum(${installmentRemittances.amountNgn}), 0)`, count: sql<number>`count(*)` })
     .from(installmentRemittances)
     .where(and(eq(installmentRemittances.installmentPlanId, plan.id), eq(installmentRemittances.status, 'PENDING')))
-  const expected = Math.min(plan.amountPerPeriodNgn, plan.totalPriceNgn - plan.amountRemittedNgn - (pending?.total ?? 0))
-  if (parsed.data.amountNgn !== expected || expected <= 0) {
+  const fiftyTwoWeekPlan = isFiftyTwoWeekPlan(plan.frequency, plan.totalPeriods)
+  const pendingPeriods = fiftyTwoWeekPlan && (pending?.total ?? 0) > 0
+    ? countFiftyTwoWeekPayments(plan.totalPriceNgn, plan.periodsPaid, pending?.total ?? 0)
+    : 0
+  if (pendingPeriods === null) {
+    res.status(409).json({ error: 'Pending payments do not match this plan’s weekly schedule.' })
+    return
+  }
+  const nextPaymentIndex = plan.periodsPaid + pendingPeriods
+  const expected = fiftyTwoWeekPlan
+    ? fiftyTwoWeekPaymentAmount(plan.totalPriceNgn, nextPaymentIndex)
+    : Math.min(plan.amountPerPeriodNgn, plan.totalPriceNgn - plan.amountRemittedNgn - (pending?.total ?? 0))
+  const valid52WeekPayment = !fiftyTwoWeekPlan
+    || countFiftyTwoWeekPayments(plan.totalPriceNgn, nextPaymentIndex, parsed.data.amountNgn) !== null
+  if ((!fiftyTwoWeekPlan && parsed.data.amountNgn !== expected) || !valid52WeekPayment || expected <= 0) {
     res.status(400).json({ error: `The next remittance amount is ₦${Math.max(0, expected).toLocaleString('en-NG')}.` })
     return
   }
@@ -1410,6 +1467,35 @@ router.patch('/admin/users/:id', requireAdminAuth, async (req: Request, res: Res
   res.json({ user: updated })
 })
 
+router.delete('/admin/users/:id', requireAdminAuth, async (req: Request, res: Response) => {
+  const userId = routeParam(req, 'id')
+  if (userId === req.auth!.userId) {
+    res.status(409).json({ error: 'You cannot delete your own administrator account.' })
+    return
+  }
+  const [target] = await db
+    .select({ id: users.id, role: users.role })
+    .from(users)
+    .where(eq(users.id, userId))
+  if (!target) {
+    res.status(404).json({ error: 'User not found.' })
+    return
+  }
+  if (target.role === 'ADMIN') {
+    res.status(409).json({ error: 'Administrator accounts cannot be deleted here.' })
+    return
+  }
+  const [deleted] = await db
+    .delete(users)
+    .where(eq(users.id, userId))
+    .returning({ id: users.id })
+  if (!deleted) {
+    res.status(404).json({ error: 'User not found.' })
+    return
+  }
+  res.json({ deleted: true, id: deleted.id })
+})
+
 const catalogSchema = z.object({
   category: z.string().trim().min(2).max(60),
   brand: z.string().trim().min(1).max(60),
@@ -1525,7 +1611,18 @@ router.patch('/admin/remittances/:id', requireAdminAuth, async (req: Request, re
   }
   const [item] = await db.select().from(catalogItems).where(eq(catalogItems.id, plan.catalogItemId))
   const amountRemittedNgn = plan.amountRemittedNgn + remittance.amountNgn
-  const periodsPaid = Math.min(plan.totalPeriods, Math.ceil(amountRemittedNgn / plan.amountPerPeriodNgn))
+  const fiftyTwoWeekPlan = isFiftyTwoWeekPlan(plan.frequency, plan.totalPeriods)
+  let periodsPaid: number
+  if (fiftyTwoWeekPlan) {
+    const periodsCovered = findFiftyTwoWeekPaymentCount(plan.totalPriceNgn, plan.periodsPaid, remittance.amountNgn)
+    if (periodsCovered === null) {
+      res.status(409).json({ error: 'Confirmed payment does not match the weekly installment schedule.' })
+      return
+    }
+    periodsPaid = Math.min(plan.totalPeriods, plan.periodsPaid + periodsCovered)
+  } else {
+    periodsPaid = Math.min(plan.totalPeriods, Math.ceil(amountRemittedNgn / plan.amountPerPeriodNgn))
+  }
   const principalPaidNgn = principalAmountPaid(
     remittance.amountNgn,
     item?.priceNgn,

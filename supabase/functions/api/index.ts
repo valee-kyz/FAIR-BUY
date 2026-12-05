@@ -96,6 +96,49 @@ function calculateAgentPlanCommission(principalPaidNgn: number): number {
   return Math.round(principalPaidNgn * AGENT_COMMISSION_RATE)
 }
 
+function isFiftyTwoWeekPlan(frequency: unknown, totalPeriods: number): boolean {
+  return frequency === 'WEEKLY' && totalPeriods === 52
+}
+
+function fiftyTwoWeekPaymentAmount(totalPriceNgn: number, periodIndex: number): number {
+  if (periodIndex < 0 || periodIndex >= 52) return 0
+  const baseAmountNgn = Math.floor(totalPriceNgn / 52)
+  const extraNgnPeriods = totalPriceNgn % 52
+  return baseAmountNgn + (periodIndex < extraNgnPeriods ? 1 : 0)
+}
+
+function fiftyTwoWeekPaymentSum(totalPriceNgn: number, startPeriod: number, count: number): number {
+  let sum = 0
+  for (let period = startPeriod; period < startPeriod + count; period++) {
+    sum += fiftyTwoWeekPaymentAmount(totalPriceNgn, period)
+  }
+  return sum
+}
+
+function countFiftyTwoWeekPayments(
+  totalPriceNgn: number,
+  startPeriod: number,
+  amountNgn: number,
+): number | null {
+  if (amountNgn <= 0) return null
+  for (let count = 1; startPeriod + count <= 52; count++) {
+    if (fiftyTwoWeekPaymentSum(totalPriceNgn, startPeriod, count) === amountNgn) return count
+  }
+  return null
+}
+
+function findFiftyTwoWeekPaymentCount(
+  totalPriceNgn: number,
+  startPeriod: number,
+  amountNgn: number,
+): number | null {
+  for (let start = startPeriod; start < 52; start++) {
+    const count = countFiftyTwoWeekPayments(totalPriceNgn, start, amountNgn)
+    if (count !== null) return count
+  }
+  return null
+}
+
 function principalAmountPaid(
   paymentAmountNgn: number,
   baseAmountNgn?: number,
@@ -1030,12 +1073,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const deliveryName = String(form.get('deliveryName') ?? '').trim()
       const deliveryPhone = String(form.get('deliveryPhone') ?? '').trim()
       const deliveryAddress = String(form.get('deliveryAddress') ?? '').trim()
-      const validPeriods: Record<string, number[]> = { DAILY: [7, 14, 30, 60], WEEKLY: [3, 6, 12, 24], MONTHLY: [3, 6, 12, 24] }
+      const validPeriods: Record<string, number[]> = { DAILY: [7, 14, 30, 60], WEEKLY: [1, 3, 6, 12, 24, 52], MONTHLY: [3, 6, 12, 24] }
       if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !(frequency in validPeriods) || !validPeriods[frequency].includes(totalPeriods)) {
         return fail('Choose an item, a schedule, a valid number of payments, and provide payment details.', 400)
       }
       if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {
-        return fail('Choose an item, a weekly or monthly schedule, 3, 6, 12, or 24 periods, and provide payment details.', 400)
+        return fail('Choose an item, a supported schedule, and provide payment details.', 400)
       }
       if (deliveryName.length < 2 || deliveryName.length > 150 || deliveryPhone.length < 7 || deliveryPhone.length > 30 || deliveryAddress.length < 5 || deliveryAddress.length > 500) {
         return fail('Provide a recipient name, valid phone number, and delivery address.', 400)
@@ -1043,6 +1086,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { data: item } = await db.from('catalog_items').select('*').eq('id', catalogItemId).maybeSingle()
       if (!item || !item.in_stock) return fail('This item is unavailable.', 404)
       const totalPriceNgn = Math.ceil(item.price_ngn * 1.05)
+      if (frequency === 'WEEKLY' && totalPeriods === 52 && totalPriceNgn < 52) {
+        return fail('The 52-week plan total must be at least ₦52 so every weekly payment is at least ₦1.', 400)
+      }
       const request = {
         id: uuid(),
         user_id: claims.userId,
@@ -1390,13 +1436,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const pendingTotal = (pendingRow ?? []).reduce((sum: number, row: Record<string, unknown>) => sum + Number(row.amount_ngn), 0)
       const remaining = plan.total_price_ngn - plan.amount_remitted_ngn - pendingTotal
       const unit = Number(plan.amount_per_period_ngn)
-      // Pay-ahead: accept 1..N consecutive installment units (capped at the remaining balance).
       if (remaining <= 0 || amountNgn <= 0 || amountNgn > remaining) {
         return fail(`The next remittance amount is ₦${Math.max(0, remaining).toLocaleString('en-NG')}.`, 400)
       }
-      const maxUnits = Math.min(Math.floor(remaining / unit), plan.total_periods - plan.periods_paid)
-      if (!(amountNgn % unit === 0) || amountNgn / unit > maxUnits) {
-        return fail(`Pay in whole installment units of ₦${unit.toLocaleString('en-NG')} (1–${maxUnits} payments, ₦${(maxUnits * unit).toLocaleString('en-NG')} max).`, 400)
+      if (isFiftyTwoWeekPlan(plan.frequency, plan.total_periods)) {
+        const pendingPeriods = pendingTotal > 0
+          ? countFiftyTwoWeekPayments(plan.total_price_ngn, plan.periods_paid, pendingTotal)
+          : 0
+        if (pendingPeriods === null) {
+          return fail('Pending payments do not match this plan’s weekly schedule.', 409)
+        }
+        const nextPaymentIndex = plan.periods_paid + pendingPeriods
+        if (countFiftyTwoWeekPayments(plan.total_price_ngn, nextPaymentIndex, amountNgn) === null) {
+          const nextAmount = fiftyTwoWeekPaymentAmount(plan.total_price_ngn, nextPaymentIndex)
+          return fail(`Submit the next scheduled payment of ₦${nextAmount.toLocaleString('en-NG')}.`, 400)
+        }
+      } else {
+        // Pay-ahead: accept 1..N consecutive installment units (capped at the remaining balance).
+        const maxUnits = Math.min(Math.floor(remaining / unit), plan.total_periods - plan.periods_paid)
+        if (!(amountNgn % unit === 0) || amountNgn / unit > maxUnits) {
+          return fail(`Pay in whole installment units of ₦${unit.toLocaleString('en-NG')} (1–${maxUnits} payments, ₦${(maxUnits * unit).toLocaleString('en-NG')} max).`, 400)
+        }
       }
       const filename = `${uuid()}${extension}`
       const { error: uploadError } = await db.storage
@@ -1882,7 +1942,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           amount_per_period_ngn: request.amount_per_period_ngn,
           periods_paid: 1,
           amount_remitted_ngn: request.amount_per_period_ngn,
-          status: 'ACTIVE',
+          status: request.total_periods === 1 ? 'COMPLETED' : 'ACTIVE',
           created_at: reviewedAt,
         })
         if (planError) throw planError
@@ -2147,6 +2207,39 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ user: mapUser(updated) })
     }
 
+    if (/^\/admin\/users\/[\da-f-]{36}$/.test(path) && req.method === 'DELETE') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const userId = path.split('/').pop()!
+      if (userId === claims.userId) {
+        return fail('You cannot delete your own administrator account.', 409)
+      }
+      const { data: target, error: targetError } = await db
+        .from('users')
+        .select('id, role')
+        .eq('id', userId)
+        .maybeSingle()
+      if (targetError) throw targetError
+      if (!target) return fail('User not found.', 404)
+      if (target.role === 'ADMIN') return fail('Administrator accounts cannot be deleted here.', 409)
+
+      const { error: authDeleteError } = await db.auth.admin.deleteUser(userId)
+      if (authDeleteError && authDeleteError.code !== 'user_not_found') throw authDeleteError
+      const { error: profileDeleteError } = await db
+        .from('customer_profiles')
+        .delete()
+        .eq('user_id', userId)
+      if (profileDeleteError) throw profileDeleteError
+      const { data: deletedUser, error: userDeleteError } = await db
+        .from('users')
+        .delete()
+        .eq('id', userId)
+        .select('id')
+        .maybeSingle()
+      if (userDeleteError) throw userDeleteError
+      if (!deletedUser) return fail('User not found.', 404)
+      return json({ deleted: true, id: userId, authUserDeleted: !authDeleteError })
+    }
+
     if (path === '/admin/installments' && req.method === 'GET') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const { data: plans, error: plansError } = await db
@@ -2208,7 +2301,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle()
       if (!plan || plan.status !== 'ACTIVE') return fail('This installment plan is no longer active.', 409)
       const amountRemittedNgn = plan.amount_remitted_ngn + remittance.amount_ngn
-      const periodsPaid = Math.min(plan.total_periods, Math.ceil(amountRemittedNgn / Number(plan.amount_per_period_ngn)))
+      const fiftyTwoWeekPlan = isFiftyTwoWeekPlan(plan.frequency, plan.total_periods)
+      const periodsCovered = fiftyTwoWeekPlan
+        ? findFiftyTwoWeekPaymentCount(plan.total_price_ngn, plan.periods_paid, remittance.amount_ngn)
+        : Math.max(1, Math.round(remittance.amount_ngn / Number(plan.amount_per_period_ngn)))
+      if (periodsCovered === null) {
+        throw new Error('Confirmed payment does not match the weekly installment schedule.')
+      }
+      const periodsPaid = fiftyTwoWeekPlan
+        ? Math.min(plan.total_periods, plan.periods_paid + periodsCovered)
+        : Math.min(plan.total_periods, Math.ceil(amountRemittedNgn / Number(plan.amount_per_period_ngn)))
       const { data: confirmedRemittance, error: confirmError } = await db
         .from('installment_remittances')
         .update({ status: 'CONFIRMED' })
@@ -2275,7 +2377,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let issuedToken: number | null = null
       if (remittance.token_requested) {
         // One token per installment unit covered by this payment.
-        issuedToken = Math.max(1, Math.round(remittance.amount_ngn / Number(plan.amount_per_period_ngn)))
+        issuedToken = periodsCovered
         const { error: tokenTxError } = await db.from('token_transactions').insert({
           id: uuid(),
           user_id: plan.user_id,

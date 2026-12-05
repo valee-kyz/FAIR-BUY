@@ -272,6 +272,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [memberSearch, setMemberSearch] = useState('')
   const [userDrafts, setUserDrafts] = useState<Record<string, { tokenBalance: string; role: User['role']; activationStatus: User['activationStatus'] }>>({})
   const [busy, setBusy] = useState(false)
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [sentMessages, setSentMessages] = useState<AppNotification[]>([])
@@ -721,6 +722,37 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       showError(issue)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function deleteUser(user: AdminUser) {
+    const confirmed = window.confirm(
+      `Permanently delete ${user.fullName} (${user.email})? This also deletes their account data and cannot be undone.`,
+    )
+    if (!confirmed) return
+    setDeletingUserId(user.id)
+    setError('')
+    try {
+      const result = await api<{ deleted: boolean; authUserDeleted?: boolean }>(
+        `/admin/users/${user.id}`,
+        token,
+        { method: 'DELETE' },
+      )
+      setUsers((current) => current.filter((entry) => entry.id !== user.id))
+      setUserDrafts((current) => {
+        const remaining = { ...current }
+        delete remaining[user.id]
+        return remaining
+      })
+      setSelectedMember((current) => current?.id === user.id ? null : current)
+      showNotice(result.authUserDeleted === false
+        ? `${user.fullName}’s account was deleted. No matching Supabase Auth identity existed.`
+        : `${user.fullName}’s account was permanently deleted.`)
+      setLoadTick((tick) => tick + 1)
+    } catch (issue) {
+      showError(issue)
+    } finally {
+      setDeletingUserId(null)
     }
   }
 
@@ -1615,7 +1647,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[940px] text-left">
                   <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                    <tr><th className="px-5 py-3">S/N</th><th className="px-5 py-3">Member (click to view full profile)</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Activation</th><th className="px-5 py-3">Plan</th><th className="px-5 py-3">Token balance</th><th className="px-5 py-3">Joined</th><th className="px-5 py-3">Save</th></tr>
+                    <tr><th className="px-5 py-3">S/N</th><th className="px-5 py-3">Member (click to view full profile)</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Activation</th><th className="px-5 py-3">Plan</th><th className="px-5 py-3">Token balance</th><th className="px-5 py-3">Joined</th><th className="px-5 py-3">Actions</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {visibleUsers.map((user) => {
@@ -1635,7 +1667,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                           <td className="px-5 py-4"><input type="number" min="0" step="1" value={draft.tokenBalance} onChange={(event) => setUserDrafts({ ...userDrafts, [user.id]: { ...draft, tokenBalance: event.target.value } })} className="w-24 rounded-lg border border-slate-200 px-2.5 py-2 text-xs" /></td>
                           <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${user.hasInstallmentPlan ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>{user.hasInstallmentPlan ? 'Active plan' : 'No plan'}</span></td>
                           <td className="px-5 py-4 text-xs text-slate-500">{formatDate(user.createdAt)}</td>
-                          <td className="px-5 py-4"><button disabled={busy} onClick={() => void saveUser(user)} className="rounded-lg bg-[#F5EBCC] px-3 py-2 text-[10px] font-bold text-[#A67C00] hover:bg-[#EDDCA8] disabled:opacity-50">Save changes</button></td>
+                          <td className="px-5 py-4"><div className="flex items-center gap-2"><button type="button" disabled={busy || deletingUserId !== null} onClick={() => void saveUser(user)} className="rounded-lg bg-[#F5EBCC] px-3 py-2 text-[10px] font-bold text-[#A67C00] hover:bg-[#EDDCA8] disabled:opacity-50">Save changes</button>{user.role !== 'ADMIN' && <button type="button" disabled={deletingUserId !== null} onClick={() => void deleteUser(user)} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Trash2 size={12} />{deletingUserId === user.id ? 'Deleting…' : 'Delete'}</button>}</div></td>
                         </tr>
                       )
                     })}

@@ -112,8 +112,47 @@ type PaymentFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY'
 
 const frequencyPeriodOptions: Record<PaymentFrequency, number[]> = {
   DAILY: [7, 14, 30, 60],
-  WEEKLY: [3, 6, 12, 24],
+  WEEKLY: [1, 3, 6, 12, 24, 52],
   MONTHLY: [3, 6, 12, 24],
+}
+
+function fiftyTwoWeekPaymentAmount(totalPriceNgn: number, periodIndex: number): number {
+  if (periodIndex < 0 || periodIndex >= 52) return 0
+  const baseAmountNgn = Math.floor(totalPriceNgn / 52)
+  return baseAmountNgn + (periodIndex < totalPriceNgn % 52 ? 1 : 0)
+}
+
+function fiftyTwoWeekPaymentSum(totalPriceNgn: number, startPeriod: number, count: number): number {
+  let sum = 0
+  for (let period = startPeriod; period < startPeriod + count; period++) {
+    sum += fiftyTwoWeekPaymentAmount(totalPriceNgn, period)
+  }
+  return sum
+}
+
+function countFiftyTwoWeekPayments(totalPriceNgn: number, startPeriod: number, amountNgn: number): number | null {
+  if (amountNgn <= 0) return null
+  for (let count = 1; startPeriod + count <= 52; count++) {
+    if (fiftyTwoWeekPaymentSum(totalPriceNgn, startPeriod, count) === amountNgn) return count
+  }
+  return null
+}
+
+function paymentRangeText(totalPriceNgn: number, frequency: PaymentFrequency, periods: number): string {
+  if (frequency === 'WEEKLY' && periods === 52) {
+    const minAmountNgn = Math.floor(totalPriceNgn / 52)
+    const maxAmountNgn = Math.ceil(totalPriceNgn / 52)
+    return minAmountNgn === maxAmountNgn
+      ? formatNaira(maxAmountNgn)
+      : `${formatNaira(minAmountNgn)}–${formatNaira(maxAmountNgn)}`
+  }
+  return formatNaira(Math.ceil(totalPriceNgn / periods))
+}
+
+function firstInstallmentAmount(totalPriceNgn: number, frequency: PaymentFrequency, periods: number): number {
+  return frequency === 'WEEKLY' && periods === 52
+    ? fiftyTwoWeekPaymentAmount(totalPriceNgn, 0)
+    : Math.ceil(totalPriceNgn / periods)
 }
 
 const frequencyLabel: Record<PaymentFrequency, string> = {
@@ -224,6 +263,10 @@ export default function Dashboard({
   const [planRequestReceipt, setPlanRequestReceipt] = useState<File | null>(null)
   const [planSenderName, setPlanSenderName] = useState('')
   const [planPaymentReference, setPlanPaymentReference] = useState('')
+  const [planDeliveryName, setPlanDeliveryName] = useState(user.fullName)
+  const [planDeliveryPhone, setPlanDeliveryPhone] = useState('')
+  const [planDeliveryAddress, setPlanDeliveryAddress] = useState('')
+  const [planRequestSuccess, setPlanRequestSuccess] = useState('')
   const [frequency, setFrequency] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('MONTHLY')
   const [periods, setPeriods] = useState(12)
   const [remittancePlan, setRemittancePlan] = useState<InstallmentPlan | null>(null)
@@ -323,6 +366,9 @@ export default function Dashboard({
         if (!active) return
         setUser(profile.user)
         setCustomerProfile(profile.customerProfile)
+        setPlanDeliveryName(profile.user.fullName)
+        setPlanDeliveryPhone(profile.customerProfile?.phoneNumber ?? '')
+        setPlanDeliveryAddress(profile.customerProfile?.residentialAddress ?? '')
         onUserUpdate(profile.user)
         setBank(bankData)
         setCustomerServiceContact(contactData)
@@ -439,11 +485,18 @@ export default function Dashboard({
   )
   const remittanceInfo = useMemo(() => {
     if (!remittancePlan) return null
-    const unit = remittancePlan.amountPerPeriodNgn
     const pendingTotal = remittancePlan.remittances
       .filter((entry) => entry.status === 'PENDING')
       .reduce((sum, entry) => sum + entry.amountNgn, 0)
     const remaining = Math.max(0, remittancePlan.totalPriceNgn - remittancePlan.amountRemittedNgn - pendingTotal)
+    const isFiftyTwoWeekPlan = remittancePlan.frequency === 'WEEKLY' && remittancePlan.totalPeriods === 52
+    const pendingPeriods = isFiftyTwoWeekPlan && pendingTotal > 0
+      ? countFiftyTwoWeekPayments(remittancePlan.totalPriceNgn, remittancePlan.periodsPaid, pendingTotal)
+      : 0
+    const nextPeriodIndex = remittancePlan.periodsPaid + (pendingPeriods ?? 0)
+    const unit = isFiftyTwoWeekPlan && pendingPeriods !== null
+      ? fiftyTwoWeekPaymentAmount(remittancePlan.totalPriceNgn, nextPeriodIndex)
+      : remittancePlan.amountPerPeriodNgn
     const maxUnits = Math.max(1, Math.min(Math.floor(remaining / unit), remittancePlan.totalPeriods - remittancePlan.periodsPaid))
     return { unit, pendingTotal, remaining, maxUnits }
   }, [remittancePlan])
@@ -668,6 +721,20 @@ export default function Dashboard({
     }
   }
 
+  function closeProductDetails() {
+    setError('')
+    setSelectedItem(null)
+    setSelectedSize('')
+    setPlanRequestReceipt(null)
+    setPlanSenderName('')
+    setPlanPaymentReference('')
+    setPlanDeliveryName(user.fullName)
+    setPlanDeliveryPhone(customerProfile?.phoneNumber ?? '')
+    setPlanDeliveryAddress(customerProfile?.residentialAddress ?? '')
+    setFrequency('MONTHLY')
+    setPeriods(12)
+  }
+
   async function createPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!selectedItem) return
@@ -688,19 +755,21 @@ export default function Dashboard({
     form.set('totalPeriods', String(periods))
     form.set('senderName', planSenderName)
     form.set('paymentReference', planPaymentReference)
+    form.set('deliveryName', planDeliveryName)
+    form.set('deliveryPhone', planDeliveryPhone)
+    form.set('deliveryAddress', planDeliveryAddress)
     form.set('receipt', planRequestReceipt)
+    const submittedItemName = `${selectedItem.brand} ${selectedItem.model}`
+    const submittedFrequency = frequency.toLowerCase()
     try {
       const result = await api<{ request: PlanRequest }>('/plan-requests', token, {
         method: 'POST',
         body: form,
       })
       setPlanRequests((current) => [result.request, ...current])
-      setSelectedItem(null)
-      setPlanRequestReceipt(null)
-      setPlanSenderName('')
-      setPlanPaymentReference('')
+      closeProductDetails()
       setTab('Installments')
-      setNotice('Your plan request and first-payment receipt were submitted for Admin review.')
+      setPlanRequestSuccess(`Your ${submittedFrequency} plan request for ${submittedItemName} and its first-payment receipt were submitted for Admin review.`)
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'Your plan could not be created.')
     } finally {
@@ -719,7 +788,7 @@ export default function Dashboard({
       setError(remittanceReceiptProblem)
       return
     }
-    const amount = remittancePlan.amountPerPeriodNgn
+    const amount = remittanceInfo?.unit ?? remittancePlan.amountPerPeriodNgn
     setBusy(true)
     setError('')
     const form = new FormData()
@@ -887,7 +956,7 @@ export default function Dashboard({
       return [...ownedEntries, { id: `${item.id}:${size}`, item, selectedSize: size, quantity: 1 }]
     })
     setCartOwnerId(user.id)
-    setSelectedItem(null)
+    closeProductDetails()
     setNotice(`${item.brand} ${item.model} added to your cart.`)
   }
 
@@ -2119,7 +2188,19 @@ export default function Dashboard({
       />
 
       {selectedItem && (
-        <Modal title="Product details" onClose={() => { setSelectedItem(null); setSelectedSize('') }}>
+        <Modal title="Product details" onClose={closeProductDetails}>
+          <div className="mb-5 aspect-[4/3] overflow-hidden rounded-xl bg-slate-50">
+            {selectedItem.imageUrl ? (
+              <CatalogImage
+                path={selectedItem.imageUrl}
+                token={token}
+                alt={`${selectedItem.brand} ${selectedItem.model}`}
+                className="h-full w-full object-contain"
+              />
+            ) : (
+              <div className="grid h-full place-items-center text-sm text-slate-400">Product image unavailable</div>
+            )}
+          </div>
           <div className="mb-5 rounded-xl bg-[#F5EBCC] p-4">
             <p className="text-xs font-semibold text-slate-500">{selectedItem.brand} · {selectedItem.category}</p>
             <p className="mt-1 font-semibold text-slate-900">{selectedItem.model}</p>
@@ -2134,12 +2215,10 @@ export default function Dashboard({
               <div className="flex justify-between text-sm"><dt className="font-bold text-slate-800">Total payable balance</dt><dd className="font-bold text-[#A67C00]">{formatNaira(Math.ceil(selectedItem.priceNgn * 1.05))}</dd></div>
             </dl>
           </div>
-          {selectedItem.description && (
-            <div className="mb-4 rounded-xl border border-slate-100 p-4">
-              <h3 className="text-xs font-bold text-slate-800">Description</h3>
-              <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedItem.description}</p>
-            </div>
-          )}
+          <div className="mb-4 rounded-xl border border-slate-100 p-4">
+            <h3 className="text-xs font-bold text-slate-800">Description</h3>
+            <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{selectedItem.description || 'No description available.'}</p>
+          </div>
           {selectedItem.specs && (
             <div className="mb-4 rounded-xl border border-slate-100 p-4">
               <h3 className="text-xs font-bold text-slate-800">Specifications</h3>
@@ -2210,25 +2289,36 @@ export default function Dashboard({
               </select>
             </label>
             <div className="flex items-center justify-between rounded-xl bg-[#F5EBCC] px-4 py-3">
-              <span className="text-sm font-medium text-slate-600">Per payment</span>
+              <span className="text-sm font-medium text-slate-600">{frequency === 'WEEKLY' && periods === 52 ? 'Weekly payment range' : 'Per payment'}</span>
               <span className="text-sm font-bold text-[#A67C00]">
-                {formatNaira(Math.ceil(Math.ceil(selectedItem.priceNgn * 1.05) / periods))}
+                {paymentRangeText(Math.ceil(selectedItem.priceNgn * 1.05), frequency, periods)}
               </span>
             </div>
             {bank ? (
               <div className="rounded-xl border border-slate-200 p-3 text-xs">
                 <p className="font-bold text-slate-700">First payment to {bank.accountName}</p>
                 <p className="mt-1 text-slate-500">{bank.accountNumber} · {bank.bankName}</p>
-                <p className="mt-2 font-bold text-[#A67C00]">First installment: {formatNaira(Math.ceil(Math.ceil(selectedItem.priceNgn * 1.05) / periods))}</p>
+                <p className="mt-2 font-bold text-[#A67C00]">First installment: {formatNaira(firstInstallmentAmount(Math.ceil(selectedItem.priceNgn * 1.05), frequency, periods))}</p>
               </div>
             ) : <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">Company payment details are unavailable.</p>}
+            <label className="block text-xs font-semibold text-slate-700">Delivery recipient name<input required minLength={2} maxLength={150} value={planDeliveryName} onChange={(event) => setPlanDeliveryName(event.target.value)} className="form-control mt-2" /></label>
+            <label className="block text-xs font-semibold text-slate-700">Delivery phone number<input required type="tel" minLength={7} maxLength={30} value={planDeliveryPhone} onChange={(event) => setPlanDeliveryPhone(event.target.value)} className="form-control mt-2" /></label>
+            <label className="block text-xs font-semibold text-slate-700">Delivery address<textarea required minLength={5} maxLength={500} value={planDeliveryAddress} onChange={(event) => setPlanDeliveryAddress(event.target.value)} rows={3} className="form-control mt-2" /></label>
             <label className="block text-xs font-semibold text-slate-700">Sender name<input required minLength={2} maxLength={100} value={planSenderName} onChange={(event) => setPlanSenderName(event.target.value)} className="form-control mt-2" /></label>
             <label className="block text-xs font-semibold text-slate-700">Transaction reference<input required minLength={2} maxLength={100} value={planPaymentReference} onChange={(event) => setPlanPaymentReference(event.target.value)} className="form-control mt-2" /></label>
             <label className="block text-xs font-semibold text-slate-700">First payment receipt<ReceiptInput file={planRequestReceipt} onFile={setPlanRequestReceipt} className="mt-2" /></label>
+            {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
             <button disabled={busy || !planRequestReceipt || !bank} className="primary-button w-full">
               {busy ? 'Submitting…' : 'Submit plan request'} <ArrowRight size={16} />
             </button>
           </form>
+        </Modal>
+      )}
+
+      {planRequestSuccess && (
+        <Modal title="Plan request submitted" onClose={() => setPlanRequestSuccess('')}>
+          <p role="status" className="text-sm leading-6 text-slate-600">{planRequestSuccess}</p>
+          <button type="button" onClick={() => setPlanRequestSuccess('')} className="primary-button mt-5 w-full">Close</button>
         </Modal>
       )}
 
@@ -2539,7 +2629,16 @@ export default function Dashboard({
           .filter((entry) => entry.status === 'CONFIRMED')
           .reduce((sum, entry) => sum + entry.amountNgn, 0)
         const remaining = Math.max(0, plan.totalPriceNgn - paidSoFar - pendingTotal)
-        const maxUnits = Math.max(1, Math.min(Math.floor(remaining / unit), plan.totalPeriods - plan.periodsPaid))
+        const isFiftyTwoWeekPlan = plan.frequency === 'WEEKLY' && plan.totalPeriods === 52
+        const pendingPeriods = isFiftyTwoWeekPlan && pendingTotal > 0
+          ? countFiftyTwoWeekPayments(plan.totalPriceNgn, plan.periodsPaid, pendingTotal)
+          : 0
+        const maxUnits = isFiftyTwoWeekPlan
+          ? Math.max(0, plan.totalPeriods - plan.periodsPaid - (pendingPeriods ?? 0))
+          : Math.max(1, Math.min(Math.floor(remaining / unit), plan.totalPeriods - plan.periodsPaid))
+        const maxAheadAmount = isFiftyTwoWeekPlan
+          ? fiftyTwoWeekPaymentSum(plan.totalPriceNgn, plan.periodsPaid + (pendingPeriods ?? 0), maxUnits)
+          : maxUnits * unit
         const history = [...plan.remittances].sort((a, b) => safeDate(b.createdAt).getTime() - safeDate(a.createdAt).getTime())
         const itemBrand = plan.item?.brand ?? 'Fair Buy'
         const itemModel = plan.item?.model ?? 'installment plan'
@@ -2608,7 +2707,7 @@ export default function Dashboard({
             <div className="mt-4 rounded-xl border border-slate-200 px-4 py-3 text-xs">
               <p className="font-bold text-slate-700">Payment schedule</p>
               <p className="mt-1 text-slate-500">
-                {plan.totalPeriods} {frequencyLabel[plan.frequency]} payments of {formatNaira(unit)} · {plan.periodsPaid} of {plan.totalPeriods} paid
+                {plan.totalPeriods} {frequencyLabel[plan.frequency]} payments of {paymentRangeText(plan.totalPriceNgn, plan.frequency, plan.totalPeriods)} · {plan.periodsPaid} of {plan.totalPeriods} paid
               </p>
             </div>
             {plan.status === 'ACTIVE' && (
@@ -2625,7 +2724,7 @@ export default function Dashboard({
             )}
             {plan.status === 'ACTIVE' && maxUnits > 1 && (
               <p className="mt-2 text-center text-[10px] text-slate-400">
-                You can pay up to {maxUnits} payments ahead ({formatNaira(maxUnits * unit)}).
+                You can pay up to {maxUnits} payments ahead ({formatNaira(maxAheadAmount)}).
               </p>
             )}
             {plan.status === 'COMPLETED' && (() => {
@@ -3042,10 +3141,9 @@ function InstallmentCard({ plan, claimStatus, onRemit, onOpen }: { plan: Install
   const pending = plan.remittances
     .filter((entry) => entry.status === 'PENDING')
     .reduce((sum, entry) => sum + entry.amountNgn, 0)
-  const nextPayment = Math.min(
-    plan.amountPerPeriodNgn,
-    plan.totalPriceNgn - plan.amountRemittedNgn - pending,
-  )
+  const nextPayment = plan.frequency === 'WEEKLY' && plan.totalPeriods === 52
+    ? fiftyTwoWeekPaymentAmount(plan.totalPriceNgn, plan.periodsPaid)
+    : Math.min(plan.amountPerPeriodNgn, plan.totalPriceNgn - plan.amountRemittedNgn - pending)
   return (
     <article
       onClick={onOpen}
@@ -3193,8 +3291,8 @@ function Modal({
   children: ReactNode
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]">
-      <section role="dialog" aria-modal="true" className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl sm:p-7">
+    <div onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]">
+      <section onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl sm:p-7">
         <div className="mb-5 flex items-center justify-between gap-4">
           <h2 className="text-lg font-semibold tracking-tight text-slate-950">{title}</h2>
           <button onClick={onClose} aria-label="Close dialog" className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800">
