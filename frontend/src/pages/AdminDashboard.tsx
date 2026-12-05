@@ -296,8 +296,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
             api<{ requests: AdminWithdrawal[] }>('/admin/withdrawals', token).catch(() => null),
             api<{ requests: AdminPlanRequest[] }>('/admin/plan-requests', token).catch(() => null),
             api<{ payments: { payment: TokenPayment; fullName: string; email: string }[] }>('/admin/token-purchases', token).catch(() => null),
-            api<{ users: AdminUser[] }>('/admin/users', token),
-            api<{ items: CatalogItem[] }>('/catalog'),
+            api<{ users: AdminUser[] }>('/admin/users', token, { cache: 'no-store' }),
+            api<{ items: CatalogItem[] }>('/catalog', undefined, { cache: 'no-store' }),
             api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token).catch(() => null),
             api<{ terms: string; bank: BankDetails | null }>('/admin/settings', token).catch(() => null),
             api<{ claims: AdminItemClaimRow[] }>('/admin/item-claims', token).catch(() => null),
@@ -1186,7 +1186,13 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                         <InfoField label="Total plan balance" value={formatNaira(entry.request.totalPriceNgn)} />
                         <InfoField label="First payment" value={formatNaira(entry.request.amountPerPeriodNgn)} />
                         <InfoField label="Reference" value={entry.request.paymentReference} />
+                        <InfoField label="Delivery recipient" value={entry.request.deliveryName || 'Not provided'} />
+                        <InfoField label="Delivery phone" value={entry.request.deliveryPhone || 'Not provided'} />
                       </div>
+                      <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+                        <span className="font-semibold text-slate-500">Delivery address: </span>
+                        {entry.request.deliveryAddress || 'Not provided'}
+                      </p>
                       <div className="mt-4 flex items-center justify-between gap-3">
                         <AuthenticatedImage path={entry.request.receiptUrl} token={token} alt={`Plan payment receipt from ${entry.fullName}`} className="h-20 w-28 rounded-lg border border-slate-100 bg-slate-50 object-contain" />
                         <button type="button" onClick={() => setSelectedPlanRequest(entry)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50">Review receipt</button>
@@ -1847,6 +1853,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                   { label: 'First installment paid', value: formatNaira(selectedPlanRequest.request.amountPerPeriodNgn) },
                   { label: 'Sender', value: selectedPlanRequest.request.senderName },
                   { label: 'Reference', value: selectedPlanRequest.request.paymentReference },
+                  { label: 'Delivery recipient', value: selectedPlanRequest.request.deliveryName || 'Not provided' },
+                  { label: 'Delivery phone', value: selectedPlanRequest.request.deliveryPhone || 'Not provided' },
+                  { label: 'Delivery address', value: selectedPlanRequest.request.deliveryAddress || 'Not provided' },
                   { label: 'Agent code', value: selectedPlanRequest.agentMarketerCode ?? '0000' },
                   { label: 'Submitted', value: formatDate(selectedPlanRequest.request.createdAt) },
                 ]}

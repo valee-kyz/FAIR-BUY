@@ -236,12 +236,15 @@ export const planRequests = sqliteTable(
     catalogItemId: text('catalog_item_id')
       .notNull()
       .references(() => catalogItems.id),
-    frequency: text('frequency', { enum: ['WEEKLY', 'MONTHLY'] }).notNull(),
+    frequency: text('frequency', { enum: ['DAILY', 'WEEKLY', 'MONTHLY'] }).notNull(),
     totalPriceNgn: integer('total_price_ngn').notNull(),
     totalPeriods: integer('total_periods').notNull(),
     amountPerPeriodNgn: integer('amount_per_period_ngn').notNull(),
     senderName: text('sender_name').notNull(),
     paymentReference: text('payment_reference').notNull(),
+    deliveryName: text('delivery_name').notNull().default(''),
+    deliveryPhone: text('delivery_phone').notNull().default(''),
+    deliveryAddress: text('delivery_address').notNull().default(''),
     receiptUrl: text('receipt_url').notNull(),
     status: text('status', { enum: ['PENDING', 'APPROVED', 'REJECTED'] })
       .notNull()
@@ -270,7 +273,7 @@ export const installmentPlans = sqliteTable(
     catalogItemId: text('catalog_item_id')
       .notNull()
       .references(() => catalogItems.id),
-    frequency: text('frequency', { enum: ['WEEKLY', 'MONTHLY'] }).notNull(),
+    frequency: text('frequency', { enum: ['DAILY', 'WEEKLY', 'MONTHLY'] }).notNull(),
     totalPriceNgn: integer('total_price_ngn').notNull(),
     totalPeriods: integer('total_periods').notNull(),
     amountPerPeriodNgn: real('amount_per_period_ngn').notNull(),

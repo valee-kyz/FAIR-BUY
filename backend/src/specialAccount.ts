@@ -23,9 +23,3 @@ export function calculateInstallmentCredit(amountNgn: number): number {
 export function calculateAgentPlanCommission(planAmountNgn: number): number {
   return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
 }
-
-// Rewards anchor to the pure item amount, never the 5% plan surcharge. Pass any
-// surcharged total or payment and get back its base item portion (pro-rata).
-export function baseItemAmount(surchargedNgn: number): number {
-  return Math.round((surchargedNgn / 1.05) * 100) / 100
-}

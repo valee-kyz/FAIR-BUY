@@ -147,6 +147,9 @@ CREATE TABLE IF NOT EXISTS plan_requests (
   amount_per_period_ngn integer NOT NULL,
   sender_name text NOT NULL,
   payment_reference text NOT NULL,
+  delivery_name text NOT NULL DEFAULT '',
+  delivery_phone text NOT NULL DEFAULT '',
+  delivery_address text NOT NULL DEFAULT '',
   receipt_url text NOT NULL,
   status text NOT NULL DEFAULT 'PENDING',
   reviewed_by_admin_id text REFERENCES users(id) ON DELETE SET NULL,
@@ -228,5 +231,19 @@ CREATE TABLE IF NOT EXISTS withdrawal_requests (
 CREATE INDEX IF NOT EXISTS withdrawal_requests_user_id_idx ON withdrawal_requests (user_id);
 CREATE INDEX IF NOT EXISTS withdrawal_requests_status_idx ON withdrawal_requests (status);
 `)
+
+const planRequestColumns = new Set(
+  (sqlite.prepare('PRAGMA table_info(plan_requests)').all() as { name: string }[])
+    .map(({ name }) => name),
+)
+for (const [column, definition] of [
+  ['delivery_name', "text NOT NULL DEFAULT ''"],
+  ['delivery_phone', "text NOT NULL DEFAULT ''"],
+  ['delivery_address', "text NOT NULL DEFAULT ''"],
+] as const) {
+  if (!planRequestColumns.has(column)) {
+    sqlite.exec(`ALTER TABLE plan_requests ADD COLUMN ${column} ${definition}`)
+  }
+}
 
 export const db = drizzle(sqlite, { schema })

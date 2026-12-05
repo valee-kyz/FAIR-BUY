@@ -141,6 +141,9 @@ export interface PlanRequest {
   amountPerPeriodNgn: number
   senderName: string
   paymentReference: string
+  deliveryName: string
+  deliveryPhone: string
+  deliveryAddress: string
   receiptUrl: string
   status: 'PENDING' | 'APPROVED' | 'REJECTED'
   reviewedAt: string | null

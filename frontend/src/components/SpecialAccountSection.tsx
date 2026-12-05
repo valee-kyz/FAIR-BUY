@@ -28,21 +28,26 @@ export default function SpecialAccountSection({ token }: { token: string }) {
   const sharedBalanceNgn = account?.balanceNgn ?? 0
 
   async function loadAccount() {
-    const data = await api<AccountData>('/special-account', token)
+    const data = await api<AccountData>('/special-account', token, { cache: 'no-store' })
     setAccount(data)
   }
 
   useEffect(() => {
     let active = true
-    api<AccountData>('/special-account', token)
-      .then((data) => {
-        if (active) setAccount(data)
-      })
-      .catch((issue: unknown) => {
-        if (active) setError(issue instanceof Error ? issue.message : 'Special Account could not be loaded.')
-      })
+    const refreshAccount = () => {
+      api<AccountData>('/special-account', token, { cache: 'no-store' })
+        .then((data) => {
+          if (active) setAccount(data)
+        })
+        .catch((issue: unknown) => {
+          if (active) setError(issue instanceof Error ? issue.message : 'Special Account could not be loaded.')
+        })
+    }
+    refreshAccount()
+    window.addEventListener('focus', refreshAccount)
     return () => {
       active = false
+      window.removeEventListener('focus', refreshAccount)
     }
   }, [token])
 

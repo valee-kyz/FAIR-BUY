@@ -81,7 +81,6 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
-const SPECIAL_ACCOUNT_CREDIT_RATE = 0.005
 const AGENT_COMMISSION_RATE = 0.02
 
 const pinLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -91,16 +90,6 @@ function generateSpecialAccountPin(): string {
   const letters = Array.from({ length: 3 }, () => pinLetters[Math.floor(Math.random() * pinLetters.length)])
   const digits = Array.from({ length: 3 }, () => pinDigits[Math.floor(Math.random() * pinDigits.length)])
   return [...letters, ...digits].join('')
-}
-
-function calculateInstallmentCredit(amountNgn: number): number {
-  return Math.round(amountNgn * SPECIAL_ACCOUNT_CREDIT_RATE * 100) / 100
-}
-
-// The Special Account credit anchors to the base goods principal, never the 5% plan
-// surcharge. Pass any surcharged payment and get 0.5% of its goods portion (pro-rata).
-function baseGoodsPortion(surchargedNgn: number): number {
-  return Math.round((surchargedNgn / 1.05) * 100) / 100
 }
 
 function calculateAgentPlanCommission(planAmountNgn: number): number {
@@ -319,6 +308,9 @@ function mapPlanRequest(row: Record<string, unknown>): Record<string, unknown> {
     amountPerPeriodNgn: row.amount_per_period_ngn,
     senderName: row.sender_name,
     paymentReference: row.payment_reference,
+    deliveryName: row.delivery_name ?? '',
+    deliveryPhone: row.delivery_phone ?? '',
+    deliveryAddress: row.delivery_address ?? '',
     receiptUrl: row.receipt_url,
     status: row.status,
     reviewedByAdminId: row.reviewed_by_admin_id,
@@ -1022,12 +1014,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const catalogItemId = String(form.get('catalogItemId') ?? '')
       const frequency = String(form.get('frequency') ?? '')
       const totalPeriods = Number(form.get('totalPeriods') ?? 0)
+      const deliveryName = String(form.get('deliveryName') ?? '').trim()
+      const deliveryPhone = String(form.get('deliveryPhone') ?? '').trim()
+      const deliveryAddress = String(form.get('deliveryAddress') ?? '').trim()
       const validPeriods: Record<string, number[]> = { DAILY: [7, 14, 30, 60], WEEKLY: [3, 6, 12, 24], MONTHLY: [3, 6, 12, 24] }
       if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !(frequency in validPeriods) || !validPeriods[frequency].includes(totalPeriods)) {
         return fail('Choose an item, a schedule, a valid number of payments, and provide payment details.', 400)
       }
       if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {
         return fail('Choose an item, a weekly or monthly schedule, 3, 6, 12, or 24 periods, and provide payment details.', 400)
+      }
+      if (deliveryName.length < 2 || deliveryName.length > 150 || deliveryPhone.length < 7 || deliveryPhone.length > 30 || deliveryAddress.length < 5 || deliveryAddress.length > 500) {
+        return fail('Provide a recipient name, valid phone number, and delivery address.', 400)
       }
       const { data: item } = await db.from('catalog_items').select('*').eq('id', catalogItemId).maybeSingle()
       if (!item || !item.in_stock) return fail('This item is unavailable.', 404)
@@ -1042,6 +1040,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         amount_per_period_ngn: Math.ceil(totalPriceNgn / totalPeriods),
         sender_name: senderName,
         payment_reference: paymentReference,
+        delivery_name: deliveryName,
+        delivery_phone: deliveryPhone,
+        delivery_address: deliveryAddress,
         receipt_url: receiptUrl,
         status: 'PENDING',
         reviewed_by_admin_id: null,
@@ -1878,19 +1879,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
           created_at: reviewedAt,
         })
         if (remittanceError) throw remittanceError
-        const specialAccountCreditNgn = item
-          ? calculateInstallmentCredit(baseGoodsPortion(request.amount_per_period_ngn))
-          : 0
-        if (specialAccountCreditNgn > 0) {
-          const { error: txError } = await db.from('special_account_transactions').insert({
-            id: uuid(),
-            user_id: request.user_id,
-            installment_remittance_id: firstRemittanceId,
-            amount_ngn: specialAccountCreditNgn,
-            created_at: reviewedAt,
-          })
-          if (txError) throw txError
-        }
+        const { error: specialCreditError } = await db.rpc('credit_special_account_remittance', {
+          p_remittance_id: firstRemittanceId,
+        })
+        if (specialCreditError) throw specialCreditError
         if (agent && item && commissionNgn > 0) {
           const { data: agentUser } = await db
             .from('users')
@@ -2201,13 +2193,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!plan || plan.status !== 'ACTIVE') return fail('This installment plan is no longer active.', 409)
       const amountRemittedNgn = plan.amount_remitted_ngn + remittance.amount_ngn
       const periodsPaid = Math.min(plan.total_periods, Math.ceil(amountRemittedNgn / Number(plan.amount_per_period_ngn)))
-      const specialAccountCreditNgn = calculateInstallmentCredit(baseGoodsPortion(remittance.amount_ngn))
-      const { error: confirmError } = await db
+      const { data: confirmedRemittance, error: confirmError } = await db
         .from('installment_remittances')
         .update({ status: 'CONFIRMED' })
         .eq('id', remittance.id)
         .eq('status', 'PENDING')
+        .select('id')
+        .maybeSingle()
       if (confirmError) throw confirmError
+      if (!confirmedRemittance) return fail('This remittance has already been confirmed.', 409)
       const { error: planError } = await db
         .from('installment_plans')
         .update({
@@ -2217,21 +2211,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         })
         .eq('id', plan.id)
       if (planError) throw planError
-      if (specialAccountCreditNgn > 0) {
-        const { data: current } = await db
-          .from('users')
-          .select('special_account_balance_ngn')
-          .eq('id', plan.user_id)
-          .maybeSingle()
-        const { error: txError } = await db.from('special_account_transactions').insert({
-          id: uuid(),
-          user_id: plan.user_id,
-          installment_remittance_id: remittance.id,
-          amount_ngn: specialAccountCreditNgn,
-          created_at: nowIso(),
-        })
-        if (txError) throw txError
-      }
+      const { error: specialCreditError } = await db.rpc('credit_special_account_remittance', {
+        p_remittance_id: remittance.id,
+      })
+      if (specialCreditError) throw specialCreditError
       const { data: profile } = await db
         .from('customer_profiles')
         .select('agent_marketer_code')

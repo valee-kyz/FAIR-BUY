@@ -33,7 +33,6 @@ import {
 } from './db/schema.js'
 import { CUSTOMER_SERVICE_CONTACT } from './db/defaults.js'
 import {
-  baseItemAmount,
   calculateAgentPlanCommission,
   calculateInstallmentCredit,
   generateSpecialAccountPin,
@@ -843,7 +842,7 @@ router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req: Request, 
       status: 'CONFIRMED',
       createdAt: reviewedAt,
     }).run()
-    const specialAccountCreditNgn = calculateInstallmentCredit(baseItemAmount(request.amountPerPeriodNgn))
+    const specialAccountCreditNgn = calculateInstallmentCredit(request.amountPerPeriodNgn)
     if (specialAccountCreditNgn > 0) {
       tx.insert(specialAccountTransactions).values({
         id: randomUUID(),
@@ -908,13 +907,19 @@ router.get('/plan-requests/mine', requireAuth, async (req: Request, res: Respons
 router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt'), async (req: Request, res: Response) => {
   const parsed = z.object({
     catalogItemId: z.uuid(),
-    frequency: z.enum(['WEEKLY', 'MONTHLY']),
+    frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']),
     totalPeriods: z.coerce.number().int().min(3).max(24),
     senderName: z.string().trim().min(2).max(100),
     paymentReference: z.string().trim().min(2).max(100),
+    deliveryName: z.string().trim().min(2).max(150),
+    deliveryPhone: z.string().trim().min(7).max(30),
+    deliveryAddress: z.string().trim().min(5).max(500),
   }).safeParse(req.body)
-  if (!parsed.success || ![3, 6, 12, 24].includes(parsed.data?.totalPeriods ?? 0)) {
-    res.status(400).json({ error: 'Choose an item, a weekly or monthly schedule, 3, 6, 12, or 24 periods, and provide payment details.' })
+  const allowedPeriods = parsed.success
+    ? parsed.data.frequency === 'DAILY' ? [7, 14, 30, 60] : [3, 6, 12, 24]
+    : []
+  if (!parsed.success || !allowedPeriods.includes(parsed.data.totalPeriods)) {
+    res.status(400).json({ error: 'Provide valid payment and delivery details, and choose a valid installment schedule.' })
     return
   }
   if (!req.file) {
@@ -937,6 +942,9 @@ router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt
     amountPerPeriodNgn: Math.ceil(totalPriceNgn / parsed.data.totalPeriods),
     senderName: parsed.data.senderName,
     paymentReference: parsed.data.paymentReference,
+    deliveryName: parsed.data.deliveryName,
+    deliveryPhone: parsed.data.deliveryPhone,
+    deliveryAddress: parsed.data.deliveryAddress,
     receiptUrl: `/api/uploads/${req.file.filename}`,
     status: 'PENDING' as const,
     reviewedByAdminId: null,
@@ -1513,7 +1521,7 @@ router.patch('/admin/remittances/:id', requireAdminAuth, async (req: Request, re
   }
   const amountRemittedNgn = plan.amountRemittedNgn + remittance.amountNgn
   const periodsPaid = Math.min(plan.totalPeriods, Math.ceil(amountRemittedNgn / plan.amountPerPeriodNgn))
-  const specialAccountCreditNgn = calculateInstallmentCredit(baseItemAmount(remittance.amountNgn))
+  const specialAccountCreditNgn = calculateInstallmentCredit(remittance.amountNgn)
   let confirmed = false
   await db.transaction((tx) => {
     const changed = tx.update(installmentRemittances)

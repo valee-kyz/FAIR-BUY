@@ -21,7 +21,7 @@ export default function SpecialAccountAdminSection({
   const [pins, setPins] = useState<SpecialAccountPin[]>([])
   const [targetUserId, setTargetUserId] = useState('')
   const [assignmentDrafts, setAssignmentDrafts] = useState<Record<string, string>>({})
-  const [latestPinId, setLatestPinId] = useState('')
+  const [latestPin, setLatestPin] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [busyPinId, setBusyPinId] = useState('')
   const [deductUserId, setDeductUserId] = useState('')
@@ -74,7 +74,7 @@ export default function SpecialAccountAdminSection({
         method: 'POST',
         body: JSON.stringify({ userId: targetUserId }),
       })
-      setLatestPinId(pin.id)
+      setLatestPin(pin.pin)
       await loadPins()
       setNotice(`PIN ${pin.pin} generated. Copy it now and provide it to the assigned user.`)
     } catch (issue) {
@@ -137,9 +137,10 @@ export default function SpecialAccountAdminSection({
   }
 
   async function copyPin(pin: string) {
+    const fullCode = String(pin)
     try {
-      await navigator.clipboard.writeText(pin)
-      setNotice('PIN copied to clipboard.')
+      await navigator.clipboard.writeText(String(fullCode))
+      setNotice(`PIN ${fullCode} copied to clipboard.`)
       setError('')
     } catch {
       setError('Clipboard access is unavailable. Select and copy the PIN manually.')
@@ -170,15 +171,12 @@ export default function SpecialAccountAdminSection({
             <Plus size={15} /> {busy ? 'Generating…' : 'Generate PIN'}
           </button>
         </div>
-        {latestPinId && pins.find((pin) => pin.id === latestPinId) && (
+        {latestPin && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5D9A8] bg-[#F5EBCC] p-4">
             <p className="text-sm font-semibold text-[#0B2545]">
-              New PIN: <span className="ml-1 font-mono tracking-[.2em]">{pins.find((pin) => pin.id === latestPinId)?.pin}</span>
+              New PIN: <span className="ml-1 font-mono tracking-[.2em]">{latestPin}</span>
             </p>
-            <button type="button" onClick={() => {
-              const pin = pins.find((entry) => entry.id === latestPinId)?.pin
-              if (pin) void copyPin(pin)
-            }} className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#8a6d00]">
+            <button type="button" onClick={() => void copyPin(latestPin)} className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#8a6d00]">
               <Copy size={13} className="mr-1 inline" /> Copy PIN
             </button>
           </div>

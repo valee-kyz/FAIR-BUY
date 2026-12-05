@@ -211,26 +211,15 @@ export default function Dashboard({
   const [tab, setTab] = useState<DashboardTab>('Overview')
   const [category, setCategory] = useState('')
   const [brand, setBrand] = useState('')
+  const [activeFilter, setActiveFilter] = useState<'category' | 'brand'>('category')
   const [activationForm, setActivationForm] = useState(false)
   const [receipt, setReceipt] = useState<File | null>(null)
   const [senderName, setSenderName] = useState('')
   const [reference, setReference] = useState('')
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
   const [selectedSize, setSelectedSize] = useState('')
-  const [cartEntries, setCartEntries] = useState<CartEntry[]>(() => {
-    try {
-      const stored = window.localStorage.getItem('gst_cart_v1')
-      const parsed: unknown = stored ? JSON.parse(stored) : null
-      if (!Array.isArray(parsed)) return []
-      return parsed.filter((entry): entry is CartEntry =>
-        Boolean(entry) && typeof entry === 'object' &&
-        typeof (entry as CartEntry).id === 'string' &&
-        (entry as CartEntry).item != null &&
-        typeof (entry as CartEntry).quantity === 'number')
-    } catch {
-      return []
-    }
-  })
+  const [cartEntries, setCartEntries] = useState<CartEntry[]>([])
+  const [cartOwnerId, setCartOwnerId] = useState<string | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [planRequestReceipt, setPlanRequestReceipt] = useState<File | null>(null)
   const [planSenderName, setPlanSenderName] = useState('')
@@ -262,15 +251,38 @@ export default function Dashboard({
   const [remitTokenRequest, setRemitTokenRequest] = useState(false)
   const [showReferred, setShowReferred] = useState(false)
 
-  const cartCount = cartEntries.reduce((sum, entry) => sum + entry.quantity, 0)
+  const userCartEntries = cartOwnerId === user.id ? cartEntries : []
+  const cartCount = userCartEntries.reduce((sum, entry) => sum + entry.quantity, 0)
 
   useEffect(() => {
+    let storedEntries: CartEntry[] = []
     try {
-      window.localStorage.setItem('gst_cart_v1', JSON.stringify(cartEntries))
+      const stored = window.localStorage.getItem(`fairbuy_cart_${user.id}`)
+      const parsed: unknown = stored ? JSON.parse(stored) : null
+      if (Array.isArray(parsed)) {
+        storedEntries = parsed.filter((entry): entry is CartEntry =>
+          Boolean(entry) && typeof entry === 'object' &&
+          typeof (entry as CartEntry).id === 'string' &&
+          (entry as CartEntry).item != null &&
+          typeof (entry as CartEntry).quantity === 'number')
+      }
+      window.localStorage.removeItem('gst_cart_v1')
+    } catch {
+      storedEntries = []
+    }
+    setCartEntries(storedEntries)
+    setCartOwnerId(user.id)
+    setCartOpen(false)
+  }, [user.id])
+
+  useEffect(() => {
+    if (cartOwnerId !== user.id) return
+    try {
+      window.localStorage.setItem(`fairbuy_cart_${user.id}`, JSON.stringify(cartEntries))
     } catch {
       /* storage unavailable; cart simply stays in memory */
     }
-  }, [cartEntries])
+  }, [cartEntries, cartOwnerId, user.id])
 
   const unreadCount = notifications.filter((item) => !item.readAt).length
 
@@ -295,7 +307,7 @@ export default function Dashboard({
             api<{ user: User; customerProfile: CustomerProfile | null }>('/auth/me', token),
             api<BankDetails>('/settings/activation-bank'),
             api<CustomerServiceContact>('/settings/contact'),
-            api<{ items: CatalogItem[] }>('/catalog'),
+            api<{ items: CatalogItem[] }>('/catalog', undefined, { cache: 'no-store' }),
             api<{ plans: InstallmentPlan[] }>('/installments', token),
             api<{ requests: { request: Omit<PlanRequest, 'item'>; item: CatalogItem }[] }>('/plan-requests/mine', token),
             api<{ plans: TokenPlan[] }>('/tokens/plans', token),
@@ -863,19 +875,20 @@ export default function Dashboard({
     }
     const size = (chosenSize ?? selectedSize ?? '').trim() || item.inchesOrSize
     setCartEntries((current) => {
-      const existing = current.find((entry) => entry.item.id === item.id && entry.selectedSize === size)
+      const ownedEntries = cartOwnerId === user.id ? current : []
+      const existing = ownedEntries.find((entry) => entry.item.id === item.id && entry.selectedSize === size)
       if (existing) {
-        return current.map((entry) =>
+        return ownedEntries.map((entry) =>
           entry.item.id === item.id && entry.selectedSize === size
             ? { ...entry, quantity: Math.min(99, entry.quantity + 1) }
             : entry,
         )
       }
-      return [...current, { id: `${item.id}:${size}`, item, selectedSize: size, quantity: 1 }]
+      return [...ownedEntries, { id: `${item.id}:${size}`, item, selectedSize: size, quantity: 1 }]
     })
+    setCartOwnerId(user.id)
     setSelectedItem(null)
-    setCartOpen(true)
-    playSuccessChime()
+    setNotice(`${item.brand} ${item.model} added to your cart.`)
   }
 
   function changeCartQuantity(entryId: string, delta: number) {
@@ -902,7 +915,9 @@ export default function Dashboard({
     setBusy(true)
     setError('')
     const failures: string[] = []
-    for (const entry of cartEntries) {
+    const remainingEntries: CartEntry[] = []
+    for (const entry of userCartEntries) {
+      let failedUnits = 0
       for (let unit = 0; unit < entry.quantity; unit++) {
         const form = new FormData()
         form.set('catalogItemId', entry.item.id)
@@ -910,17 +925,23 @@ export default function Dashboard({
         form.set('totalPeriods', String(details.periods))
         form.set('senderName', details.senderName)
         form.set('paymentReference', details.paymentReference)
+        form.set('deliveryName', details.deliveryName)
+        form.set('deliveryPhone', details.deliveryPhone)
+        form.set('deliveryAddress', details.deliveryAddress)
         form.set('receipt', details.receipt)
         try {
           const result = await api<{ request: PlanRequest }>('/plan-requests', token, { method: 'POST', body: form })
           setPlanRequests((current) => [result.request, ...current])
         } catch (issue) {
+          failedUnits += 1
           failures.push(`${entry.item.brand} ${entry.item.model}: ${issue instanceof Error ? issue.message : 'could not be submitted'}`)
         }
       }
+      if (failedUnits > 0) remainingEntries.push({ ...entry, quantity: failedUnits })
     }
     setBusy(false)
     if (failures.length) {
+      setCartEntries(remainingEntries)
       setError(`Some items could not be submitted — ${failures.join(' | ')}`)
       return
     }
@@ -1413,9 +1434,10 @@ export default function Dashboard({
                         onClick={() => {
                           setCategory(name)
                           setBrand('')
+                          setActiveFilter('category')
                         }}
                         className={`rounded-2xl px-4 py-3.5 text-left text-xs font-bold transition ${
-                          category === name
+                          activeFilter === 'category' && category === name
                             ? 'bg-neutral-900 text-white shadow-sm'
                             : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'
                         }`}
@@ -1433,9 +1455,9 @@ export default function Dashboard({
                   )}
                   {brands.length > 1 && (
                     <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                      <button onClick={() => setBrand('')} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === '' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>All brands</button>
+                      <button onClick={() => { setBrand(''); setActiveFilter('brand') }} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${activeFilter === 'brand' && brand === '' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>All brands</button>
                       {brands.map((name) => (
-                        <button key={name} onClick={() => setBrand(name)} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${brand === name ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>{name}</button>
+                        <button key={name} onClick={() => { setBrand(name); setActiveFilter('brand') }} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${activeFilter === 'brand' && brand === name ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>{name}</button>
                       ))}
                     </div>
                   )}
@@ -2080,11 +2102,15 @@ export default function Dashboard({
       )}
 
       <CartCheckout
-        open={cartOpen}
-        entries={cartEntries}
+        key={user.id}
+        open={cartOpen && cartOwnerId === user.id}
+        entries={userCartEntries}
         token={token}
         bank={bank}
         busy={busy}
+        initialDeliveryName={user.fullName}
+        initialDeliveryPhone={customerProfile?.phoneNumber ?? ''}
+        initialDeliveryAddress={customerProfile?.residentialAddress ?? ''}
         onClose={() => setCartOpen(false)}
         onChangeQuantity={changeCartQuantity}
         onRemove={removeCartEntry}

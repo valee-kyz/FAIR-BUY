@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Banknote, Minus, Package, Plus, ShoppingCart, Trash2, X } from 'lucide-react'
 import CatalogImage from './CatalogImage'
 import ReceiptInput from './ReceiptInput'
@@ -24,6 +24,9 @@ export interface CartCheckoutDetails {
   periods: number
   senderName: string
   paymentReference: string
+  deliveryName: string
+  deliveryPhone: string
+  deliveryAddress: string
   receipt: File
 }
 
@@ -33,6 +36,9 @@ interface CartCheckoutProps {
   token: string
   bank: BankDetails | null
   busy: boolean
+  initialDeliveryName: string
+  initialDeliveryPhone: string
+  initialDeliveryAddress: string
   onClose: () => void
   onChangeQuantity: (id: string, delta: number) => void
   onRemove: (id: string) => void
@@ -58,6 +64,9 @@ export default function CartCheckout({
   token,
   bank,
   busy,
+  initialDeliveryName,
+  initialDeliveryPhone,
+  initialDeliveryAddress,
   onClose,
   onChangeQuantity,
   onRemove,
@@ -68,8 +77,19 @@ export default function CartCheckout({
   const [periods, setPeriods] = useState(12)
   const [senderName, setSenderName] = useState('')
   const [paymentReference, setPaymentReference] = useState('')
+  const [deliveryName, setDeliveryName] = useState(initialDeliveryName)
+  const [deliveryPhone, setDeliveryPhone] = useState(initialDeliveryPhone)
+  const [deliveryAddress, setDeliveryAddress] = useState(initialDeliveryAddress)
   const [receipt, setReceipt] = useState<File | null>(null)
   const [formError, setFormError] = useState('')
+
+  useEffect(() => {
+    if (initialDeliveryPhone) setDeliveryPhone((current) => current || initialDeliveryPhone)
+  }, [initialDeliveryPhone])
+
+  useEffect(() => {
+    if (initialDeliveryAddress) setDeliveryAddress((current) => current || initialDeliveryAddress)
+  }, [initialDeliveryAddress])
 
   const cartCount = entries.reduce((sum, entry) => sum + entry.quantity, 0)
   const subtotalNgn = entries.reduce((sum, entry) => sum + entry.item.priceNgn * entry.quantity, 0)
@@ -81,6 +101,10 @@ export default function CartCheckout({
 
   function submitCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (deliveryName.trim().length < 2 || deliveryPhone.trim().length < 7 || deliveryAddress.trim().length < 5) {
+      setFormError('Enter a recipient name, valid phone number, and complete delivery address.')
+      return
+    }
     if (!receipt) {
       setFormError('Upload a receipt for the first installment payment.')
       return
@@ -91,7 +115,7 @@ export default function CartCheckout({
       return
     }
     setFormError('')
-    onSubmit({ frequency, periods, senderName, paymentReference, receipt })
+    onSubmit({ frequency, periods, senderName, paymentReference, deliveryName, deliveryPhone, deliveryAddress, receipt })
   }
 
   return (
@@ -115,13 +139,14 @@ export default function CartCheckout({
             {entries.length > 0 && (
               <button
                 type="button"
+                disabled={busy}
                 onClick={onClear}
-                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-500 transition hover:border-rose-200 hover:text-rose-600"
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-500 transition hover:border-rose-200 hover:text-rose-600 disabled:opacity-50"
               >
                 Clear cart
               </button>
             )}
-            <button onClick={onClose} aria-label="Close cart" className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800">
+            <button type="button" onClick={onClose} aria-label="Close cart" className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800">
               <X size={19} />
             </button>
           </div>
@@ -160,9 +185,10 @@ export default function CartCheckout({
                         </div>
                         <button
                           type="button"
+                          disabled={busy}
                           onClick={() => onRemove(entry.id)}
                           aria-label={`Remove ${entry.item.brand} ${entry.item.model} from cart`}
-                          className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                          className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
                         >
                           <Trash2 size={14} />
                         </button>
@@ -172,18 +198,20 @@ export default function CartCheckout({
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
+                            disabled={busy}
                             onClick={() => onChangeQuantity(entry.id, -1)}
                             aria-label="Decrease quantity"
-                            className="grid h-7 w-7 place-items-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50"
+                            className="grid h-7 w-7 place-items-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
                           >
                             <Minus size={12} />
                           </button>
                           <span className="min-w-6 text-center text-sm font-bold text-slate-800">{entry.quantity}</span>
                           <button
                             type="button"
+                            disabled={busy}
                             onClick={() => onChangeQuantity(entry.id, 1)}
                             aria-label="Increase quantity"
-                            className="grid h-7 w-7 place-items-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50"
+                            className="grid h-7 w-7 place-items-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
                           >
                             <Plus size={12} />
                           </button>
@@ -203,6 +231,18 @@ export default function CartCheckout({
 
               <form onSubmit={submitCheckout} className="space-y-4 rounded-2xl border border-slate-100 p-4">
                 <h3 className="text-sm font-bold text-slate-900">Checkout — installment plan</h3>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Delivery recipient name
+                  <input required minLength={2} maxLength={150} value={deliveryName} onChange={(event) => setDeliveryName(event.target.value)} className="form-control mt-2" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Delivery phone number
+                  <input required type="tel" minLength={7} maxLength={30} value={deliveryPhone} onChange={(event) => setDeliveryPhone(event.target.value)} className="form-control mt-2" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Delivery address
+                  <textarea required minLength={5} maxLength={500} value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} rows={3} className="form-control mt-2" />
+                </label>
                 <label className="block text-xs font-semibold text-slate-700">
                   Payment frequency
                   <select
@@ -253,7 +293,7 @@ export default function CartCheckout({
                   <ReceiptInput file={receipt} onFile={setReceipt} className="mt-2" />
                 </label>
                 {formError && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{formError}</p>}
-                <button disabled={busy || !receipt || !bank} className="primary-button w-full">
+                <button type="submit" disabled={busy || !receipt || !bank} className="primary-button w-full">
                   {busy ? 'Submitting…' : 'Submit order for review'} <Plus size={14} />
                 </button>
                 <p className="text-[10px] leading-4 text-slate-400">
