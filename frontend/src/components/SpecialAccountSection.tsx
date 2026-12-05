@@ -106,7 +106,7 @@ export default function SpecialAccountSection({ token }: { token: string }) {
         <div>
           <h2 className="text-base font-semibold text-slate-900">Special Account</h2>
           <p className="mt-1 text-sm leading-6 text-slate-500">
-            One shared Special Account for the whole platform. Every confirmed installment payment adds a 0.5% credit to this single balance. Your access stays unlocked after your first valid code.
+            One shared Special Account for the whole platform. Every confirmed installment payment adds a 0.5% credit on the base product principal paid, excluding the 5% installment markup. Your access stays unlocked after your first valid code.
           </p>
         </div>
       </div>
@@ -165,7 +165,7 @@ export default function SpecialAccountSection({ token }: { token: string }) {
                       {transaction.amountNgn < 0 ? <Banknote size={16} /> : <ArrowDownLeft size={16} />}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-800">{transaction.amountNgn < 0 ? 'Withdrawal (approved)' : 'Installment credit · 0.5%'}</p>
+                      <p className="text-xs font-semibold text-slate-800">{transaction.amountNgn < 0 ? 'Withdrawal (approved)' : 'Installment principal credit · 0.5%'}</p>
                       <p className="mt-1 text-[10px] text-slate-400">{formatDate(transaction.createdAt)}</p>
                     </div>
                     <span className={`text-sm font-bold ${transaction.amountNgn < 0 ? 'text-rose-600' : 'text-[#A67C00]'}`}>

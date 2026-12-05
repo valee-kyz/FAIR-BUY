@@ -92,8 +92,21 @@ function generateSpecialAccountPin(): string {
   return [...letters, ...digits].join('')
 }
 
-function calculateAgentPlanCommission(planAmountNgn: number): number {
-  return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
+function calculateAgentPlanCommission(principalPaidNgn: number): number {
+  return Math.round(principalPaidNgn * AGENT_COMMISSION_RATE)
+}
+
+function principalAmountPaid(
+  paymentAmountNgn: number,
+  baseAmountNgn?: number,
+  totalPayableAmountNgn?: number,
+): number {
+  const principalNgn = baseAmountNgn !== undefined
+    && totalPayableAmountNgn !== undefined
+    && totalPayableAmountNgn > 0
+    ? paymentAmountNgn * (baseAmountNgn / totalPayableAmountNgn)
+    : paymentAmountNgn / 1.05
+  return Math.round(principalNgn * 100) / 100
 }
 
 const canonicalBrands = [
@@ -1845,7 +1858,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const reviewedAt = nowIso()
       const planId = uuid()
       const firstRemittanceId = uuid()
-      const commissionNgn = agent && item ? calculateAgentPlanCommission(request.amount_per_period_ngn) : 0
+      const principalPaidNgn = item
+        ? principalAmountPaid(request.amount_per_period_ngn, item.price_ngn, request.total_price_ngn)
+        : 0
+      const commissionNgn = agent && item ? calculateAgentPlanCommission(principalPaidNgn) : 0
       const { data: claimedRequest, error: updateError } = await db
         .from('plan_requests')
         .update({ status: body.decision, reviewed_by_admin_id: claims.userId, reviewed_at: reviewedAt })
@@ -2215,6 +2231,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
         p_remittance_id: remittance.id,
       })
       if (specialCreditError) throw specialCreditError
+      const { data: item, error: itemError } = await db
+        .from('catalog_items')
+        .select('price_ngn')
+        .eq('id', plan.catalog_item_id)
+        .maybeSingle()
+      if (itemError) throw itemError
+      const principalPaidNgn = principalAmountPaid(
+        remittance.amount_ngn,
+        item?.price_ngn,
+        plan.total_price_ngn,
+      )
       const { data: profile } = await db
         .from('customer_profiles')
         .select('agent_marketer_code')
@@ -2228,7 +2255,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .eq('role', 'AGENT')
           .maybeSingle()
         if (agent) {
-          const agentCommissionNgn = calculateAgentPlanCommission(remittance.amount_ngn)
+          const agentCommissionNgn = calculateAgentPlanCommission(principalPaidNgn)
           if (agentCommissionNgn > 0) {
             const { error: commissionError } = await db.from('agent_commissions').insert({
               id: uuid(),

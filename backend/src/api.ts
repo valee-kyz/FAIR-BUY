@@ -36,6 +36,7 @@ import {
   calculateAgentPlanCommission,
   calculateInstallmentCredit,
   generateSpecialAccountPin,
+  principalAmountPaid,
 } from './specialAccount.js'
 
 const router = Router()
@@ -803,7 +804,10 @@ router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req: Request, 
   const reviewedAt = new Date()
   const planId = randomUUID()
   const firstRemittanceId = randomUUID()
-  const commissionNgn = agent ? calculateAgentPlanCommission(item.priceNgn) : 0
+  const principalPaidNgn = item
+    ? principalAmountPaid(request.amountPerPeriodNgn, item.priceNgn, request.totalPriceNgn)
+    : 0
+  const commissionNgn = agent && item ? calculateAgentPlanCommission(principalPaidNgn) : 0
   let updated = false
   await db.transaction((tx) => {
     const changed = tx.update(planRequests)
@@ -842,7 +846,7 @@ router.patch('/admin/plan-requests/:id', requireAdminAuth, async (req: Request, 
       status: 'CONFIRMED',
       createdAt: reviewedAt,
     }).run()
-    const specialAccountCreditNgn = calculateInstallmentCredit(request.amountPerPeriodNgn)
+    const specialAccountCreditNgn = calculateInstallmentCredit(principalPaidNgn)
     if (specialAccountCreditNgn > 0) {
       tx.insert(specialAccountTransactions).values({
         id: randomUUID(),
@@ -1519,9 +1523,15 @@ router.patch('/admin/remittances/:id', requireAdminAuth, async (req: Request, re
     res.status(409).json({ error: 'This installment plan is no longer active.' })
     return
   }
+  const [item] = await db.select().from(catalogItems).where(eq(catalogItems.id, plan.catalogItemId))
   const amountRemittedNgn = plan.amountRemittedNgn + remittance.amountNgn
   const periodsPaid = Math.min(plan.totalPeriods, Math.ceil(amountRemittedNgn / plan.amountPerPeriodNgn))
-  const specialAccountCreditNgn = calculateInstallmentCredit(remittance.amountNgn)
+  const principalPaidNgn = principalAmountPaid(
+    remittance.amountNgn,
+    item?.priceNgn,
+    plan.totalPriceNgn,
+  )
+  const specialAccountCreditNgn = calculateInstallmentCredit(principalPaidNgn)
   let confirmed = false
   await db.transaction((tx) => {
     const changed = tx.update(installmentRemittances)

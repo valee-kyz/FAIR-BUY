@@ -503,7 +503,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       }
       setSelectedPlanRequest(null)
       showNotice(decision === 'APPROVED'
-        ? `Plan funded for ${entry.fullName}; the first remittance credit and 2% plan commission were recorded.`
+        ? `Plan funded for ${entry.fullName}; the first remittance credit and 2% commission on principal paid were recorded.`
         : `Plan request from ${entry.fullName} was rejected.`)
     } catch (issue) {
       showError(issue)

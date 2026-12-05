@@ -16,10 +16,23 @@ export function generateSpecialAccountPin(): string {
   return characters.join('')
 }
 
-export function calculateInstallmentCredit(amountNgn: number): number {
-  return Math.round(amountNgn * SPECIAL_ACCOUNT_CREDIT_RATE * 100) / 100
+export function principalAmountPaid(
+  paymentAmountNgn: number,
+  baseAmountNgn?: number,
+  totalPayableAmountNgn?: number,
+): number {
+  const principalNgn = baseAmountNgn !== undefined
+    && totalPayableAmountNgn !== undefined
+    && totalPayableAmountNgn > 0
+    ? paymentAmountNgn * (baseAmountNgn / totalPayableAmountNgn)
+    : paymentAmountNgn / 1.05
+  return Math.round(principalNgn * 100) / 100
 }
 
-export function calculateAgentPlanCommission(planAmountNgn: number): number {
-  return Math.round(planAmountNgn * AGENT_COMMISSION_RATE)
+export function calculateInstallmentCredit(principalPaidNgn: number): number {
+  return Math.round(principalPaidNgn * SPECIAL_ACCOUNT_CREDIT_RATE * 100) / 100
+}
+
+export function calculateAgentPlanCommission(principalPaidNgn: number): number {
+  return Math.round(principalPaidNgn * AGENT_COMMISSION_RATE)
 }
