@@ -293,7 +293,7 @@ export default function CartCheckout({
                   <input required minLength={2} maxLength={100} value={senderName} onChange={(event) => setSenderName(event.target.value)} className="form-control mt-2" />
                 </label>
                 <label className="block text-xs font-semibold text-slate-700">
-                  Transaction reference
+                  Narration
                   <input required minLength={2} maxLength={100} value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} className="form-control mt-2" />
                 </label>
                 <label className="block text-xs font-semibold text-slate-700">

@@ -523,7 +523,7 @@ router.post('/activations/submit', requireAuth, receiptUpload.single('receipt'),
     paymentReference: z.string().trim().min(3).max(100),
   }).safeParse(req.body)
   if (!parsed.success || !req.file) {
-    res.status(400).json({ error: 'Enter the sender name and transaction reference, and attach a receipt image.' })
+    res.status(400).json({ error: 'Enter the sender name and narration, and attach a receipt image.' })
     return
   }
   const [user] = await db.select().from(users).where(eq(users.id, req.auth!.userId))
@@ -577,7 +577,7 @@ router.post('/monthly-payments/submit', requireAuth, receiptUpload.single('recei
     paymentReference: z.string().trim().min(3).max(100),
   }).safeParse(req.body)
   if (!parsed.success || !req.file) {
-    res.status(400).json({ error: 'Enter the sender name and transaction reference, and attach a receipt image.' })
+    res.status(400).json({ error: 'Enter the sender name and narration, and attach a receipt image.' })
     return
   }
   const [user] = await db.select().from(users).where(eq(users.id, req.auth!.userId))

@@ -2133,7 +2133,7 @@ export default function Dashboard({
               <form onSubmit={submitMonthlyPayment} className="space-y-4">
                 {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
                 <label className="block text-xs font-semibold text-slate-700">Sender name<input required minLength={2} maxLength={100} value={monthlySenderName} onChange={(event) => setMonthlySenderName(event.target.value)} className="form-control mt-2" /></label>
-                <label className="block text-xs font-semibold text-slate-700">Transaction reference<input required minLength={3} maxLength={100} value={monthlyReference} onChange={(event) => setMonthlyReference(event.target.value)} className="form-control mt-2" /></label>
+                <label className="block text-xs font-semibold text-slate-700">Narration<input required minLength={3} maxLength={100} value={monthlyReference} onChange={(event) => setMonthlyReference(event.target.value)} className="form-control mt-2" /></label>
                 <label className="block text-xs font-semibold text-slate-700">Payment receipt<ReceiptInput file={monthlyReceipt} onFile={setMonthlyReceipt} className="mt-2" /></label>
                 <button disabled={busy || !monthlyReceipt || !bank} className="primary-button w-full">{busy ? 'Submitting…' : 'Submit receipt for review'} <ArrowRight size={16} /></button>
               </form>
@@ -2305,7 +2305,7 @@ export default function Dashboard({
             <label className="block text-xs font-semibold text-slate-700">Delivery phone number<input required type="tel" minLength={7} maxLength={30} value={planDeliveryPhone} onChange={(event) => setPlanDeliveryPhone(event.target.value)} className="form-control mt-2" /></label>
             <label className="block text-xs font-semibold text-slate-700">Delivery address<textarea required minLength={5} maxLength={500} value={planDeliveryAddress} onChange={(event) => setPlanDeliveryAddress(event.target.value)} rows={3} className="form-control mt-2" /></label>
             <label className="block text-xs font-semibold text-slate-700">Sender name<input required minLength={2} maxLength={100} value={planSenderName} onChange={(event) => setPlanSenderName(event.target.value)} className="form-control mt-2" /></label>
-            <label className="block text-xs font-semibold text-slate-700">Transaction reference<input required minLength={2} maxLength={100} value={planPaymentReference} onChange={(event) => setPlanPaymentReference(event.target.value)} className="form-control mt-2" /></label>
+            <label className="block text-xs font-semibold text-slate-700">Narration<input required minLength={2} maxLength={100} value={planPaymentReference} onChange={(event) => setPlanPaymentReference(event.target.value)} className="form-control mt-2" /></label>
             <label className="block text-xs font-semibold text-slate-700">First payment receipt<ReceiptInput file={planRequestReceipt} onFile={setPlanRequestReceipt} className="mt-2" /></label>
             {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
             <button disabled={busy || !planRequestReceipt || !bank} className="primary-button w-full">
@@ -2397,7 +2397,7 @@ export default function Dashboard({
               <input required minLength={2} maxLength={100} value={tokenSenderName} onChange={(event) => setTokenSenderName(event.target.value)} className="form-control mt-2" />
             </label>
             <label className="block text-xs font-semibold text-slate-700">
-              Transaction reference
+              Narration
               <input required minLength={2} maxLength={100} value={tokenReference} onChange={(event) => setTokenReference(event.target.value)} className="form-control mt-2" />
             </label>
             <label className="block text-xs font-semibold text-slate-700">
@@ -3004,7 +3004,7 @@ function ActivationCard({
                 <input required minLength={2} value={senderName} onChange={(event) => setSenderName(event.target.value)} className="form-control mt-2" placeholder="Name on the transfer" />
               </label>
               <label className="block text-sm font-semibold text-slate-700">
-                Transaction reference
+                Narration
                 <input required minLength={3} value={reference} onChange={(event) => setReference(event.target.value)} className="form-control mt-2" placeholder="Payment reference" />
               </label>
               <label className="block text-sm font-semibold text-slate-700 sm:col-span-2">

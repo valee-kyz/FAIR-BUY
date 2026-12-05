@@ -926,7 +926,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const senderName = String(form.get('senderName') ?? '').trim()
       const paymentReference = String(form.get('paymentReference') ?? '').trim()
       if (!(file instanceof File) || file.size === 0) {
-        return fail('Enter the sender name and transaction reference, and attach a receipt image.', 400)
+        return fail('Enter the sender name and narration, and attach a receipt image.', 400)
       }
       if (file.size > 5 * 1024 * 1024) {
         return fail('Uploaded images must be 5 MB or smaller.', 400)
@@ -954,7 +954,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       if (path === '/activations/submit') {
         if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 3) {
-          return fail('Enter the sender name and transaction reference, and attach a receipt image.', 400)
+          return fail('Enter the sender name and narration, and attach a receipt image.', 400)
         }
         if (user.activation_status === 'APPROVED') return fail('Your account is already active.', 409)
         if (user.activation_status === 'PENDING_APPROVAL') return fail('Your activation receipt is already awaiting review.', 409)
@@ -982,7 +982,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       if (path === '/monthly-payments/submit') {
         if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 3) {
-          return fail('Enter the sender name and transaction reference, and attach a receipt image.', 400)
+          return fail('Enter the sender name and narration, and attach a receipt image.', 400)
         }
         if (user.activation_status !== 'APPROVED') {
           return fail('Activate your account before submitting a monthly payment.', 403)
