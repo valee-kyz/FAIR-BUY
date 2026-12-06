@@ -77,6 +77,11 @@ interface TokenPlan {
   amountNgn: number
 }
 
+function matchesCatalogSearch(item: CatalogItem, query: string): boolean {
+  return [item.brand, item.model, item.category, item.description ?? '', item.specs]
+    .some((value) => value.toLowerCase().includes(query))
+}
+
 interface TokenTransaction {
   id: string
   planName: string
@@ -164,6 +169,7 @@ const frequencyLabel: Record<PaymentFrequency, string> = {
 
 const TOKEN_ACTIVITY_PAGE_SIZE = 4
 const INSTALLMENT_PAGE_SIZE = 2
+const PRODUCT_PAGE_SIZE = 12
 
 const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
@@ -245,6 +251,8 @@ export default function Dashboard({
   const [shopSearch, setShopSearch] = useState('')
   const [activityPage, setActivityPage] = useState(1)
   const [installmentPage, setInstallmentPage] = useState(1)
+  const [productPage, setProductPage] = useState(1)
+  const productGridRef = useRef<HTMLDivElement>(null)
   const [showTop, setShowTop] = useState(false)
   const [tab, setTab] = useState<DashboardTab>('Overview')
   const [category, setCategory] = useState('')
@@ -252,7 +260,6 @@ export default function Dashboard({
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false)
   const categoryDropdownRef = useRef<HTMLDivElement>(null)
   const [brand, setBrand] = useState('')
-  const [activeFilter, setActiveFilter] = useState<'category' | 'brand'>('category')
   const [activationForm, setActivationForm] = useState(false)
   const [receipt, setReceipt] = useState<File | null>(null)
   const [senderName, setSenderName] = useState('')
@@ -418,6 +425,10 @@ export default function Dashboard({
     }
   }, [categoryDropdownOpen])
 
+  useEffect(() => {
+    setProductPage(1)
+  }, [category, brand, categorySearch, shopSearch, submittedSearch, tab])
+
   const activationStatus = user.activationStatus
   useEffect(() => {
     if (activationStatus === 'APPROVED') return
@@ -474,36 +485,50 @@ export default function Dashboard({
     [items, category, brand],
   )
   const brands = useMemo(
-    () => [...new Set(items
-      .filter((item) => !category || item.category.trim().toLowerCase() === category.toLowerCase())
-      .map((item) => item.brand))],
-    [items, category],
+    () => {
+      const query = categorySearch.trim().toLowerCase()
+      return [...new Set(items
+        .filter((item) => query
+          ? matchesCatalogSearch(item, query)
+          : !category || item.category.trim().toLowerCase() === category.toLowerCase())
+        .map((item) => item.brand))]
+    },
+    [items, category, categorySearch],
   )
   const availableWithdrawalItems = items.filter((item) => item.inStock)
   const marketItems = useMemo(() => {
     const categoryQuery = categorySearch.trim().toLowerCase()
     const liveQuery = shopSearch.trim().toLowerCase()
     let results = categoryQuery
-      ? items.filter((item) =>
-        [item.brand, item.model, item.category, item.specs]
-          .some((value) => value.toLowerCase().includes(categoryQuery)),
-      )
+      ? items.filter((item) => matchesCatalogSearch(item, categoryQuery))
       : visibleItems
+    if (categoryQuery && brand) results = results.filter((item) => item.brand === brand)
     if (liveQuery) {
       const query = (submittedSearch || liveQuery).toLowerCase()
-      results = results.filter((item) =>
-        [item.brand, item.model, item.category, item.specs]
-          .some((value) => value.toLowerCase().includes(query)),
-      )
+      results = results.filter((item) => matchesCatalogSearch(item, query))
     }
     return results
   }, [items, visibleItems, categorySearch, shopSearch, submittedSearch])
+  const productItems = tab === 'Shop' || categorySearch.trim()
+    ? marketItems
+    : visibleItems.slice(0, 3)
+  const productPageCount = Math.max(1, Math.ceil(productItems.length / PRODUCT_PAGE_SIZE))
+  const currentProductPage = Math.min(productPage, productPageCount)
+  const paginatedProductItems = productItems.slice(
+    (currentProductPage - 1) * PRODUCT_PAGE_SIZE,
+    currentProductPage * PRODUCT_PAGE_SIZE,
+  )
   function selectCategory(nextCategory: string) {
     setCategory(nextCategory)
     setBrand('')
-    setActiveFilter('category')
     setCategorySearch('')
     setCategoryDropdownOpen(false)
+  }
+  function changeProductPage(nextPage: number) {
+    setProductPage(nextPage)
+    window.requestAnimationFrame(() => {
+      productGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
   }
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE')
   const installmentRows = tab === 'Overview' ? activePlans : plans
@@ -1543,7 +1568,7 @@ export default function Dashboard({
                       </button>
                     </div>
                   )}
-                  <div className="mb-4 grid min-w-0 gap-3 md:grid-cols-[minmax(220px,0.9fr)_minmax(0,1.1fr)] md:items-start">
+                  <div className="mb-4 grid min-w-0 grid-cols-2 gap-2.5 md:grid-cols-[minmax(220px,0.9fr)_minmax(0,1.1fr)] md:items-start">
                     <div className="relative min-w-0" ref={categoryDropdownRef}>
                       <button
                         type="button"
@@ -1564,7 +1589,7 @@ export default function Dashboard({
                           <div className="mb-2 flex min-w-0 items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2">
                             <Search size={14} className="shrink-0 text-neutral-400" />
                             <input
-                              type="search"
+                              type="text"
                               value={categorySearch}
                               onChange={(event) => setCategorySearch(event.target.value)}
                               placeholder="Search categories or products"
@@ -1607,7 +1632,20 @@ export default function Dashboard({
                         </div>
                       )}
                     </div>
-                    <div role="group" aria-label="Popular category filters" className="flex min-w-0 items-center gap-2 overflow-x-auto pb-1">
+                    <label className="relative block min-w-0">
+                      <span className="sr-only">Filter by brand</span>
+                      <select
+                        value={brand}
+                        onChange={(event) => setBrand(event.target.value)}
+                        aria-label="Filter by brand"
+                        className="h-full min-h-[52px] w-full min-w-0 appearance-none truncate rounded-xl border border-neutral-200 bg-white px-3 pr-8 text-xs font-semibold text-neutral-700 shadow-sm outline-none transition focus:border-neutral-400 sm:text-sm"
+                      >
+                        <option value="">All brands</option>
+                        {brands.map((name) => <option key={name} value={name}>{name}</option>)}
+                      </select>
+                      <ChevronDown size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500" />
+                    </label>
+                    <div role="group" aria-label="Popular category filters" className="col-span-2 flex min-w-0 items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       <button
                         type="button"
                         onClick={() => selectCategory('')}
@@ -1627,16 +1665,9 @@ export default function Dashboard({
                       ))}
                     </div>
                   </div>
-                  {brands.length > 1 && (
-                    <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                      <button onClick={() => { setBrand(''); setActiveFilter('brand') }} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${activeFilter === 'brand' && brand === '' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>All brands</button>
-                      {brands.map((name) => (
-                        <button key={name} onClick={() => { setBrand(name); setActiveFilter('brand') }} className={`rounded-2xl px-4 py-3 text-left text-xs font-bold transition ${activeFilter === 'brand' && brand === name ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-white hover:shadow-md'}`}>{name}</button>
-                      ))}
-                    </div>
-                  )}
-                  <div className="grid grid-cols-2 gap-2.5 px-2.5 sm:grid-cols-3 xl:grid-cols-4">
-                    {(tab === 'Shop' || categorySearch.trim() ? marketItems : visibleItems.slice(0, 3)).map((item) => (
+                  <div ref={productGridRef} className="scroll-mt-24">
+                    <div className="grid grid-cols-2 gap-2.5 px-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                    {paginatedProductItems.map((item) => (
                       <MarketCard
                         key={item.id}
                         item={item}
@@ -1655,8 +1686,9 @@ export default function Dashboard({
                         }}
                       />
                     ))}
+                    </div>
                   </div>
-                  {(tab === 'Shop' || categorySearch.trim()) && marketItems.length === 0 && (
+                  {tab === 'Overview' && categorySearch.trim() && productItems.length === 0 && (
                     <p className="px-3 py-8 text-center text-sm text-neutral-500">No products match your search.</p>
                   )}
                   {tab === 'Shop' && !marketItems.length && (
@@ -1684,6 +1716,27 @@ export default function Dashboard({
                           Clear search
                         </button>
                       )}
+                    </div>
+                  )}
+                  {productItems.length > PRODUCT_PAGE_SIZE && (
+                    <div className="mt-5 flex items-center justify-between gap-3 px-2.5">
+                      <button
+                        type="button"
+                        disabled={currentProductPage <= 1}
+                        onClick={() => changeProductPage(currentProductPage - 1)}
+                        className="rounded-full border border-neutral-200 px-4 py-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Previous
+                      </button>
+                      <span aria-live="polite" className="text-xs font-medium text-neutral-500">Page {currentProductPage} of {productPageCount}</span>
+                      <button
+                        type="button"
+                        disabled={currentProductPage >= productPageCount}
+                        onClick={() => changeProductPage(currentProductPage + 1)}
+                        className="rounded-full border border-neutral-200 px-4 py-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Next
+                      </button>
                     </div>
                   )}
                 </section>

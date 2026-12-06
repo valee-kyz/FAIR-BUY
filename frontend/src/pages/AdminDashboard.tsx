@@ -257,6 +257,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(blankCatalog)
+  const [catalogSearch, setCatalogSearch] = useState('')
   const [catalogImagePreview, setCatalogImagePreview] = useState('')
   const [catalogImageUploading, setCatalogImageUploading] = useState(false)
   const [catalogImageError, setCatalogImageError] = useState('')
@@ -283,6 +284,19 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [messageError, setMessageError] = useState('')
   const [activityFilter, setActivityFilter] = useState<'ALL' | 'ACTIVE' | 'NON_ACTIVE'>('ALL')
   const [loadTick, setLoadTick] = useState(0)
+
+  const normalizedCatalogSearch = catalogSearch.trim().toLowerCase()
+  const filteredCatalog = normalizedCatalogSearch
+    ? catalog.filter((item) =>
+      [
+        `${item.brand} ${item.model}`,
+        item.brand,
+        item.model,
+        item.category,
+        item.description ?? '',
+      ].some((value) => value.toLowerCase().includes(normalizedCatalogSearch)),
+    )
+    : catalog
 
   useEffect(() => {
     let active = true
@@ -1472,43 +1486,89 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                 </section>
               )}
               <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
-                <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                  <div>
+                <div className="flex min-w-0 flex-col gap-3 border-b border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <div className="min-w-0">
                     <h2 className="text-sm font-semibold text-slate-900">All products</h2>
-                    <p className="mt-1 text-xs text-slate-400">{catalog.length} catalog items</p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      {normalizedCatalogSearch
+                        ? `Showing ${filteredCatalog.length} of ${catalog.length} catalog items`
+                        : `${catalog.length} catalog items`}
+                    </p>
                   </div>
-                  <Package size={18} className="text-slate-400" />
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      setCatalogSearch((current) => current.trim())
+                    }}
+                    className="flex w-full min-w-0 items-center gap-2 sm:max-w-xl"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 focus-within:border-[#C9A227]">
+                      <input
+                        type="text"
+                        value={catalogSearch}
+                        onChange={(event) => setCatalogSearch(event.target.value)}
+                        placeholder="Search product by name, brand, category, or description..."
+                        aria-label="Search catalog products"
+                        className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"
+                      />
+                      {normalizedCatalogSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setCatalogSearch('')}
+                          aria-label="Clear catalog search"
+                          title="Clear"
+                          className="shrink-0 rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                    <button type="submit" className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0B2545] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#12335c]">
+                      <Search size={14} /> Search
+                    </button>
+                  </form>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[780px] text-left">
-                    <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                      <tr><th className="px-5 py-3">S/N</th><th className="px-5 py-3">Product</th><th className="px-5 py-3">Category</th><th className="px-5 py-3">Size</th><th className="px-5 py-3">Price</th><th className="px-5 py-3">Stock</th><th className="px-5 py-3">Actions</th></tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {catalog.map((item, index) => (
-                        <tr key={item.id}>
-                          <td className="px-5 py-4 text-xs font-bold text-slate-500">{index + 1}</td>
-                          <td className="px-5 py-4">
-                            <button type="button" onClick={() => setSelectedCatalogItem(item)} className="flex items-center gap-3 text-left">
-                              <span className="grid h-12 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50">
-                                {item.imageUrl ? <CatalogImage path={item.imageUrl} token={token} alt="" className="h-full w-full object-contain" /> : <Package size={18} className="text-slate-400" />}
-                              </span>
-                              <span>
-                                <span className="block text-xs font-bold text-slate-800">{item.brand} {item.model}</span>
-                                <span className="mt-1 block max-w-xs truncate text-[10px] text-slate-400">{item.specs}</span>
-                              </span>
-                            </button>
-                          </td>
-                          <td className="px-5 py-4 text-xs text-slate-600">{item.category}</td>
-                          <td className="px-5 py-4 text-xs text-slate-600">{item.inchesOrSize}</td>
-                          <td className="px-5 py-4 text-xs font-bold text-slate-800">{formatNaira(item.priceNgn)}</td>
-                          <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${item.inStock ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>{item.inStock ? 'In stock' : 'Unavailable'}</span></td>
-                          <td className="px-5 py-4"><div className="flex gap-2"><button onClick={() => setSelectedCatalogItem(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50">Details</button><button onClick={() => editCatalog(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50">Edit</button><button disabled={busy} onClick={() => void deleteCatalog(item)} aria-label={`Remove ${item.model}`} className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:text-rose-600"><Trash2 size={14} /></button></div></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {!catalog.length && <QuietEmpty text="There are no catalog items yet. Add the first product above." />}
+                  {filteredCatalog.length ? (
+                    <table className="w-full min-w-[780px] text-left">
+                      <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                        <tr><th className="px-5 py-3">S/N</th><th className="px-5 py-3">Product</th><th className="px-5 py-3">Category</th><th className="px-5 py-3">Size</th><th className="px-5 py-3">Price</th><th className="px-5 py-3">Stock</th><th className="px-5 py-3">Actions</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredCatalog.map((item, index) => (
+                          <tr key={item.id}>
+                            <td className="px-5 py-4 text-xs font-bold text-slate-500">{index + 1}</td>
+                            <td className="px-5 py-4">
+                              <button type="button" onClick={() => setSelectedCatalogItem(item)} className="flex items-center gap-3 text-left">
+                                <span className="grid h-12 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50">
+                                  {item.imageUrl ? <CatalogImage path={item.imageUrl} token={token} alt="" className="h-full w-full object-contain" /> : <Package size={18} className="text-slate-400" />}
+                                </span>
+                                <span>
+                                  <span className="block text-xs font-bold text-slate-800">{item.brand} {item.model}</span>
+                                  <span className="mt-1 block max-w-xs truncate text-[10px] text-slate-400">{item.specs}</span>
+                                </span>
+                              </button>
+                            </td>
+                            <td className="px-5 py-4 text-xs text-slate-600">{item.category}</td>
+                            <td className="px-5 py-4 text-xs text-slate-600">{item.inchesOrSize}</td>
+                            <td className="px-5 py-4 text-xs font-bold text-slate-800">{formatNaira(item.priceNgn)}</td>
+                            <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${item.inStock ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>{item.inStock ? 'In stock' : 'Unavailable'}</span></td>
+                            <td className="px-5 py-4"><div className="flex gap-2"><button onClick={() => setSelectedCatalogItem(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50">Details</button><button onClick={() => editCatalog(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50">Edit</button><button disabled={busy} onClick={() => void deleteCatalog(item)} aria-label={`Remove ${item.model}`} className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:text-rose-600"><Trash2 size={14} /></button></div></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : normalizedCatalogSearch ? (
+                    <div className="flex flex-col items-center gap-3 px-5 py-10 text-center">
+                      <Package size={22} className="text-slate-300" />
+                      <p className="text-sm font-medium text-slate-600">No matching products found</p>
+                      <button type="button" onClick={() => setCatalogSearch('')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50">
+                        Reset search
+                      </button>
+                    </div>
+                  ) : (
+                    <QuietEmpty text="There are no catalog items yet. Add the first product above." />
+                  )}
                 </div>
               </section>
             </div>
