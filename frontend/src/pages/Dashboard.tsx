@@ -260,6 +260,7 @@ export default function Dashboard({
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false)
   const categoryDropdownRef = useRef<HTMLDivElement>(null)
   const [brand, setBrand] = useState('')
+  const [showActivationModal, setShowActivationModal] = useState(false)
   const [activationForm, setActivationForm] = useState(false)
   const [receipt, setReceipt] = useState<File | null>(null)
   const [senderName, setSenderName] = useState('')
@@ -602,6 +603,27 @@ export default function Dashboard({
     onUserUpdate(next)
   }
 
+  function requireActivation(): boolean {
+    if (approved) return true
+    setShowActivationModal(true)
+    return false
+  }
+
+  function openTab(nextTab: DashboardTab) {
+    if (
+      !approved &&
+      (nextTab === 'Installments' || nextTab === 'Wallet' || nextTab === 'Special Account' || nextTab === 'Earnings')
+    ) {
+      setShowActivationModal(true)
+      return
+    }
+    setTab(nextTab)
+  }
+
+  useEffect(() => {
+    if (approved) setShowActivationModal(false)
+  }, [approved])
+
   async function fetchNotifications() {
     try {
       const data = await api<{ notifications: AppNotification[] }>('/notifications', token)
@@ -809,6 +831,7 @@ export default function Dashboard({
 
   async function createPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!requireActivation()) return
     if (!selectedItem) return
     if (!planRequestReceipt) {
       setError('Upload a receipt for the first installment payment.')
@@ -1006,6 +1029,7 @@ export default function Dashboard({
   }
 
   function addToCart(item: CatalogItem, chosenSize?: string) {
+    if (!requireActivation()) return
     if (isAgent) {
       setError('Agent and marketer accounts cannot purchase items.')
       return
@@ -1049,6 +1073,7 @@ export default function Dashboard({
   }
 
   async function checkoutCart(details: CartCheckoutDetails) {
+    if (!requireActivation()) return
     if (isAgent) {
       setError('Agent and marketer accounts cannot checkout or buy items.')
       return
@@ -1158,7 +1183,7 @@ export default function Dashboard({
             <button
               key={name}
               onClick={() => {
-                setTab(name)
+                openTab(name)
                 setMobileMenu(false)
                 dismissNotices()
               }}
@@ -1398,24 +1423,6 @@ export default function Dashboard({
 
           </div>
 
-          {user.activationStatus !== 'APPROVED' && (
-            <ActivationCard
-              status={user.activationStatus}
-              bank={bank}
-              isFormOpen={activationForm}
-              setIsFormOpen={setActivationForm}
-              senderName={senderName}
-              setSenderName={setSenderName}
-              reference={reference}
-              setReference={setReference}
-              receipt={receipt}
-              setReceipt={setReceipt}
-              busy={busy}
-              onSubmit={submitActivation}
-              onCopy={copy}
-            />
-          )}
-
           {approved && (
             <>
 
@@ -1515,8 +1522,10 @@ export default function Dashboard({
                   </div>
                 </section>
               )}
+            </>
+          )}
 
-              {(tab === 'Overview' || tab === 'Shop') && (
+          {(tab === 'Overview' || tab === 'Shop') && (
                 <section className="mb-8">
                   {tab === 'Shop' && (
                     <form
@@ -1740,8 +1749,10 @@ export default function Dashboard({
                     </div>
                   )}
                 </section>
-              )}
+          )}
 
+          {approved && (
+            <>
               {(tab === 'Overview' || tab === 'Installments') && (
                 <section className="mb-8">
                   {tab === 'Installments' && planRequests.length > 0 && (
@@ -1785,7 +1796,9 @@ export default function Dashboard({
                           key={plan.id}
                           plan={plan}
                           claimStatus={plan.status === 'COMPLETED' ? itemClaims.find((claim) => claim.planId === plan.id)?.status : undefined}
-                          onRemit={() => setRemittancePlan(plan)}
+                          onRemit={() => {
+                            if (requireActivation()) setRemittancePlan(plan)
+                          }}
                           onOpen={() => setBreakdownPlan(plan)}
                         />
                       ))}
@@ -2261,7 +2274,7 @@ export default function Dashboard({
       <nav aria-label="Quick navigation" className="fixed bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-5 rounded-full border border-slate-200/80 bg-white/90 px-5 py-3 shadow-lg backdrop-blur-md lg:hidden">
         <button onClick={() => setTab('Overview')} className={`text-xs font-bold ${tab === 'Overview' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Home</button>
         <button onClick={() => setTab('Shop')} aria-label="Open catalog" className="grid h-12 w-12 place-items-center rounded-full bg-[#0B2545] text-white shadow-md"><Plus size={22} /></button>
-        <button onClick={() => setTab('Special Account')} className={`text-xs font-bold ${tab === 'Special Account' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Special</button>
+        <button onClick={() => openTab('Special Account')} className={`text-xs font-bold ${tab === 'Special Account' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Special</button>
         <button onClick={() => setTab('Profile')} className={`text-xs font-bold ${tab === 'Profile' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Profile</button>
       </nav>
 
@@ -2307,7 +2320,7 @@ export default function Dashboard({
         <div className="fixed bottom-6 right-4 z-30 flex flex-col items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setTab('Installments')}
+            onClick={() => openTab('Installments')}
             aria-label="View my installment plans"
             className="relative grid h-12 w-12 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-900 shadow-md transition hover:bg-neutral-100"
           >
@@ -2347,6 +2360,26 @@ export default function Dashboard({
         onClear={clearCart}
         onSubmit={(details) => void checkoutCart(details)}
       />
+
+      {showActivationModal && (
+        <Modal title="₦2,000 account activation" onClose={() => setShowActivationModal(false)}>
+          <ActivationCard
+            status={user.activationStatus}
+            bank={bank}
+            isFormOpen={activationForm}
+            setIsFormOpen={setActivationForm}
+            senderName={senderName}
+            setSenderName={setSenderName}
+            reference={reference}
+            setReference={setReference}
+            receipt={receipt}
+            setReceipt={setReceipt}
+            busy={busy}
+            onSubmit={submitActivation}
+            onCopy={copy}
+          />
+        </Modal>
+      )}
 
       {selectedItem && (
         <Modal title="Product details" onClose={closeProductDetails}>
@@ -3126,7 +3159,7 @@ function ActivationCard({
                 {pending ? 'Under review' : 'One-time activation'}
               </span>
               <h2 className="mt-3 text-xl font-semibold tracking-tight text-slate-950">
-                {pending ? 'We’re reviewing your payment' : 'Activate your Fair Buy account'}
+                {pending ? 'Payment submitted — awaiting Admin verification' : 'Activate your Fair Buy account'}
               </h2>
               <p className="mt-2 max-w-lg text-sm leading-6 text-slate-600">
                 {pending
