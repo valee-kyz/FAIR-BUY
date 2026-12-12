@@ -712,6 +712,66 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ token: await createToken({ userId: user.id, role: user.role }), user: mapUser(user) })
     }
 
+    if (path === '/auth/ensure-password-recovery-user' && req.method === 'POST') {
+      const body = await req.json() as { email?: string }
+      const email = (body.email ?? '').trim().toLowerCase()
+      if (!email) return fail('Enter your registered email address.', 400)
+      const { data: user, error: userError } = await db
+        .from('users')
+        .select('id')
+        .eq('email', email)
+        .maybeSingle()
+      if (userError) throw userError
+      if (!user) return fail('No Fair Buy account uses that email address.', 404)
+
+      const authAdmin = adminDb()
+      const { data: authUsers, error: listError } = await authAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 })
+      if (listError) throw listError
+      if (authUsers.users.some((authUser) => authUser.email?.toLowerCase() === email)) {
+        return json({ ok: true })
+      }
+      const { error: createError } = await authAdmin.auth.admin.createUser({
+        email,
+        password: crypto.randomUUID(),
+        email_confirm: true,
+      })
+      if (createError && createError.code !== 'email_exists') {
+        return fail('The password recovery account could not be prepared. Please try again.', 500)
+      }
+      return json({ ok: true })
+    }
+
+    if (path === '/auth/reset-password' && req.method === 'POST') {
+      const accessToken = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
+      if (!accessToken) return fail('The password recovery session is invalid.', 401)
+      const body = await req.json() as { newPassword?: string }
+      const newPassword = body.newPassword ?? ''
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        return fail('Your new password must be between 8 and 128 characters.', 400)
+      }
+      const authAdmin = adminDb()
+      const { data: authData, error: authError } = await authAdmin.auth.getUser(accessToken)
+      if (authError || !authData.user?.email) {
+        return fail('The password recovery session has expired. Request a new link.', 401)
+      }
+      const email = authData.user.email.trim().toLowerCase()
+      const { data: user, error: userError } = await db
+        .from('users')
+        .select('id')
+        .eq('email', email)
+        .maybeSingle()
+      if (userError) throw userError
+      if (!user) return fail('The Fair Buy account could not be found.', 404)
+      const { error: updateError } = await db
+        .from('users')
+        .update({ password_hash: await hash(newPassword, 12) })
+        .eq('id', user.id)
+      if (updateError) {
+        return fail('Your password was updated in authentication but could not be synced. Please try again.', 500)
+      }
+      return json({ ok: true })
+    }
+
     // ---------- everything below requires auth ----------
     const claims = await verifyAuth(req.headers.get('authorization'))
 
@@ -731,6 +791,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/auth/change-password' && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
+      if (claims.role !== 'ADMIN') return fail('Administrator access is required.', 403)
       const body = await req.json() as { currentPassword?: string; newPassword?: string }
       const currentPassword = body.currentPassword ?? ''
       const newPassword = body.newPassword ?? ''
@@ -751,7 +812,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .from('users')
         .update({ password_hash: await hash(newPassword, 12) })
         .eq('id', claims.userId)
-      if (updateError) throw updateError
+      if (updateError) return fail('Your password could not be changed. Please try again.', 500)
       return json({ ok: true })
     }
 

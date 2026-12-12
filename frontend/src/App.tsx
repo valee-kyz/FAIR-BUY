@@ -2,12 +2,17 @@ import { useCallback, useEffect, useState } from 'react'
 import { LogOut } from 'lucide-react'
 import AdminDashboard from './pages/AdminDashboard'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import AuthPage from './pages/AuthPage'
+import AuthPage, { PasswordRecoveryPage } from './pages/AuthPage'
 import Dashboard from './pages/Dashboard'
 import { api } from './lib/api'
 import type { User } from './lib/types'
 
 const TOKEN_KEY = 'gst_access_token'
+
+function readRecoveryToken(): string {
+  const params = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+  return params.get('type') === 'recovery' ? params.get('access_token') ?? '' : ''
+}
 
 function readStoredToken(): string {
   try {
@@ -23,6 +28,7 @@ export default function App() {
   const [loading, setLoading] = useState(Boolean(readStoredToken()))
   const [path, setPath] = useState(window.location.pathname)
   const [showExitPrompt, setShowExitPrompt] = useState(false)
+  const [recoveryToken, setRecoveryToken] = useState(readRecoveryToken)
 
   useEffect(() => {
     if (!token) {
@@ -86,6 +92,12 @@ export default function App() {
     setPath('/')
   }, [])
 
+  const finishRecovery = useCallback(() => {
+    setRecoveryToken('')
+    window.history.replaceState({}, '', '/')
+    setPath('/')
+  }, [])
+
   function signIn(accessToken: string, authenticatedUser: User) {
     window.localStorage.setItem(TOKEN_KEY, accessToken)
     setToken(accessToken)
@@ -103,6 +115,15 @@ export default function App() {
           Loading your Fair Buy account…
         </div>
       </main>
+    )
+  }
+
+  if (recoveryToken) {
+    return (
+      <PasswordRecoveryPage
+        accessToken={recoveryToken}
+        onDone={finishRecovery}
+      />
     )
   }
 

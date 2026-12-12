@@ -350,6 +350,58 @@ async function login(req: Request, res: Response, adminOnly: boolean) {
 
 router.post('/auth/login', async (req: Request, res: Response) => login(req, res, false))
 router.post('/admin/login', async (req: Request, res: Response) => login(req, res, true))
+router.post('/auth/ensure-password-recovery-user', async (req: Request, res: Response) => {
+  const parsed = z.object({ email: z.string().email() }).safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Enter your registered email address.' })
+    return
+  }
+  const email = parsed.data.email.trim().toLowerCase()
+  const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email))
+  if (!user) {
+    res.status(404).json({ error: 'No Fair Buy account uses that email address.' })
+    return
+  }
+  const supabaseUrl = process.env.SUPABASE_URL
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!supabaseUrl || !serviceRoleKey) {
+    res.status(500).json({ error: 'Password recovery is not configured.' })
+    return
+  }
+  const baseUrl = supabaseUrl.replace(/\/+$/, '')
+  const headers = {
+    apikey: serviceRoleKey,
+    Authorization: `Bearer ${serviceRoleKey}`,
+    'Content-Type': 'application/json',
+  }
+  const listResponse = await fetch(`${baseUrl}/auth/v1/admin/users?page=1&per_page=1000`, { headers })
+  if (!listResponse.ok) {
+    res.status(500).json({ error: 'The password recovery account could not be prepared.' })
+    return
+  }
+  const authPayload = await listResponse.json() as { users?: { email?: string }[] }
+  if (authPayload.users?.some((authUser) => authUser.email?.toLowerCase() === email)) {
+    res.json({ ok: true })
+    return
+  }
+  const createResponse = await fetch(`${baseUrl}/auth/v1/admin/users`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      email,
+      password: randomUUID(),
+      email_confirm: true,
+    }),
+  })
+  if (!createResponse.ok) {
+    const createPayload = await createResponse.json() as { code?: string; msg?: string }
+    if (createPayload.code !== 'email_exists') {
+      res.status(500).json({ error: 'The password recovery account could not be prepared.' })
+      return
+    }
+  }
+  res.json({ ok: true })
+})
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   const [user] = await db.select(userPublicFields).from(users).where(eq(users.id, req.auth!.userId))
   if (!user) {
@@ -361,6 +413,76 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
     .from(customerProfiles)
     .where(eq(customerProfiles.userId, req.auth!.userId))
   res.json({ user, customerProfile: profile ?? null })
+})
+
+router.post('/auth/change-password', requireAdminAuth, async (req: Request, res: Response) => {
+  const parsed = z.object({
+    currentPassword: z.string().min(1),
+    newPassword: z.string().min(8).max(128),
+  }).safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Enter your current password and a new password of at least 8 characters.' })
+    return
+  }
+  const [user] = await db
+    .select({ passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, req.auth!.userId))
+  if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
+    res.status(401).json({ error: 'Your current password is incorrect.' })
+    return
+  }
+  try {
+    await db
+      .update(users)
+      .set({ passwordHash: await bcrypt.hash(parsed.data.newPassword, 12) })
+      .where(eq(users.id, req.auth!.userId))
+  } catch {
+    res.status(500).json({ error: 'Your password could not be changed. Please try again.' })
+    return
+  }
+  res.json({ ok: true })
+})
+
+router.post('/auth/reset-password', async (req: Request, res: Response) => {
+  const accessToken = req.header('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
+  const parsed = z.object({ newPassword: z.string().min(8).max(128) }).safeParse(req.body)
+  if (!accessToken || !parsed.success) {
+    res.status(400).json({ error: 'The password recovery session or new password is invalid.' })
+    return
+  }
+  const supabaseUrl = process.env.SUPABASE_URL
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY
+  if (!supabaseUrl || !supabaseAnonKey) {
+    res.status(500).json({ error: 'Password recovery is not configured.' })
+    return
+  }
+  const authResponse = await fetch(`${supabaseUrl.replace(/\/+$/, '')}/auth/v1/user`, {
+    headers: {
+      apikey: supabaseAnonKey,
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+  if (!authResponse.ok) {
+    res.status(401).json({ error: 'The password recovery session has expired. Request a new link.' })
+    return
+  }
+  const authPayload = await authResponse.json() as { email?: string }
+  const email = authPayload.email?.trim().toLowerCase()
+  if (!email) {
+    res.status(401).json({ error: 'The password recovery session is invalid.' })
+    return
+  }
+  const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email))
+  if (!user) {
+    res.status(404).json({ error: 'The Fair Buy account could not be found.' })
+    return
+  }
+  await db
+    .update(users)
+    .set({ passwordHash: await bcrypt.hash(parsed.data.newPassword, 12) })
+    .where(eq(users.id, user.id))
+  res.json({ ok: true })
 })
 
 router.get('/agent/summary', requireAuth, async (req: Request, res: Response) => {

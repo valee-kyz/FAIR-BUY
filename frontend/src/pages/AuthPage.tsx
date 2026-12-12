@@ -23,6 +23,7 @@ import { api } from '../lib/api'
 import type { User } from '../lib/types'
 import { InstallAppButton } from '../components/InstallAppButton'
 import PasswordInput from '../components/PasswordInput'
+import { supabase } from '../lib/supabaseAuth'
 
 type AuthMode = 'login' | 'register' | 'admin'
 
@@ -72,6 +73,11 @@ interface AuthPageProps {
   onAuthenticated: (token: string, user: User) => void
 }
 
+interface PasswordRecoveryPageProps {
+  accessToken: string
+  onDone: () => void
+}
+
 interface AuthResponse {
   token: string
   user: User
@@ -117,6 +123,11 @@ export default function AuthPage({
   const [termsAccepted, setTermsAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [forgotOpen, setForgotOpen] = useState(false)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotBusy, setForgotBusy] = useState(false)
+  const [forgotMessage, setForgotMessage] = useState('')
+  const [forgotError, setForgotError] = useState('')
 
   const isRegister = mode === 'register'
   const title =
@@ -253,6 +264,28 @@ export default function AuthPage({
     setLoginPassword('')
     closeAgreement()
     window.history.replaceState({}, '', next === 'admin' ? '/admin' : '/')
+  }
+
+  async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setForgotBusy(true)
+    setForgotError('')
+    setForgotMessage('')
+    const email = forgotEmail.trim()
+    try {
+      await api('/auth/ensure-password-recovery-user', undefined, {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      })
+      await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/?mode=reset-password`,
+      })
+      setForgotMessage('Check your email inbox and spam folder for the password reset link.')
+    } catch (issue) {
+      setForgotError(issue instanceof Error ? issue.message : 'The password reset email could not be sent.')
+    } finally {
+      setForgotBusy(false)
+    }
   }
 
   return (
@@ -497,6 +530,19 @@ export default function AuthPage({
                 <Field label="Password">
                   <PasswordInput value={loginPassword} onChange={setLoginPassword} autoComplete="current-password" required />
                 </Field>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotOpen(true)
+                      setForgotMessage('')
+                      setForgotError('')
+                    }}
+                    className="text-xs font-bold text-[#A67C00]"
+                  >
+                    Forgot password?
+                  </button>
+                )}
               </div>
             )}
 
@@ -630,6 +676,98 @@ export default function AuthPage({
           </section>
         </div>
       )}
+
+      {forgotOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="forgot-password-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="forgot-password-title" className="text-lg font-semibold text-slate-950">Reset your password</h2>
+                <p className="mt-2 text-sm leading-5 text-slate-500">Enter the email address registered to your Fair Buy account.</p>
+              </div>
+              <button type="button" aria-label="Close password reset" onClick={() => setForgotOpen(false)} className="rounded-full p-2 text-slate-400 hover:bg-slate-100">
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={requestPasswordReset} className="mt-5 space-y-4">
+              <Field label="Email Address">
+                <input type="email" required value={forgotEmail} onChange={(event) => setForgotEmail(event.target.value)} className="form-control" />
+              </Field>
+              {forgotError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{forgotError}</p>}
+              {forgotMessage && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{forgotMessage}</p>}
+              <button disabled={forgotBusy} className="primary-button w-full">
+                {forgotBusy ? 'Sending…' : 'Send reset link'} <ArrowRight size={16} />
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
+    </main>
+  )
+}
+
+export function PasswordRecoveryPage({ accessToken, onDone }: PasswordRecoveryPageProps) {
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [complete, setComplete] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    if (password !== confirmPassword) {
+      setError('The passwords do not match.')
+      return
+    }
+    if (password.length < 8) {
+      setError('Your new password must be at least 8 characters.')
+      return
+    }
+    setBusy(true)
+    try {
+      supabase.auth.setSession(accessToken)
+      await supabase.auth.updateUser({ password })
+      await api('/auth/reset-password', accessToken, {
+        method: 'POST',
+        body: JSON.stringify({ newPassword: password }),
+      })
+      setComplete(true)
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Your password could not be changed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="grid min-h-screen place-items-center bg-[#F8FAFC] px-4 py-8">
+      <section className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl sm:p-8">
+        {complete ? (
+          <>
+            <h1 className="text-2xl font-semibold text-slate-950">Password updated</h1>
+            <p className="mt-3 text-sm leading-6 text-slate-600">Your new password is ready. Sign in with it now.</p>
+            <button type="button" onClick={onDone} className="primary-button mt-6 w-full">Back to sign in</button>
+          </>
+        ) : (
+          <>
+            <h1 className="text-2xl font-semibold text-slate-950">Set New Password</h1>
+            <p className="mt-2 text-sm leading-6 text-slate-500">Choose a new password for your Fair Buy account.</p>
+            <form onSubmit={submit} className="mt-6 space-y-5">
+              <Field label="New Password">
+                <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" required minLength={8} />
+              </Field>
+              <Field label="Confirm Password">
+                <PasswordInput value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" required minLength={8} />
+              </Field>
+              {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+              <button disabled={busy} className="primary-button w-full">
+                {busy ? 'Updating…' : 'Update password'} <ArrowRight size={16} />
+              </button>
+            </form>
+          </>
+        )}
+      </section>
     </main>
   )
 }
