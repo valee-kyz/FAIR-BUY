@@ -306,6 +306,7 @@ export default function Dashboard({
   const categoryDropdownRef = useRef<HTMLDivElement>(null)
   const [brand, setBrand] = useState('')
   const [showActivationModal, setShowActivationModal] = useState(false)
+  const [showUnlockPrompt, setShowUnlockPrompt] = useState(false)
   const [activationForm, setActivationForm] = useState(false)
   const [receipt, setReceipt] = useState<File | null>(null)
   const [senderName, setSenderName] = useState('')
@@ -652,6 +653,18 @@ export default function Dashboard({
     if (approved) return true
     setShowActivationModal(true)
     return false
+  }
+
+  function requireCartActivation(): boolean {
+    if (token && approved) return true
+    setShowUnlockPrompt(true)
+    return false
+  }
+
+  function openActivationPayment() {
+    setShowUnlockPrompt(false)
+    setTab('Wallet')
+    setShowActivationModal(true)
   }
 
   function openTab(nextTab: DashboardTab) {
@@ -1074,7 +1087,7 @@ export default function Dashboard({
   }
 
   function addToCart(item: CatalogItem, chosenSize?: string) {
-    if (!requireActivation()) return
+    if (!requireCartActivation()) return
     if (isAgent) {
       setError('Agent and marketer accounts cannot purchase items.')
       return
@@ -1724,6 +1737,7 @@ export default function Dashboard({
                           setSelectedItem(item)
                         }}
                         onAddToCart={(cartItem) => {
+                          if (!requireCartActivation()) return
                           if (cartItem.sizeOptions.length > 0) {
                             setSelectedSize('')
                             setSelectedItem(cartItem)
@@ -2422,6 +2436,32 @@ export default function Dashboard({
             onSubmit={submitActivation}
             onCopy={copy}
           />
+        </Modal>
+      )}
+
+      {showUnlockPrompt && (
+        <Modal title="Account unlock required" onClose={() => setShowUnlockPrompt(false)}>
+          <div className="rounded-2xl bg-[#0B2545] p-5 text-white shadow-lg">
+            <p className="text-base font-semibold leading-7">
+              Pay ₦2,000 to unlock your account in order to continue.
+            </p>
+          </div>
+          <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => setShowUnlockPrompt(false)}
+              className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-100"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={openActivationPayment}
+              className="flex-1 rounded-xl bg-[#C9A227] px-4 py-3 text-sm font-bold text-[#0B2545] transition hover:bg-[#D8B84B]"
+            >
+              Pay ₦2,000 Now
+            </button>
+          </div>
         </Modal>
       )}
 
