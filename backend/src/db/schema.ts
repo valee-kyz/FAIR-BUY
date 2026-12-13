@@ -25,6 +25,8 @@ export const users = sqliteTable(
       .default('UNPAID'),
     tokenBalance: integer('token_balance').notNull().default(0),
     agentCode: text('agent_code'),
+    acCode: text('ac_code'),
+    avatarUrl: text('avatar_url'),
     commissionBalanceNgn: integer('commission_balance_ngn').notNull().default(0),
     specialAccountUnlocked: integer('special_account_unlocked', { mode: 'boolean' })
       .notNull()
@@ -41,6 +43,7 @@ export const users = sqliteTable(
     emailUnique: uniqueIndex('users_email_unique').on(table.email),
     usernameUnique: uniqueIndex('users_username_unique').on(table.username),
     agentCodeUnique: uniqueIndex('users_agent_code_unique').on(table.agentCode),
+    acCodeUnique: uniqueIndex('users_ac_code_unique').on(table.acCode),
     activationIndex: index('users_activation_status_idx').on(
       table.activationStatus,
     ),

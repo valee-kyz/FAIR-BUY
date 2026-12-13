@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import Database from 'better-sqlite3'
@@ -27,6 +28,8 @@ CREATE TABLE IF NOT EXISTS users (
   activation_status text NOT NULL DEFAULT 'UNPAID',
   token_balance integer NOT NULL DEFAULT 0,
   agent_code text,
+  ac_code text,
+  avatar_url text,
   commission_balance_ngn integer NOT NULL DEFAULT 0,
   special_account_unlocked integer NOT NULL DEFAULT 0,
   special_account_balance_ngn real NOT NULL DEFAULT 0,
@@ -231,6 +234,33 @@ CREATE TABLE IF NOT EXISTS withdrawal_requests (
 CREATE INDEX IF NOT EXISTS withdrawal_requests_user_id_idx ON withdrawal_requests (user_id);
 CREATE INDEX IF NOT EXISTS withdrawal_requests_status_idx ON withdrawal_requests (status);
 `)
+
+const userColumns = sqlite.prepare('PRAGMA table_info(users)').all() as { name: string }[]
+if (!userColumns.some((column) => column.name === 'ac_code')) {
+  sqlite.exec('ALTER TABLE users ADD COLUMN ac_code text')
+}
+if (!userColumns.some((column) => column.name === 'avatar_url')) {
+  sqlite.exec('ALTER TABLE users ADD COLUMN avatar_url text')
+}
+sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_ac_code_unique ON users (ac_code)')
+
+const usersWithoutAcCode = sqlite.prepare(
+  'SELECT id FROM users WHERE ac_code IS NULL OR ac_code = \'\'',
+).all() as { id: string }[]
+for (const user of usersWithoutAcCode) {
+  let acCode = ''
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const candidate = `AC-${randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`
+    const existing = sqlite.prepare('SELECT 1 FROM users WHERE ac_code = ?').get(candidate)
+    if (!existing) {
+      acCode = candidate
+      break
+    }
+  }
+  if (acCode) {
+    sqlite.prepare('UPDATE users SET ac_code = ? WHERE id = ?').run(acCode, user.id)
+  }
+}
 
 const planRequestColumns = new Set(
   (sqlite.prepare('PRAGMA table_info(plan_requests)').all() as { name: string }[])

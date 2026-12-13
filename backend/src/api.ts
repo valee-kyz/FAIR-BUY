@@ -132,6 +132,8 @@ const userPublicFields = {
   activationStatus: users.activationStatus,
   tokenBalance: users.tokenBalance,
   agentCode: users.agentCode,
+  acCode: users.acCode,
+  avatarUrl: users.avatarUrl,
   commissionBalanceNgn: users.commissionBalanceNgn,
   specialAccountUnlocked: users.specialAccountUnlocked,
   specialAccountBalanceNgn: users.specialAccountBalanceNgn,
@@ -176,25 +178,9 @@ async function updateSetting(
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
-  gender: z.enum(['FEMALE', 'MALE', 'OTHER', 'PREFER_NOT_TO_SAY']),
-  dateOfBirth: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .refine((value) => {
-      const date = new Date(`${value}T00:00:00.000Z`)
-      return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
-    }),
   phoneNumber: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/),
   email: z.email().transform((email) => email.trim().toLowerCase()),
   residentialAddress: z.string().trim().min(5).max(300),
-  stateOfOrigin: z.string().trim().min(2).max(60),
-  maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'SEPARATED']),
-  nextOfKinName: z.string().trim().min(2).max(100),
-  nextOfKinPhone: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/),
-  nextOfKinRelationship: z.string().trim().min(2).max(60),
-  bankAccountName: z.string().trim().min(2).max(100),
-  bankName: z.string().trim().min(2).max(100),
-  bankAccountNumber: z.string().trim().regex(/^\d{10}$/),
   username: z
     .string()
     .trim()
@@ -204,7 +190,7 @@ const registerSchema = z.object({
     .transform((username) => username.toLowerCase()),
   password: z.string().min(8).max(128),
   confirmPassword: z.string().min(8).max(128),
-  agentMarketerCode: z.string().regex(/^\d{4,5}$/),
+  agentMarketerCode: z.string().optional(),
   accountType: z.enum(['CUSTOMER', 'AGENT']).default('CUSTOMER'),
   agentCode: z.string().regex(/^[0-9]{4,5}$/).optional(),
 }).refine((data) => data.password === data.confirmPassword, {
@@ -213,6 +199,18 @@ const registerSchema = z.object({
 }).refine((data) => data.accountType !== 'CUSTOMER' || !data.agentCode, {
   path: ['agentCode'],
   message: 'Only agents may register an agent code.',
+}).superRefine((data, context) => {
+  const code = data.agentMarketerCode ?? ''
+  if (
+    (data.accountType === 'CUSTOMER' || code !== '') &&
+    (!/^\d{4,5}$/.test(code) || code === '0000')
+  ) {
+    context.addIssue({
+      code: 'custom',
+      path: ['agentMarketerCode'],
+      message: 'Enter a valid Marketer / Agent Code. The 0000 company code cannot be used.',
+    })
+  }
 })
 
 const loginSchema = z.object({
@@ -224,25 +222,54 @@ const loginSchema = z.object({
   message: 'Enter your email address or username.',
 })
 
+const profileUpdateSchema = z.object({
+  avatarUrl: z.union([z.url(), z.literal('')]).optional(),
+  gender: z.enum(['FEMALE', 'MALE', 'OTHER', 'PREFER_NOT_TO_SAY']).optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  phoneNumber: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/).optional(),
+  residentialAddress: z.string().trim().min(5).max(300).optional(),
+  stateOfOrigin: z.string().trim().min(2).max(60).optional(),
+  maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'SEPARATED']).optional(),
+  nextOfKinName: z.string().trim().min(2).max(100).optional(),
+  nextOfKinPhone: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/).optional(),
+  nextOfKinRelationship: z.string().trim().min(2).max(60).optional(),
+  bankAccountName: z.string().trim().min(2).max(100).optional(),
+  bankName: z.string().trim().min(2).max(100).optional(),
+  bankAccountNumber: z.string().trim().regex(/^\d{10}$/).optional(),
+}).refine((value) => Object.keys(value).length > 0)
+
 router.post('/auth/register', async (req: Request, res: Response) => {
+  const agentMarketerCode =
+    typeof req.body?.agentMarketerCode === 'string'
+      ? req.body.agentMarketerCode
+      : ''
+  if (
+    (req.body?.accountType === 'CUSTOMER' || agentMarketerCode !== '') &&
+    (!/^\d{4,5}$/.test(agentMarketerCode) || agentMarketerCode === '0000')
+  ) {
+    res.status(400).json({
+      error: 'Enter a valid Marketer / Agent Code. The 0000 company code cannot be used.',
+    })
+    return
+  }
   const parsed = registerSchema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Check the registration details and make sure both password fields match.' })
     return
   }
   const { confirmPassword: _confirmPassword, ...registration } = parsed.data
-  const [referringAgent] = registration.agentMarketerCode === '0000'
-    ? []
-    : await db
+  if (registration.agentMarketerCode) {
+    const [referringAgent] = await db
       .select({ id: users.id })
       .from(users)
       .where(and(
         eq(users.agentCode, registration.agentMarketerCode),
         eq(users.role, 'AGENT'),
       ))
-  if (registration.agentMarketerCode !== '0000' && !referringAgent) {
-    res.status(400).json({ error: 'Agent/Marketer Code is not registered. Use 0000 for the default Admin code.' })
-    return
+    if (!referringAgent) {
+      res.status(400).json({ error: 'Agent/Marketer Code is not registered.' })
+      return
+    }
   }
   const [existing] = await db
     .select({ id: users.id })
@@ -294,25 +321,26 @@ router.post('/auth/register', async (req: Request, res: Response) => {
     activationStatus: registration.accountType === 'AGENT' ? 'APPROVED' as const : 'UNPAID' as const,
     tokenBalance: 0,
     agentCode: allocatedAgentCode,
+    acCode: `AC-${randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`,
     commissionBalanceNgn: 0,
     monthlyChargeDueAt: null,
     createdAt: new Date(),
   }
   const profile = {
     userId: user.id,
-    gender: registration.gender,
-    dateOfBirth: registration.dateOfBirth,
+    gender: '',
+    dateOfBirth: '',
     phoneNumber: registration.phoneNumber,
     residentialAddress: registration.residentialAddress,
-    stateOfOrigin: registration.stateOfOrigin,
-    maritalStatus: registration.maritalStatus,
-    nextOfKinName: registration.nextOfKinName,
-    nextOfKinPhone: registration.nextOfKinPhone,
-    nextOfKinRelationship: registration.nextOfKinRelationship,
-    bankAccountName: registration.bankAccountName,
-    bankName: registration.bankName,
-    bankAccountNumber: registration.bankAccountNumber,
-    agentMarketerCode: registration.agentMarketerCode,
+    stateOfOrigin: '',
+    maritalStatus: '',
+    nextOfKinName: '',
+    nextOfKinPhone: '',
+    nextOfKinRelationship: '',
+    bankAccountName: '',
+    bankName: '',
+    bankAccountNumber: '',
+    agentMarketerCode: registration.agentMarketerCode ?? '',
   }
   await db.transaction((tx) => {
     tx.insert(users).values(user).run()
@@ -413,6 +441,39 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
     .from(customerProfiles)
     .where(eq(customerProfiles.userId, req.auth!.userId))
   res.json({ user, customerProfile: profile ?? null })
+})
+
+router.patch('/auth/profile', requireAuth, async (req: Request, res: Response) => {
+  const parsed = profileUpdateSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Check the profile details and try again.' })
+    return
+  }
+  const { avatarUrl, ...profileUpdates } = parsed.data
+  const [profile] = Object.keys(profileUpdates).length > 0
+    ? await db
+      .update(customerProfiles)
+      .set(profileUpdates)
+      .where(eq(customerProfiles.userId, req.auth!.userId))
+      .returning()
+    : await db
+      .select()
+      .from(customerProfiles)
+      .where(eq(customerProfiles.userId, req.auth!.userId))
+  if (!profile) {
+    res.status(404).json({ error: 'Customer profile not found.' })
+    return
+  }
+  if (avatarUrl !== undefined) {
+    const [user] = await db
+      .update(users)
+      .set({ avatarUrl: avatarUrl || null })
+      .where(eq(users.id, req.auth!.userId))
+      .returning(userPublicFields)
+    res.json({ customerProfile: profile, user })
+    return
+  }
+  res.json({ customerProfile: profile })
 })
 
 router.post('/auth/change-password', requireAdminAuth, async (req: Request, res: Response) => {
@@ -1070,7 +1131,7 @@ router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt
   const parsed = z.object({
     catalogItemId: z.uuid(),
     frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']),
-    totalPeriods: z.coerce.number().int().min(1).max(52),
+    totalPeriods: z.coerce.number().int().min(1).max(365),
     senderName: z.string().trim().min(2).max(100),
     paymentReference: z.string().trim().min(2).max(100),
     deliveryName: z.string().trim().min(2).max(150),
@@ -1079,7 +1140,7 @@ router.post('/plan-requests', requireApprovedAuth, receiptUpload.single('receipt
   }).safeParse(req.body)
   const allowedPeriods = parsed.success
     ? parsed.data.frequency === 'DAILY'
-      ? [7, 14, 30, 60]
+      ? [365]
       : parsed.data.frequency === 'WEEKLY'
         ? [1, 3, 6, 12, 24, 52]
         : [3, 6, 12, 24]

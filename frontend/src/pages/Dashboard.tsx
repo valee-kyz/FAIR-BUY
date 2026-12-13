@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Banknote,
   Bell,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -27,6 +28,7 @@ import {
   LayoutDashboard,
   KeyRound,
   LogOut,
+  LoaderCircle,
   Menu,
   Package,
   Plus,
@@ -47,6 +49,7 @@ import CartCheckout, { type CartCheckoutDetails } from '../components/CartChecko
 import ReceiptInput from '../components/ReceiptInput'
 import CatalogImage from '../components/CatalogImage'
 import { InstallAppButton } from '../components/InstallAppButton'
+import { uploadCloudinaryImage } from '../lib/cloudinary'
 import type {
   AppNotification,
   BankDetails,
@@ -75,6 +78,48 @@ interface TokenPlan {
   name: string
   tokens: number
   amountNgn: number
+}
+
+function AvatarBadge({ avatarUrl, fullName }: { avatarUrl?: string | null; fullName: string }) {
+  return (
+    <div className="grid h-8 w-8 place-items-center overflow-hidden rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00] sm:h-9 sm:w-9">
+      {avatarUrl ? (
+        <AvatarImage avatarUrl={avatarUrl} fullName={fullName} className="h-full w-full rounded-full object-cover" />
+      ) : (
+        <AvatarInitial fullName={fullName} />
+      )}
+    </div>
+  )
+}
+
+function AvatarImage({
+  avatarUrl,
+  fullName,
+  className,
+  fallback,
+}: {
+  avatarUrl: string
+  fullName: string
+  className: string
+  fallback?: ReactNode
+}) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [avatarUrl])
+  if (failed) return fallback ?? <AvatarInitial fullName={fullName} />
+  return <img src={avatarUrl} alt="" onError={() => setFailed(true)} className={className} />
+}
+
+function AvatarInitial({ fullName }: { fullName: string }) {
+  return (
+    <>
+      {fullName
+        .split(' ')
+        .map((part) => part[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase()}
+    </>
+  )
 }
 
 function matchesCatalogSearch(item: CatalogItem, query: string): boolean {
@@ -117,7 +162,7 @@ type DashboardTab = 'Overview' | 'Shop' | 'Installments' | 'Wallet' | 'Special A
 type PaymentFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY'
 
 const frequencyPeriodOptions: Record<PaymentFrequency, number[]> = {
-  DAILY: [7, 14, 30, 60],
+  DAILY: [365],
   WEEKLY: [1, 3, 6, 12, 24, 52],
   MONTHLY: [3, 6, 12, 24],
 }
@@ -1349,14 +1394,7 @@ export default function Dashboard({
               )}
             </div>
             <div className="flex items-center gap-2 border-l border-slate-100 pl-2 sm:gap-2.5 sm:pl-4">
-              <div className="grid h-8 w-8 place-items-center rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00] sm:h-9 sm:w-9">
-                {user.fullName
-                  .split(' ')
-                  .map((part) => part[0])
-                  .slice(0, 2)
-                  .join('')
-                  .toUpperCase()}
-              </div>
+              <AvatarBadge avatarUrl={user.avatarUrl} fullName={user.fullName} />
               <div className="hidden min-w-0 sm:block">
                 <p className="max-w-36 truncate text-xs font-bold text-slate-800">
                   {user.fullName}
@@ -2265,6 +2303,12 @@ export default function Dashboard({
             <ProfilePanel
               user={user}
               customerProfile={customerProfile}
+              token={token}
+              onProfileUpdate={setCustomerProfile}
+              onUserUpdate={(nextUser) => {
+                setUser(nextUser)
+                onUserUpdate(nextUser)
+              }}
               onLogout={onLogout}
             />
           )}
@@ -2982,17 +3026,94 @@ export default function Dashboard({
 function ProfilePanel({
   user,
   customerProfile,
+  token,
+  onProfileUpdate,
+  onUserUpdate,
   onLogout,
 }: {
   user: User
   customerProfile: CustomerProfile | null | undefined
+  token: string
+  onProfileUpdate: (profile: CustomerProfile) => void
+  onUserUpdate: (user: User) => void
   onLogout: () => void
 }) {
+  const [editingSection, setEditingSection] = useState('')
+  const [profileDraft, setProfileDraft] = useState<Partial<CustomerProfile>>({})
+  const [profileBusy, setProfileBusy] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const [avatarError, setAvatarError] = useState('')
+  const avatarInputRef = useRef<HTMLInputElement>(null)
+
+  function beginEdit(section: string, fields: { key: keyof CustomerProfile }[]) {
+    if (!customerProfile) return
+    setEditingSection(section)
+    setProfileError('')
+    setProfileDraft(Object.fromEntries(fields.map(({ key }) => [key, customerProfile[key]])))
+  }
+
+  async function saveProfile() {
+    setProfileBusy(true)
+    setProfileError('')
+    try {
+      const result = await api<{ customerProfile: CustomerProfile }>('/auth/profile', token, {
+        method: 'PATCH',
+        body: JSON.stringify(profileDraft),
+      })
+      onProfileUpdate(result.customerProfile)
+      setEditingSection('')
+      setProfileDraft({})
+    } catch (issue) {
+      setProfileError(issue instanceof Error ? issue.message : 'Your profile could not be saved.')
+    } finally {
+      setProfileBusy(false)
+    }
+  }
+
+  async function saveAvatar(file?: File) {
+    if (!file) return
+    setAvatarBusy(true)
+    setAvatarError('')
+    try {
+      const avatarUrl = await uploadCloudinaryImage(file)
+      const result = await api<{ customerProfile: CustomerProfile; user: User }>('/auth/profile', token, {
+        method: 'PATCH',
+        body: JSON.stringify({ avatarUrl }),
+      })
+      onProfileUpdate(result.customerProfile)
+      onUserUpdate(result.user)
+    } catch (issue) {
+      setAvatarError(issue instanceof Error ? issue.message : 'Your profile picture could not be saved.')
+    } finally {
+      setAvatarBusy(false)
+      if (avatarInputRef.current) avatarInputRef.current.value = ''
+    }
+  }
+
+  async function removeAvatar() {
+    setAvatarBusy(true)
+    setAvatarError('')
+    try {
+      const result = await api<{ customerProfile: CustomerProfile; user: User }>('/auth/profile', token, {
+        method: 'PATCH',
+        body: JSON.stringify({ avatarUrl: '' }),
+      })
+      onProfileUpdate(result.customerProfile)
+      onUserUpdate(result.user)
+    } catch (issue) {
+      setAvatarError(issue instanceof Error ? issue.message : 'Your profile picture could not be removed.')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
   const accountFields = [
     { label: 'Full name', value: user.fullName },
     { label: 'Email address', value: user.email },
     { label: 'Username', value: user.username || 'Not set' },
     { label: 'Account ID', value: user.id },
+    { label: 'AC Code', value: user.acCode ?? 'Pending' },
     { label: 'Account role', value: formatProfileValue(user.role) },
     { label: 'Activation status', value: formatProfileValue(user.activationStatus) },
     { label: 'Token balance', value: user.tokenBalance.toLocaleString('en-NG') },
@@ -3003,20 +3124,50 @@ function ProfilePanel({
     <div className="space-y-5">
       <section className="flex flex-col gap-5 rounded-2xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
         <div className="flex items-center gap-4">
-          <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#F5EBCC] text-lg font-bold text-[#A67C00]">
-            {user.fullName
-              .split(' ')
-              .map((part) => part[0])
-              .slice(0, 2)
-              .join('')
-              .toUpperCase()}
+          <div className="relative h-14 w-14 shrink-0">
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarBusy}
+              aria-label="Change profile picture"
+              className="grid h-full w-full cursor-pointer place-items-center overflow-hidden rounded-2xl bg-[#F5EBCC] text-[#A67C00] disabled:cursor-wait disabled:opacity-70"
+            >
+              {avatarBusy ? (
+                <LoaderCircle size={22} className="animate-spin" />
+              ) : user.avatarUrl ? (
+                <AvatarImage
+                  avatarUrl={user.avatarUrl}
+                  fullName={user.fullName}
+                  className="h-full w-full rounded-2xl object-cover"
+                  fallback={<UserRound size={28} />}
+                />
+              ) : (
+                <UserRound size={28} />
+              )}
+            </button>
+            <span className="pointer-events-none absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full border-2 border-white bg-[#0B2545] text-white">
+              <Camera size={10} />
+            </span>
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(event) => void saveAvatar(event.target.files?.[0])}
+            />
           </div>
           <div>
             <h2 className="text-lg font-semibold text-slate-950">{user.fullName}</h2>
             <p className="mt-1 text-sm text-slate-500">{user.email}</p>
             <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#F5EBCC] px-2.5 py-1 text-[10px] font-bold text-[#A67C00]">
-              <ShieldCheck size={12} /> Read-only profile
+            <ShieldCheck size={12} /> Click a detail to edit
             </span>
+            {avatarError && <p role="alert" className="mt-2 text-xs text-rose-700">{avatarError}</p>}
+            {user.avatarUrl && (
+              <button type="button" disabled={avatarBusy} onClick={() => void removeAvatar()} className="mt-2 block text-[10px] font-bold text-slate-400 hover:text-rose-700 disabled:opacity-50">
+                Remove photo
+              </button>
+            )}
           </div>
         </div>
         <button
@@ -3046,6 +3197,25 @@ function ProfilePanel({
               { label: 'State of origin', value: customerProfile.stateOfOrigin },
               { label: 'Marital status', value: formatProfileValue(customerProfile.maritalStatus) },
             ]}
+            editableFields={[
+              { key: 'gender', label: 'Gender' },
+              { key: 'dateOfBirth', label: 'Date of birth' },
+              { key: 'phoneNumber', label: 'Phone number' },
+              { key: 'residentialAddress', label: 'Residential address' },
+              { key: 'stateOfOrigin', label: 'State of origin' },
+              { key: 'maritalStatus', label: 'Marital status' },
+            ]}
+            editing={editingSection === 'Personal details'}
+            draft={profileDraft}
+            busy={profileBusy}
+            error={profileError}
+            onEdit={() => beginEdit('Personal details', [
+              { key: 'gender' }, { key: 'dateOfBirth' }, { key: 'phoneNumber' },
+              { key: 'residentialAddress' }, { key: 'stateOfOrigin' }, { key: 'maritalStatus' },
+            ])}
+            onChange={(key, value) => setProfileDraft((current) => ({ ...current, [key]: value }))}
+            onSave={() => void saveProfile()}
+            onCancel={() => { setEditingSection(''); setProfileDraft({}); setProfileError('') }}
           />
           <ProfileSection
             title="Next of kin"
@@ -3054,6 +3224,21 @@ function ProfilePanel({
               { label: 'Phone number', value: customerProfile.nextOfKinPhone },
               { label: 'Relationship', value: customerProfile.nextOfKinRelationship },
             ]}
+            editableFields={[
+              { key: 'nextOfKinName', label: 'Full name' },
+              { key: 'nextOfKinPhone', label: 'Phone number' },
+              { key: 'nextOfKinRelationship', label: 'Relationship' },
+            ]}
+            editing={editingSection === 'Next of kin'}
+            draft={profileDraft}
+            busy={profileBusy}
+            error={profileError}
+            onEdit={() => beginEdit('Next of kin', [
+              { key: 'nextOfKinName' }, { key: 'nextOfKinPhone' }, { key: 'nextOfKinRelationship' },
+            ])}
+            onChange={(key, value) => setProfileDraft((current) => ({ ...current, [key]: value }))}
+            onSave={() => void saveProfile()}
+            onCancel={() => { setEditingSection(''); setProfileDraft({}); setProfileError('') }}
           />
           <ProfileSection
             title="Bank information"
@@ -3062,6 +3247,21 @@ function ProfilePanel({
               { label: 'Bank name', value: customerProfile.bankName },
               { label: 'Account number', value: customerProfile.bankAccountNumber },
             ]}
+            editableFields={[
+              { key: 'bankAccountName', label: 'Account name' },
+              { key: 'bankName', label: 'Bank name' },
+              { key: 'bankAccountNumber', label: 'Account number' },
+            ]}
+            editing={editingSection === 'Bank information'}
+            draft={profileDraft}
+            busy={profileBusy}
+            error={profileError}
+            onEdit={() => beginEdit('Bank information', [
+              { key: 'bankAccountName' }, { key: 'bankName' }, { key: 'bankAccountNumber' },
+            ])}
+            onChange={(key, value) => setProfileDraft((current) => ({ ...current, [key]: value }))}
+            onSave={() => void saveProfile()}
+            onCancel={() => { setEditingSection(''); setProfileDraft({}); setProfileError('') }}
           />
           <ProfileSection
             title="Registration details"
@@ -3080,7 +3280,7 @@ function ProfilePanel({
       )}
 
       <p className="px-1 text-xs leading-5 text-slate-400">
-        Profile details are read-only. Contact Fair Buy support if any information needs to be corrected.
+        Click any personal, next-of-kin, or bank detail to edit it.
       </p>
     </div>
   )
@@ -3089,21 +3289,62 @@ function ProfilePanel({
 function ProfileSection({
   title,
   fields,
+  editableFields,
+  editing,
+  draft,
+  busy,
+  error,
+  onEdit,
+  onChange,
+  onSave,
+  onCancel,
 }: {
   title: string
   fields: { label: string; value: string }[]
+  editableFields?: { key: keyof CustomerProfile; label: string }[]
+  editing?: boolean
+  draft?: Partial<CustomerProfile>
+  busy?: boolean
+  error?: string
+  onEdit?: () => void
+  onChange?: (key: keyof CustomerProfile, value: string) => void
+  onSave?: () => void
+  onCancel?: () => void
 }) {
   return (
     <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
-      <h3 className="mb-4 text-sm font-semibold text-slate-900">{title}</h3>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        {editableFields && !editing && (
+          <button type="button" onClick={onEdit} className="text-xs font-bold text-[#A67C00]">Edit</button>
+        )}
+      </div>
       <dl className="grid gap-x-6 sm:grid-cols-2">
-        {fields.map((field) => (
-          <div key={field.label} className="border-t border-slate-100 py-3 first:border-t-0">
+        {fields.map((field, index) => {
+          const editable = editableFields?.[index]
+          return (
+          <div key={field.label} onClick={!editing ? onEdit : undefined} className={`border-t border-slate-100 py-3 first:border-t-0 ${editable && !editing ? 'cursor-pointer' : ''}`}>
             <dt className="text-[11px] font-medium text-slate-400">{field.label}</dt>
-            <dd className="mt-1 break-words text-sm font-semibold text-slate-700">{field.value}</dd>
+            {editing && editable ? (
+              <input
+                value={String(draft?.[editable.key] ?? '')}
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) => onChange?.(editable.key, event.target.value)}
+                className="form-control mt-2"
+              />
+            ) : (
+              <dd className="mt-1 break-words text-sm font-semibold text-slate-700">{field.value}</dd>
+            )}
           </div>
-        ))}
+        )})}
       </dl>
+      {editing && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          {error && <p role="alert" className="w-full text-xs text-rose-700">{error}</p>}
+          <button type="button" disabled={busy} onClick={onSave} className="primary-button">{busy ? 'Saving…' : 'Save details'}</button>
+          <button type="button" disabled={busy} onClick={onCancel} className="text-xs font-bold text-slate-500">Cancel</button>
+        </div>
+      )}
     </section>
   )
 }

@@ -3,7 +3,9 @@
   "short_name": "Fair Buy",
   "description": "Fair Buy — everyday essentials, made more accessible.",
   "start_url": "/",
+  "id": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#f5f7f4",
   "theme_color": "#197b45",
   "icons": [

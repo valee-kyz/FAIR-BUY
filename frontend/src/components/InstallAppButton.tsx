@@ -50,6 +50,7 @@ export function InstallAppButton() {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null)
   const [installed, setInstalled] = useState(isRunningInstalled)
   const [triggered] = useState(installLinkVisited)
+  const [iosGuideOpen, setIosGuideOpen] = useState(false)
 
   useEffect(() => {
     const handlePrompt = (event: Event) => {
@@ -69,10 +70,25 @@ export function InstallAppButton() {
     }
   }, [])
 
-  if (installed || !triggered) return null
-  // Without a captured install event there is nothing to trigger except the
-  // iOS share sheet, so stay hidden rather than showing a guide.
-  if (!promptEvent && !isIos()) return null
+  useEffect(() => {
+    if (!triggered || !promptEvent || isIos()) return
+    void promptEvent.prompt()
+      .then(() => promptEvent.userChoice)
+      .then((choice) => {
+        setPromptEvent(null)
+        if (choice.outcome === 'accepted') {
+          markInstalled()
+          setInstalled(true)
+        }
+      })
+  }, [promptEvent, triggered])
+
+  useEffect(() => {
+    if (triggered && isIos()) setIosGuideOpen(true)
+  }, [triggered])
+
+  if (installed) return null
+  if (!triggered && !promptEvent && !isIos()) return null
 
   async function install() {
     if (promptEvent) {
@@ -85,24 +101,32 @@ export function InstallAppButton() {
       }
       return
     }
-    if (isIos()) {
-      // iOS Safari has no install API; the share sheet holds "Add to Home Screen".
-      try {
-        await navigator.share({ url: window.location.href, title: 'Fair Buy' })
-      } catch {
-        /* user dismissed the share sheet */
-      }
-    }
+    if (isIos()) setIosGuideOpen(true)
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => void install()}
-      className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-[#C9A227] hover:text-[#A67C00]"
-    >
-      <MonitorDown size={14} />
-      Install app
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => void install()}
+        className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-[#C9A227] hover:text-[#A67C00]"
+      >
+        <MonitorDown size={14} />
+        Install app
+      </button>
+      {iosGuideOpen && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/70 p-4" role="dialog" aria-modal="true" aria-labelledby="ios-install-title">
+          <section className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <h2 id="ios-install-title" className="text-lg font-semibold text-slate-950">Install Fair Buy on iPhone or iPad</h2>
+            <ol className="mt-4 list-decimal space-y-3 pl-5 text-sm leading-6 text-slate-600">
+              <li>Open this page in Safari or Chrome on iOS.</li>
+              <li>Tap the browser menu or Share button.</li>
+              <li>Choose <strong>Add to Home Screen</strong>, then tap Add.</li>
+            </ol>
+            <button type="button" onClick={() => setIosGuideOpen(false)} className="primary-button mt-6 w-full">Close</button>
+          </section>
+        </div>
+      )}
+    </>
   )
 }

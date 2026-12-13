@@ -10,6 +10,8 @@ export interface User {
   activationStatus: ActivationStatus
   tokenBalance: number
   agentCode?: string | null
+  acCode?: string | null
+  avatarUrl?: string | null
   commissionBalanceNgn?: number
   specialAccountUnlocked: boolean
   specialAccountBalanceNgn: number

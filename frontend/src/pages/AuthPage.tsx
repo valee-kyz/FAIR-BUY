@@ -3,20 +3,13 @@ import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
-  CalendarDays,
   Check,
-  Heart,
-  Home,
   FileText,
-  Hash,
-  MapPin,
-  Landmark,
   LockKeyhole,
   Mail,
   Phone,
   ShieldCheck,
   UserRound,
-  UsersRound,
   X,
 } from 'lucide-react'
 import { api } from '../lib/api'
@@ -43,24 +36,14 @@ const DEFAULT_TERMS = [
 
 interface RegistrationValues {
   fullName: string
-  gender: string
-  dateOfBirth: string
   phoneNumber: string
   email: string
   residentialAddress: string
-  stateOfOrigin: string
-  maritalStatus: string
-  nextOfKinName: string
-  nextOfKinPhone: string
-  nextOfKinRelationship: string
-  bankAccountName: string
-  bankName: string
-  bankAccountNumber: string
   username: string
   password: string
   confirmPassword: string
-  agentMarketerCode: string
   accountType: 'CUSTOMER' | 'AGENT'
+  agentMarketerCode: string
 }
 
 type PendingAuth =
@@ -89,24 +72,14 @@ interface TermsResponse {
 
 const emptyRegistration: RegistrationValues = {
   fullName: '',
-  gender: '',
-  dateOfBirth: '',
   phoneNumber: '',
   email: '',
   residentialAddress: '',
-  stateOfOrigin: '',
-  maritalStatus: '',
-  nextOfKinName: '',
-  nextOfKinPhone: '',
-  nextOfKinRelationship: '',
-  bankAccountName: '',
-  bankName: '',
-  bankAccountNumber: '',
   username: '',
   password: '',
   confirmPassword: '',
-  agentMarketerCode: '0000',
   accountType: 'CUSTOMER',
+  agentMarketerCode: '',
 }
 
 export default function AuthPage({
@@ -213,9 +186,14 @@ export default function AuthPage({
     }
     if (
       isRegister &&
-      !/^\d{4,5}$/.test(registration.agentMarketerCode)
+      (registration.accountType === 'CUSTOMER'
+        ? !/^\d{4,5}$/.test(registration.agentMarketerCode) ||
+          registration.agentMarketerCode === '0000'
+        : registration.agentMarketerCode !== '' &&
+          (!/^\d{4,5}$/.test(registration.agentMarketerCode) ||
+            registration.agentMarketerCode === '0000'))
     ) {
-      setError('Agent/Marketer Code must be four or five digits.')
+      setError('Enter a valid Marketer / Agent Code. The 0000 company code cannot be used.')
       return
     }
 
@@ -388,127 +366,30 @@ export default function AuthPage({
 
             {isRegister ? (
               <div className="space-y-5">
-                <FormSection
-                  number="01"
-                  title="Personal Details"
-                  description="A few details to set up your customer profile."
-                  icon={<UserRound size={17} />}
-                >
+                <FormSection number="01" title="Personal Details" description="Your basic account details." icon={<UserRound size={17} />}>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Full Name">
-                      <IconInput icon={UserRound}><input autoComplete="name" required minLength={2} maxLength={100} value={registration.fullName} onChange={(event) => updateRegistration('fullName', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Gender">
-                      <select required value={registration.gender} onChange={(event) => updateRegistration('gender', event.target.value)} className="form-control">
-                        <option value="" disabled>Select gender</option>
-                        <option value="FEMALE">Female</option>
-                        <option value="MALE">Male</option>
-                        <option value="OTHER">Other</option>
-                        <option value="PREFER_NOT_TO_SAY">Prefer not to say</option>
-                      </select>
-                    </Field>
-                    <Field label="Date of Birth">
-                      <IconInput icon={CalendarDays}><input type="date" required value={registration.dateOfBirth} onChange={(event) => updateRegistration('dateOfBirth', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Phone Number">
-                      <IconInput icon={Phone}><input type="tel" autoComplete="tel" required maxLength={20} value={registration.phoneNumber} onChange={(event) => updateRegistration('phoneNumber', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Email Address">
-                      <IconInput icon={Mail}><input type="email" autoComplete="email" required maxLength={254} value={registration.email} onChange={(event) => updateRegistration('email', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="State of Origin">
-                      <IconInput icon={MapPin}><input required maxLength={60} value={registration.stateOfOrigin} onChange={(event) => updateRegistration('stateOfOrigin', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Residential Address" className="sm:col-span-2">
-                      <IconInput icon={Home}><textarea autoComplete="street-address" required minLength={5} maxLength={300} rows={2} value={registration.residentialAddress} onChange={(event) => updateRegistration('residentialAddress', event.target.value)} className="form-control resize-y" /></IconInput>
-                    </Field>
-                    <Field label="Marital Status">
-                      <select required value={registration.maritalStatus} onChange={(event) => updateRegistration('maritalStatus', event.target.value)} className="form-control">
-                        <option value="" disabled>Select marital status</option>
-                        <option value="SINGLE">Single</option>
-                        <option value="MARRIED">Married</option>
-                        <option value="DIVORCED">Divorced</option>
-                        <option value="WIDOWED">Widowed</option>
-                        <option value="SEPARATED">Separated</option>
-                      </select>
-                    </Field>
+                    <Field label="Full Name"><IconInput icon={UserRound}><input autoComplete="name" required minLength={2} maxLength={100} value={registration.fullName} onChange={(event) => updateRegistration('fullName', event.target.value)} className="form-control" /></IconInput></Field>
+                    <Field label="Phone Number"><IconInput icon={Phone}><input type="tel" autoComplete="tel" required maxLength={20} value={registration.phoneNumber} onChange={(event) => updateRegistration('phoneNumber', event.target.value)} className="form-control" /></IconInput></Field>
+                    <Field label="Email Address" className="sm:col-span-2"><IconInput icon={Mail}><input type="email" autoComplete="email" required maxLength={254} value={registration.email} onChange={(event) => updateRegistration('email', event.target.value)} className="form-control" /></IconInput></Field>
+                    <Field label="Address" className="sm:col-span-2"><textarea autoComplete="street-address" required minLength={5} maxLength={300} rows={2} value={registration.residentialAddress} onChange={(event) => updateRegistration('residentialAddress', event.target.value)} className="form-control resize-y" /></Field>
                   </div>
                 </FormSection>
-
-                <FormSection
-                  number="02"
-                  title="Next of Kin Details"
-                  description="A trusted person we may contact in an emergency."
-                  icon={<UsersRound size={17} />}
-                >
+                <FormSection number="02" title="Security Information" description="Create your sign-in details and enter your Marketer / Agent Code." icon={<ShieldCheck size={17} />}>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Full Name">
-                      <IconInput icon={UserRound}><input required minLength={2} maxLength={100} value={registration.nextOfKinName} onChange={(event) => updateRegistration('nextOfKinName', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Phone Number">
-                      <IconInput icon={Phone}><input type="tel" required maxLength={20} value={registration.nextOfKinPhone} onChange={(event) => updateRegistration('nextOfKinPhone', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Relationship">
-                      <IconInput icon={Heart}><input required maxLength={60} value={registration.nextOfKinRelationship} onChange={(event) => updateRegistration('nextOfKinRelationship', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                  </div>
-                </FormSection>
-
-                <FormSection
-                  number="03"
-                  title="Bank Information"
-                  description="Provide the account details associated with your payments."
-                  icon={<Landmark size={17} />}
-                >
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Bank Account Name">
-                      <IconInput icon={UserRound}><input autoComplete="name" required maxLength={100} value={registration.bankAccountName} onChange={(event) => updateRegistration('bankAccountName', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Bank Name">
-                      <IconInput icon={Landmark}><input required maxLength={100} value={registration.bankName} onChange={(event) => updateRegistration('bankName', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Bank Account Number">
-                      <IconInput icon={Hash}><input inputMode="numeric" autoComplete="off" required maxLength={10} pattern="[0-9]{10}" value={registration.bankAccountNumber} onChange={(event) => updateRegistration('bankAccountNumber', event.target.value.replace(/\D/g, '').slice(0, 10))} className="form-control" /></IconInput>
-                    </Field>
-                  </div>
-                </FormSection>
-
-                <FormSection
-                  number="04"
-                  title="Security Information"
-                  description="Create your sign-in details and add your referral code."
-                  icon={<ShieldCheck size={17} />}
-                >
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Username">
-                      <IconInput icon={UserRound}><input autoComplete="username" required minLength={3} maxLength={32} pattern="(?:[A-Za-z0-9._]|-)+" value={registration.username} onChange={(event) => updateRegistration('username', event.target.value)} className="form-control" /></IconInput>
-                    </Field>
-                    <Field label="Agent/Marketer Code">
-                      <IconInput icon={BadgeCheck}><input inputMode="numeric" autoComplete="off" required maxLength={5} pattern="[0-9]{4,5}" value={registration.agentMarketerCode} onChange={(event) => updateRegistration('agentMarketerCode', event.target.value.replace(/\D/g, '').slice(0, 5))} className="form-control" /></IconInput>
-                    </Field>
                     <Field label="Account type">
-                      <select value={registration.accountType} onChange={(event) => {
-                        const accountType = event.target.value as RegistrationValues['accountType']
-                        setRegistration((current) => ({
-                          ...current,
-                          accountType,
-                        }))
-                      }} className="form-control">
+                      <select
+                        value={registration.accountType}
+                        onChange={(event) => updateRegistration('accountType', event.target.value as RegistrationValues['accountType'])}
+                        className="form-control"
+                      >
                         <option value="CUSTOMER">Customer</option>
                         <option value="AGENT">Agent / Marketer</option>
                       </select>
                     </Field>
-                    {registration.accountType === 'AGENT' && (
-                      <p className="sm:col-span-2 rounded-xl bg-[#F5EBCC] px-4 py-3 text-[11px] leading-5 text-[#8a6d00]">
-                        Your unique 5-digit referral code is created automatically when your account opens — no activation fee is required for agents.
-                      </p>
-                    )}
-                    <Field label="Password">
-                      <PasswordInput value={registration.password} onChange={(value) => updateRegistration('password', value)} autoComplete="new-password" required minLength={8} maxLength={128} />
-                    </Field>
-                    <Field label="Confirm Password">
-                      <PasswordInput value={registration.confirmPassword} onChange={(value) => updateRegistration('confirmPassword', value)} autoComplete="new-password" required minLength={8} maxLength={128} />
-                    </Field>
+                    <Field label="Username"><IconInput icon={UserRound}><input autoComplete="username" required minLength={3} maxLength={32} pattern="(?:[A-Za-z0-9._]|-)+" value={registration.username} onChange={(event) => updateRegistration('username', event.target.value)} className="form-control" /></IconInput></Field>
+                    <Field label="Marketer / Agent Code"><IconInput icon={BadgeCheck}><input inputMode="numeric" autoComplete="off" required={registration.accountType === 'CUSTOMER'} maxLength={5} pattern={registration.accountType === 'CUSTOMER' ? '[0-9]{4,5}' : undefined} value={registration.agentMarketerCode} onChange={(event) => updateRegistration('agentMarketerCode', event.target.value.replace(/\D/g, '').slice(0, 5))} className="form-control" /></IconInput></Field>
+                    <Field label="Password"><PasswordInput value={registration.password} onChange={(value) => updateRegistration('password', value)} autoComplete="new-password" required minLength={8} maxLength={128} /></Field>
+                    <Field label="Confirm Password"><PasswordInput value={registration.confirmPassword} onChange={(value) => updateRegistration('confirmPassword', value)} autoComplete="new-password" required minLength={8} maxLength={128} /></Field>
                   </div>
                 </FormSection>
               </div>

@@ -330,6 +330,8 @@ function mapUser(row: Record<string, unknown>): Record<string, unknown> {
     activationStatus: row.activation_status,
     tokenBalance: row.token_balance,
     agentCode: row.agent_code,
+    acCode: row.ac_code,
+    avatarUrl: row.avatar_url,
     commissionBalanceNgn: row.commission_balance_ngn,
     specialAccountUnlocked: row.special_account_unlocked,
     specialAccountBalanceNgn: Number(row.special_account_balance_ngn ?? 0),
@@ -482,28 +484,46 @@ const tokenPlans = [
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
-  gender: z.enum(['FEMALE', 'MALE', 'OTHER', 'PREFER_NOT_TO_SAY']),
-  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   phoneNumber: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/),
   email: z.string().email(),
   residentialAddress: z.string().trim().min(5).max(300),
-  stateOfOrigin: z.string().trim().min(2).max(60),
-  maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'SEPARATED']),
-  nextOfKinName: z.string().trim().min(2).max(100),
-  nextOfKinPhone: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/),
-  nextOfKinRelationship: z.string().trim().min(2).max(60),
-  bankAccountName: z.string().trim().min(2).max(100),
-  bankName: z.string().trim().min(2).max(100),
-  bankAccountNumber: z.string().trim().regex(/^\d{10}$/),
   username: z.string().trim().min(3).max(32).regex(/^[a-zA-Z0-9._-]+$/).transform((value) => value.toLowerCase()),
   password: z.string().min(8).max(128),
   confirmPassword: z.string().min(8).max(128),
-  agentMarketerCode: z.string().regex(/^\d{4,5}$/),
+  agentMarketerCode: z.string().optional(),
   accountType: z.enum(['CUSTOMER', 'AGENT']).default('CUSTOMER'),
   agentCode: z.string().optional(),
 }).refine((data) => data.password === data.confirmPassword, {
   message: 'Passwords do not match.',
+}).superRefine((data, context) => {
+  const code = data.agentMarketerCode ?? ''
+  if (
+    (data.accountType === 'CUSTOMER' || code !== '') &&
+    (!/^\d{4,5}$/.test(code) || code === '0000')
+  ) {
+    context.addIssue({
+      code: 'custom',
+      path: ['agentMarketerCode'],
+      message: 'Enter a valid Marketer / Agent Code. The 0000 company code cannot be used.',
+    })
+  }
 })
+
+const profileUpdateSchema = z.object({
+  avatarUrl: z.union([z.string().url(), z.literal('')]).optional(),
+  gender: z.enum(['FEMALE', 'MALE', 'OTHER', 'PREFER_NOT_TO_SAY']).optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  phoneNumber: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/).optional(),
+  residentialAddress: z.string().trim().min(5).max(300).optional(),
+  stateOfOrigin: z.string().trim().min(2).max(60).optional(),
+  maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'SEPARATED']).optional(),
+  nextOfKinName: z.string().trim().min(2).max(100).optional(),
+  nextOfKinPhone: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/).optional(),
+  nextOfKinRelationship: z.string().trim().min(2).max(60).optional(),
+  bankAccountName: z.string().trim().min(2).max(100).optional(),
+  bankName: z.string().trim().min(2).max(100).optional(),
+  bankAccountNumber: z.string().trim().regex(/^\d{10}$/).optional(),
+}).refine((value) => Object.keys(value).length > 0)
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
@@ -600,7 +620,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let allocatedAgentCode: string | null = null
 
       let referringAgent: { id: string } | null = null
-      if (registration.agentMarketerCode !== '0000') {
+      if (registration.agentMarketerCode) {
         const { data } = await db
           .from('users')
           .select('id')
@@ -608,9 +628,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .eq('role', 'AGENT')
           .maybeSingle()
         referringAgent = data
-        if (!referringAgent) {
-          return fail('Agent/Marketer Code is not registered. Use 0000 for the default Admin code.', 400)
-        }
+        if (!referringAgent) return fail('Agent/Marketer Code is not registered.', 400)
       }
       if (registration.accountType === 'AGENT') {
         // Agents skip the ₦2,000 activation; their unique 5-digit referral
@@ -641,6 +659,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       const userId = uuid()
+      let acCode = ''
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const candidate = `AC-${crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`
+        const { data: taken } = await db
+          .from('users')
+          .select('id')
+          .eq('ac_code', candidate)
+          .maybeSingle()
+        if (!taken) {
+          acCode = candidate
+          break
+        }
+      }
+      if (!acCode) return fail('Could not allocate a customer account code. Please try again.', 500)
       const { data: user, error: userError } = await db
         .from('users')
         .insert({
@@ -653,6 +685,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           activation_status: registration.accountType === 'AGENT' ? 'APPROVED' : 'UNPAID',
           token_balance: 0,
           agent_code: allocatedAgentCode,
+          ac_code: acCode,
           commission_balance_ngn: 0,
           monthly_charge_due_at: null,
           created_at: nowIso(),
@@ -662,19 +695,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (userError || !user) throw userError ?? new Error('User insert failed')
       const { error: profileError } = await db.from('customer_profiles').insert({
         user_id: userId,
-        gender: registration.gender,
-        date_of_birth: registration.dateOfBirth,
+        gender: '',
+        date_of_birth: '',
         phone_number: registration.phoneNumber,
         residential_address: registration.residentialAddress,
-        state_of_origin: registration.stateOfOrigin,
-        marital_status: registration.maritalStatus,
-        next_of_kin_name: registration.nextOfKinName,
-        next_of_kin_phone: registration.nextOfKinPhone,
-        next_of_kin_relationship: registration.nextOfKinRelationship,
-        bank_account_name: registration.bankAccountName,
-        bank_name: registration.bankName,
-        bank_account_number: registration.bankAccountNumber,
-        agent_marketer_code: registration.agentMarketerCode,
+        state_of_origin: '',
+        marital_status: '',
+        next_of_kin_name: '',
+        next_of_kin_phone: '',
+        next_of_kin_relationship: '',
+        bank_account_name: '',
+        bank_name: '',
+        bank_account_number: '',
+        agent_marketer_code: registration.agentMarketerCode ?? '',
       })
       if (profileError) throw profileError
       return json({
@@ -787,6 +820,57 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle()
       if (profileError) throw profileError
       return json({ user: mapUser(user), customerProfile: mapProfile(profile) })
+    }
+
+    if (path === '/auth/profile' && req.method === 'PATCH') {
+      if (!claims) return fail('Authentication required.', 401)
+      const parsed = profileUpdateSchema.safeParse(await req.json())
+      if (!parsed.success) return fail('Check the profile details and try again.', 400)
+      const updates: Record<string, unknown> = {}
+      const fieldMap: Record<string, string> = {
+        gender: 'gender',
+        dateOfBirth: 'date_of_birth',
+        phoneNumber: 'phone_number',
+        residentialAddress: 'residential_address',
+        stateOfOrigin: 'state_of_origin',
+        maritalStatus: 'marital_status',
+        nextOfKinName: 'next_of_kin_name',
+        nextOfKinPhone: 'next_of_kin_phone',
+        nextOfKinRelationship: 'next_of_kin_relationship',
+        bankAccountName: 'bank_account_name',
+        bankName: 'bank_name',
+        bankAccountNumber: 'bank_account_number',
+      }
+      for (const [key, value] of Object.entries(parsed.data)) {
+        if (key !== 'avatarUrl') updates[fieldMap[key]] = value
+      }
+      const profileQuery = Object.keys(updates).length > 0
+        ? db
+          .from('customer_profiles')
+          .update(updates)
+          .eq('user_id', claims.userId)
+          .select()
+          .maybeSingle()
+        : db
+          .from('customer_profiles')
+          .select('*')
+          .eq('user_id', claims.userId)
+          .maybeSingle()
+      const { data: profile, error: profileError } = await profileQuery
+      if (profileError) throw profileError
+      if (!profile) return fail('Customer profile not found.', 404)
+      let user: Record<string, unknown> | null = null
+      if (parsed.data.avatarUrl !== undefined) {
+        const { data: updatedUser, error: userError } = await db
+          .from('users')
+          .update({ avatar_url: parsed.data.avatarUrl || null })
+          .eq('id', claims.userId)
+          .select()
+          .maybeSingle()
+        if (userError) throw userError
+        user = updatedUser
+      }
+      return json({ customerProfile: mapProfile(profile), user: user ? mapUser(user) : undefined })
     }
 
     if (path === '/auth/change-password' && req.method === 'POST') {
@@ -1134,7 +1218,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const deliveryName = String(form.get('deliveryName') ?? '').trim()
       const deliveryPhone = String(form.get('deliveryPhone') ?? '').trim()
       const deliveryAddress = String(form.get('deliveryAddress') ?? '').trim()
-      const validPeriods: Record<string, number[]> = { DAILY: [7, 14, 30, 60], WEEKLY: [1, 3, 6, 12, 24, 52], MONTHLY: [3, 6, 12, 24] }
+      const validPeriods: Record<string, number[]> = { DAILY: [365], WEEKLY: [1, 3, 6, 12, 24, 52], MONTHLY: [3, 6, 12, 24] }
       if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !(frequency in validPeriods) || !validPeriods[frequency].includes(totalPeriods)) {
         return fail('Choose an item, a schedule, a valid number of payments, and provide payment details.', 400)
       }
@@ -2216,7 +2300,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         const { data, error } = await db
           .from('users')
           .select('*, customer_profiles(*)')
-          .order('created_at', { ascending: true })
+          .order('created_at', { ascending: false })
           .order('id')
           .range(offset, offset + pageSize - 1)
         if (error) throw error

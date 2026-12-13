@@ -4,15 +4,9 @@ import './index.css'
 import App from './App.tsx'
 
 if ('serviceWorker' in navigator) {
-  void navigator.serviceWorker.getRegistrations()
-    .then((registrations) => Promise.all(
-      registrations
-        .filter((registration) => new URL(registration.scope).pathname === '/')
-        .map((registration) => registration.unregister()),
-    ))
-    .catch((error: unknown) => {
-      console.error('Unable to remove a stale service worker registration:', error)
-    })
+  void navigator.serviceWorker.register('/sw.js').catch((error: unknown) => {
+    console.error('Unable to register the Fair Buy service worker:', error)
+  })
 }
 
 createRoot(document.getElementById('root')!).render(

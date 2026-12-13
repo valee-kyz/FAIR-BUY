@@ -8,7 +8,7 @@ import type { BankDetails, CartEntry, CatalogItem } from '../lib/types'
 type PaymentFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY'
 
 const frequencyPeriodOptions: Record<PaymentFrequency, number[]> = {
-  DAILY: [7, 14, 30, 60],
+  DAILY: [365],
   WEEKLY: [1, 3, 6, 12, 24, 52],
   MONTHLY: [3, 6, 12, 24],
 }

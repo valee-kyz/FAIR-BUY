@@ -282,7 +282,6 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [messageBody, setMessageBody] = useState('')
   const [messageBusy, setMessageBusy] = useState(false)
   const [messageError, setMessageError] = useState('')
-  const [activityFilter, setActivityFilter] = useState<'ALL' | 'ACTIVE' | 'NON_ACTIVE'>('ALL')
   const [loadTick, setLoadTick] = useState(0)
 
   const normalizedCatalogSearch = catalogSearch.trim().toLowerCase()
@@ -861,12 +860,14 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       user.customerProfile?.phoneNumber ?? '',
     ].some((value) => value.toLowerCase().includes(normalizedMemberSearch))
   })
-  const visibleUsers = activityFilter === 'ALL'
-    ? visibleUsersBySearch
-    : visibleUsersBySearch.filter((user) => activityFilter === 'ACTIVE' ? user.hasInstallmentPlan : !user.hasInstallmentPlan)
+  const registeredUsers = visibleUsersBySearch
+  const activeUsers = visibleUsersBySearch.filter((user) => user.hasInstallmentPlan)
   const activeCount = users.filter((user) => user.hasInstallmentPlan).length
   const selectedItemPlans = selectedCatalogItem && Array.isArray(plans)
     ? plans.filter((row) => row?.plan?.catalogItemId === selectedCatalogItem.id)
+    : []
+  const selectedMemberPlans = selectedMember
+    ? plans.filter((row) => row.plan.userId === selectedMember.id)
     : []
   const pendingCount = (name: AdminTab): number => {
     if (name === 'Activations') return overview?.pendingPayments ?? 0
@@ -1669,31 +1670,12 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
           )}
 
           {tab === 'Users' && (
+            <div className="space-y-6">
             <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
               <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">All member accounts</h2>
-                  <p className="mt-1 text-xs text-slate-400">Search members, open their full profile, and manage access or token balances.</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold">
-                  {([
-                    ['ALL', `All (${users.length})`],
-                    ['ACTIVE', `Active (${activeCount})`],
-                    ['NON_ACTIVE', `Non-Active (${users.length - activeCount})`],
-                  ] as const).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setActivityFilter(value)}
-                      className={`rounded-full px-3 py-2 transition ${
-                        activityFilter === value
-                          ? 'bg-[#0B2545] text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  <h2 className="text-sm font-semibold text-slate-900">Registered Accounts</h2>
+                  <p className="mt-1 text-xs text-slate-400">Newest registered accounts appear first.</p>
                 </div>
                 <label className="relative block w-full sm:max-w-xs">
                   <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -1713,16 +1695,17 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     <tr><th className="px-5 py-3">S/N</th><th className="px-5 py-3">Member (click to view full profile)</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Activation</th><th className="px-5 py-3">Plan</th><th className="px-5 py-3">Token balance</th><th className="px-5 py-3">Joined</th><th className="px-5 py-3">Actions</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {visibleUsers.map((user) => {
+                    {registeredUsers.map((user, index) => {
                       const draft = userDrafts[user.id] ?? { tokenBalance: String(user.tokenBalance), role: user.role, activationStatus: user.activationStatus }
                       return (
                         <tr key={user.id}>
-                          <td className="px-5 py-4 text-xs font-bold text-slate-500">{user.serialNumber}</td>
+                          <td className="px-5 py-4 text-xs font-bold text-slate-500">{index + 1}</td>
                           <td className="px-5 py-4">
                             <button type="button" onClick={() => setSelectedMember(user)} className="text-left">
                               <span className="block text-xs font-bold text-slate-800 hover:text-[#A67C00]">{user.fullName}</span>
                               <span className="mt-1 block text-[10px] text-slate-400">{user.email}</span>
-                              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#A67C00]"><Eye size={11} /> View full profile</span>
+                              <span className="mt-1 block text-[10px] font-semibold text-slate-500">AC Code: {user.acCode ?? 'Pending'}</span>
+                              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#A67C00]"><Eye size={11} /> View Account</span>
                             </button>
                           </td>
                           <td className="px-5 py-4"><select value={draft.role} onChange={(event) => setUserDrafts({ ...userDrafts, [user.id]: { ...draft, role: event.target.value as User['role'] } })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700"><option value="USER">User</option><option value="CUSTOMER">Customer</option><option value="AGENT">Agent</option><option value="ADMIN">Admin</option></select></td>
@@ -1737,9 +1720,36 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                   </tbody>
                 </table>
                 {!users.length && <QuietEmpty text="No member accounts have been created yet." />}
-                {users.length > 0 && !visibleUsers.length && <QuietEmpty text="No members match that search." />}
+                {users.length > 0 && !registeredUsers.length && <QuietEmpty text="No members match that search." />}
               </div>
             </section>
+            <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+              <div className="border-b border-slate-100 px-5 py-4">
+                <h2 className="text-sm font-semibold text-slate-900">Active Running Accounts</h2>
+                <p className="mt-1 text-xs text-slate-400">Accounts with an active installment plan, newest first.</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[940px] text-left">
+                  <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                    <tr><th className="px-5 py-3">S/N</th><th className="px-5 py-3">Member</th><th className="px-5 py-3">AC Code</th><th className="px-5 py-3">Plan</th><th className="px-5 py-3">Joined</th><th className="px-5 py-3">Action</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {activeUsers.map((user, index) => (
+                      <tr key={user.id}>
+                        <td className="px-5 py-4 text-xs font-bold text-slate-500">{index + 1}</td>
+                        <td className="px-5 py-4"><span className="block text-xs font-bold text-slate-800">{user.fullName}</span><span className="mt-1 block text-[10px] text-slate-400">{user.email}</span></td>
+                        <td className="px-5 py-4 text-xs font-semibold text-slate-700">{user.acCode ?? 'Pending'}</td>
+                        <td className="px-5 py-4"><span className="rounded-full bg-[#F5EBCC] px-2.5 py-1 text-[10px] font-bold text-[#A67C00]">Active plan</span></td>
+                        <td className="px-5 py-4 text-xs text-slate-500">{formatDate(user.createdAt)}</td>
+                        <td className="px-5 py-4"><button type="button" onClick={() => setSelectedMember(user)} className="inline-flex items-center gap-1 rounded-lg bg-[#0B2545] px-3 py-2 text-[10px] font-bold text-white"><Eye size={12} /> View Account</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!activeUsers.length && <QuietEmpty text="No active running accounts." />}
+              </div>
+            </section>
+            </div>
           )}
 
           {tab === 'Installments' && (
@@ -2130,6 +2140,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                 { label: 'Email', value: selectedMember.email },
                 { label: 'Username', value: selectedMember.username || 'Not set' },
                 { label: 'Account ID', value: selectedMember.id },
+                { label: 'AC Code', value: selectedMember.acCode ?? 'Pending' },
                 { label: 'Role', value: selectedMember.role },
                 { label: 'Activation status', value: selectedMember.activationStatus },
                 { label: 'Token balance', value: selectedMember.tokenBalance.toLocaleString('en-NG') },
@@ -2172,6 +2183,28 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                 This legacy account has no additional registration profile.
               </p>
             )}
+            <section className="rounded-xl border border-slate-100 p-4">
+              <h3 className="text-sm font-semibold text-slate-900">Plans and activity</h3>
+              {selectedMemberPlans.length ? (
+                <div className="mt-3 space-y-3">
+                  {selectedMemberPlans.map((row) => (
+                    <div key={row.plan.id} className="rounded-xl bg-slate-50 p-3">
+                      <p className="text-xs font-bold text-slate-800">
+                        {row.item ? `${row.item.brand} ${row.item.model}` : 'Installment plan'}
+                      </p>
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        {row.plan.frequency.toLowerCase()} · {row.plan.periodsPaid} of {row.plan.totalPeriods} paid
+                      </p>
+                      <p className="mt-1 text-[10px] font-semibold text-slate-600">
+                        {row.plan.status} · {formatNaira(row.plan.amountRemittedNgn)} of {formatNaira(row.plan.totalPriceNgn)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-3 text-xs leading-5 text-slate-500">No installment plan activity for this account.</p>
+              )}
+            </section>
           </div>
         </AdminModal>
       )}
