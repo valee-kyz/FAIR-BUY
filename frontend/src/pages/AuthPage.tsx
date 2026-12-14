@@ -187,13 +187,11 @@ export default function AuthPage({
     if (
       isRegister &&
       (registration.accountType === 'CUSTOMER'
-        ? !/^\d{4,5}$/.test(registration.agentMarketerCode) ||
-          registration.agentMarketerCode === '0000'
+        ? !/^\d{4,5}$/.test(registration.agentMarketerCode)
         : registration.agentMarketerCode !== '' &&
-          (!/^\d{4,5}$/.test(registration.agentMarketerCode) ||
-            registration.agentMarketerCode === '0000'))
+          !/^\d{4,5}$/.test(registration.agentMarketerCode))
     ) {
-      setError('Enter a valid Marketer / Agent Code. The 0000 company code cannot be used.')
+      setError('Enter a valid Marketer / Agent Code.')
       return
     }
 

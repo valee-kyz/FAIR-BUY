@@ -2110,7 +2110,7 @@ export default function Dashboard({
                     <div className="mb-4">
                       <h2 className="text-lg font-semibold tracking-tight text-slate-900">Commission payout</h2>
                       <p className="mt-1 text-xs leading-5 text-slate-500">
-                        Request your earned 2% commission on base product principal paid (excluding the 5% installment markup) as a cash payout. Admin reviews and releases the payment to your registered bank account.
+                        Request your earned 2% commission. Admin reviews and releases the payment to your registered bank account.
                       </p>
                     </div>
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5EBCC] px-4 py-3">

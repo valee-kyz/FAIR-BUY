@@ -497,14 +497,15 @@ const registerSchema = z.object({
   message: 'Passwords do not match.',
 }).superRefine((data, context) => {
   const code = data.agentMarketerCode ?? ''
-  if (
-    (data.accountType === 'CUSTOMER' || code !== '') &&
-    (!/^\d{4,5}$/.test(code) || code === '0000')
-  ) {
+  const invalidCustomerCode = data.accountType === 'CUSTOMER' && !/^\d{4,5}$/.test(code)
+  const invalidAgentCode = data.accountType === 'AGENT' &&
+    code !== '' &&
+    !/^\d{4,5}$/.test(code)
+  if (invalidCustomerCode || invalidAgentCode) {
     context.addIssue({
       code: 'custom',
       path: ['agentMarketerCode'],
-      message: 'Enter a valid Marketer / Agent Code. The 0000 company code cannot be used.',
+      message: 'Enter a valid Marketer / Agent Code.',
     })
   }
 })
@@ -620,7 +621,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let allocatedAgentCode: string | null = null
 
       let referringAgent: { id: string } | null = null
-      if (registration.agentMarketerCode) {
+      if (registration.agentMarketerCode && registration.agentMarketerCode !== '0000') {
         const { data } = await db
           .from('users')
           .select('id')

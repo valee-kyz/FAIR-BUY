@@ -201,14 +201,15 @@ const registerSchema = z.object({
   message: 'Only agents may register an agent code.',
 }).superRefine((data, context) => {
   const code = data.agentMarketerCode ?? ''
-  if (
-    (data.accountType === 'CUSTOMER' || code !== '') &&
-    (!/^\d{4,5}$/.test(code) || code === '0000')
-  ) {
+  const invalidCustomerCode = data.accountType === 'CUSTOMER' && !/^\d{4,5}$/.test(code)
+  const invalidAgentCode = data.accountType === 'AGENT' &&
+    code !== '' &&
+    !/^\d{4,5}$/.test(code)
+  if (invalidCustomerCode || invalidAgentCode) {
     context.addIssue({
       code: 'custom',
       path: ['agentMarketerCode'],
-      message: 'Enter a valid Marketer / Agent Code. The 0000 company code cannot be used.',
+      message: 'Enter a valid Marketer / Agent Code.',
     })
   }
 })
@@ -243,12 +244,14 @@ router.post('/auth/register', async (req: Request, res: Response) => {
     typeof req.body?.agentMarketerCode === 'string'
       ? req.body.agentMarketerCode
       : ''
-  if (
-    (req.body?.accountType === 'CUSTOMER' || agentMarketerCode !== '') &&
-    (!/^\d{4,5}$/.test(agentMarketerCode) || agentMarketerCode === '0000')
-  ) {
+  const invalidCustomerCode = req.body?.accountType === 'CUSTOMER' &&
+    !/^\d{4,5}$/.test(agentMarketerCode)
+  const invalidAgentCode = req.body?.accountType === 'AGENT' &&
+    agentMarketerCode !== '' &&
+    !/^\d{4,5}$/.test(agentMarketerCode)
+  if (invalidCustomerCode || invalidAgentCode) {
     res.status(400).json({
-      error: 'Enter a valid Marketer / Agent Code. The 0000 company code cannot be used.',
+      error: 'Enter a valid Marketer / Agent Code.',
     })
     return
   }
@@ -258,7 +261,7 @@ router.post('/auth/register', async (req: Request, res: Response) => {
     return
   }
   const { confirmPassword: _confirmPassword, ...registration } = parsed.data
-  if (registration.agentMarketerCode) {
+  if (registration.agentMarketerCode && registration.agentMarketerCode !== '0000') {
     const [referringAgent] = await db
       .select({ id: users.id })
       .from(users)
