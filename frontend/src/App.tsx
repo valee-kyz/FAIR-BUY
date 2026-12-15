@@ -88,9 +88,10 @@ export default function App() {
     window.localStorage.removeItem(TOKEN_KEY)
     setToken('')
     setUser(null)
-    window.history.pushState({}, '', '/')
-    setPath('/')
-  }, [])
+    const destination = user?.role === 'ADMIN' ? '/admin/login' : '/'
+    window.history.pushState({}, '', destination)
+    setPath(destination)
+  }, [user])
 
   const finishRecovery = useCallback(() => {
     setRecoveryToken('')

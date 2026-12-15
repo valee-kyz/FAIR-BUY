@@ -858,6 +858,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       user.email,
       user.username ?? '',
       user.customerProfile?.phoneNumber ?? '',
+      user.acCode ?? '',
     ].some((value) => value.toLowerCase().includes(normalizedMemberSearch))
   })
   const registeredUsers = visibleUsersBySearch
@@ -1683,7 +1684,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     type="search"
                     value={memberSearch}
                     onChange={(event) => setMemberSearch(event.target.value)}
-                    placeholder="Search name, email, username or phone"
+                    placeholder="Search name, email, username, phone or account code"
                     aria-label="Search members"
                     className="form-control pl-9"
                   />
@@ -2143,7 +2144,9 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                 { label: 'AC Code', value: selectedMember.acCode ?? 'Pending' },
                 { label: 'Role', value: selectedMember.role },
                 { label: 'Activation status', value: selectedMember.activationStatus },
-                { label: 'Token balance', value: selectedMember.tokenBalance.toLocaleString('en-NG') },
+                { label: 'Special account unlock', value: selectedMember.specialAccountUnlocked ? 'Unlocked' : 'Locked' },
+                { label: 'Token wallet balance', value: selectedMember.tokenBalance.toLocaleString('en-NG') },
+                { label: 'Special account balance', value: selectedMember.specialAccountBalanceNgn.toLocaleString('en-NG') },
                 { label: 'Joined', value: formatDate(selectedMember.createdAt) },
               ]}
             />

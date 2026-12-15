@@ -212,6 +212,169 @@ const frequencyLabel: Record<PaymentFrequency, string> = {
   MONTHLY: 'monthly',
 }
 
+function scheduleInstallmentAmount(
+  totalPriceNgn: number,
+  frequency: PaymentFrequency,
+  periods: number,
+  periodIndex: number,
+): number {
+  if (frequency === 'WEEKLY' && periods === 52) {
+    return fiftyTwoWeekPaymentAmount(totalPriceNgn, periodIndex)
+  }
+  return firstInstallmentAmount(totalPriceNgn, frequency, periods)
+}
+
+function periodLabel(frequency: PaymentFrequency, periodIndex: number): string {
+  const position = periodIndex + 1
+  if (frequency === 'DAILY') return `Day ${position}`
+  if (frequency === 'MONTHLY') {
+    const suffix = position === 1 ? 'st' : position === 2 ? 'nd' : position === 3 ? 'rd' : 'th'
+    return `${position}${suffix} Month`
+  }
+  const suffix = position === 1 ? 'st' : position === 2 ? 'nd' : position === 3 ? 'rd' : 'th'
+  return `${position}${suffix} Week`
+}
+
+function InstallmentSchedule({
+  plan,
+  pendingPeriods,
+}: {
+  plan: InstallmentPlan
+  pendingPeriods: number
+}) {
+  const [open, setOpen] = useState(true)
+  const [frequency, setFrequency] = useState<PaymentFrequency>(plan.frequency)
+  const [periods, setPeriods] = useState(plan.totalPeriods)
+  const [totalAmount, setTotalAmount] = useState(plan.totalPriceNgn)
+  const [page, setPage] = useState(1)
+  const pageSize = 10
+  const periodOptions = frequency === 'DAILY'
+    ? Array.from({ length: 365 }, (_, index) => index + 1)
+    : frequency === 'WEEKLY'
+      ? Array.from({ length: 52 }, (_, index) => index + 1)
+      : Array.from({ length: 12 }, (_, index) => index + 1)
+  const pageCount = Math.max(1, Math.ceil(periods / pageSize))
+  const visiblePage = Math.min(page, pageCount)
+  const firstVisiblePeriod = (visiblePage - 1) * pageSize
+  const visiblePeriods = Array.from(
+    { length: Math.min(pageSize, periods - firstVisiblePeriod) },
+    (_, index) => firstVisiblePeriod + index,
+  )
+
+  function changeFrequency(nextFrequency: PaymentFrequency) {
+    setFrequency(nextFrequency)
+    const maxPeriods = nextFrequency === 'DAILY' ? 365 : nextFrequency === 'WEEKLY' ? 52 : 12
+    setPeriods((current) => Math.min(current, maxPeriods))
+    setPage(1)
+  }
+
+  return (
+    <section className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 bg-[#0B2545] px-4 py-3 text-left text-white"
+      >
+        <span>
+          <span className="block text-xs font-bold">Dynamic payment schedule</span>
+          <span className="mt-0.5 block text-[10px] text-[#c8d4e6]">View every split payment and its status</span>
+        </span>
+        <ChevronDown size={17} className={`shrink-0 text-[#E3C05C] transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      <div className={`grid transition-[grid-template-rows] duration-300 ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+        <div className="overflow-hidden">
+          <div className="space-y-4 p-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Plan frequency
+                <select
+                  value={frequency}
+                  onChange={(event) => changeFrequency(event.target.value as PaymentFrequency)}
+                  className="form-control mt-1.5 normal-case tracking-normal"
+                >
+                  <option value="DAILY">Daily</option>
+                  <option value="WEEKLY">Weekly</option>
+                  <option value="MONTHLY">Monthly</option>
+                </select>
+              </label>
+              <label className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Duration
+                <select
+                  value={periods}
+                  onChange={(event) => {
+                    setPeriods(Number(event.target.value))
+                    setPage(1)
+                  }}
+                  className="form-control mt-1.5 normal-case tracking-normal"
+                >
+                  {periodOptions.map((period) => (
+                    <option key={period} value={period}>
+                      {period} {frequency === 'DAILY' ? 'days' : frequency === 'WEEKLY' ? 'weeks' : 'months'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Total plan amount
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={totalAmount}
+                  onChange={(event) => setTotalAmount(Math.max(0, Number(event.target.value) || 0))}
+                  className="form-control mt-1.5 normal-case tracking-normal"
+                />
+              </label>
+            </div>
+            <div className="space-y-2">
+              {visiblePeriods.map((periodIndex) => {
+                const paid = periodIndex < plan.periodsPaid
+                const pending = !paid && periodIndex < plan.periodsPaid + pendingPeriods
+                return (
+                  <div
+                    key={periodIndex}
+                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-3"
+                  >
+                    <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${paid ? 'bg-[#F5EBCC] text-[#A67C00]' : pending ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-500'}`}>
+                      {paid ? 'Paid' : pending ? 'Pending' : 'Unpaid'}
+                    </span>
+                    <span className="rounded-lg border border-[#E5D9A8] bg-white px-3 py-2 text-center text-sm font-black text-[#0B2545]">
+                      {formatNaira(scheduleInstallmentAmount(totalAmount, frequency, periods, periodIndex))}
+                    </span>
+                    <span className="text-right text-[10px] font-bold text-slate-600">{periodLabel(frequency, periodIndex)}</span>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+              <span className="text-[10px] font-semibold text-slate-500">Page {visiblePage} of {pageCount}</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={visiblePage === 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-600 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={visiblePage === pageCount}
+                  onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+                  className="rounded-lg bg-[#0B2545] px-3 py-2 text-[10px] font-bold text-white disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 const TOKEN_ACTIVITY_PAGE_SIZE = 4
 const INSTALLMENT_PAGE_SIZE = 2
 const PRODUCT_PAGE_SIZE = 12
@@ -1131,7 +1294,7 @@ export default function Dashboard({
   }
 
   async function checkoutCart(details: CartCheckoutDetails) {
-    if (!requireActivation()) return
+    if (!requireCartActivation()) return
     if (isAgent) {
       setError('Agent and marketer accounts cannot checkout or buy items.')
       return
@@ -1438,15 +1601,57 @@ export default function Dashboard({
             </div>
           )}
 
-          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#A67C00]">
-                {new Intl.DateTimeFormat('en-NG', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)}
-              </p>
-              <h1 className="text-[28px] font-semibold tracking-[-.04em] text-slate-950 sm:text-3xl">
-                {tab === 'Overview'
-                  ? `Hi ${user.fullName}, Great to see you.`
-                  : tab === 'Shop'
+          {tab === 'Overview' ? (
+            <section className="relative mb-7 overflow-hidden rounded-[1.65rem] border border-[#C9A227]/50 bg-[#0B2545] px-5 py-6 shadow-[0_24px_70px_-48px_rgba(11,37,69,.8)] sm:px-8 sm:py-8">
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(201,162,39,.24),transparent_70%)]" />
+                <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.035)_1px,transparent_1px)] bg-[size:36px_36px]" />
+              </div>
+              <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-4">
+                  <div className="shrink-0 rounded-full border-2 border-[#E5C55A] p-[3px] shadow-[0_0_0_3px_rgba(201,162,39,.14)]">
+                    <AvatarBadge avatarUrl={user.avatarUrl} fullName={user.fullName} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#E5C55A]">
+                      {new Intl.DateTimeFormat('en-NG', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)}
+                    </p>
+                    <h1 className="mt-1 truncate text-[26px] font-bold tracking-[-.035em] text-white sm:text-3xl">
+                      Welcome, <span className="text-[#E5C55A]">{user.fullName}</span>
+                    </h1>
+                    <p className="mt-2 max-w-xl text-sm leading-6 text-[#C8D4E6]">
+                      Your trusted installment shopping dashboard — plan with confidence, track every payment, and move closer to your goals.
+                    </p>
+                  </div>
+                </div>
+                <div className="shrink-0 rounded-2xl border border-[#E5C55A]/35 bg-white/[.07] p-4 backdrop-blur-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#E5C55A]">Customer Account Code</p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="rounded-full bg-[#C9A227] px-3 py-2 text-sm font-black tracking-[.12em] text-[#0B2545]">
+                      {user.acCode ?? 'Pending'}
+                    </span>
+                    {user.acCode && (
+                      <button
+                        type="button"
+                        onClick={() => void copy(user.acCode ?? '')}
+                        aria-label="Copy account code"
+                        className="grid h-9 w-9 place-items-center rounded-full border border-white/15 text-[#E5C55A] transition hover:bg-white/10"
+                      >
+                        <Copy size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="mb-2 text-xs font-bold uppercase tracking-[.17em] text-[#A67C00]">
+                  {new Intl.DateTimeFormat('en-NG', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)}
+                </p>
+                <h1 className="text-[28px] font-semibold tracking-[-.04em] text-slate-950 sm:text-3xl">
+                  {tab === 'Shop'
                     ? 'Find your next essential'
                     : tab === 'Wallet'
                       ? 'Your token wallet'
@@ -1454,25 +1659,18 @@ export default function Dashboard({
                         ? 'Your installment plans'
                         : tab === 'Special Account'
                           ? 'Your Special Account'
-                        : tab === 'Earnings'
-                          ? 'Your agent earnings'
-                        : 'Your profile'}
-              </h1>
-              <p className="mt-2 text-sm text-slate-500">
-                {tab === 'Overview'
-                  ? 'A little progress today brings the things you want closer.'
-                    : tab === 'Profile'
-                      ? 'Your registered information is available here in read-only form.'
-                  : 'Your Fair Buy account, all in one place.'}
-              </p>
+                          : tab === 'Earnings'
+                            ? 'Your agent earnings'
+                            : 'Your profile'}
+                </h1>
+                <p className="mt-2 text-sm text-slate-500">
+                  {tab === 'Profile'
+                    ? 'Your registered information is available here in read-only form.'
+                    : 'Your Fair Buy account, all in one place.'}
+                </p>
+              </div>
             </div>
-            {tab === 'Overview' && (
-              <span className="inline-flex items-center gap-2 rounded-full border border-amber-100 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700">
-                <Trophy size={15} /> Fair Buy Member
-              </span>
-            )}
-
-          </div>
+          )}
 
           {approved && (
             <>
@@ -2911,6 +3109,11 @@ export default function Dashboard({
         const pendingPeriods = isFiftyTwoWeekPlan && pendingTotal > 0
           ? countFiftyTwoWeekPayments(plan.totalPriceNgn, plan.periodsPaid, pendingTotal)
           : 0
+        const schedulePendingPeriods = pendingTotal > 0
+          ? isFiftyTwoWeekPlan
+            ? pendingPeriods ?? 0
+            : Math.min(plan.totalPeriods, Math.floor(pendingTotal / plan.amountPerPeriodNgn))
+          : 0
         const maxUnits = isFiftyTwoWeekPlan
           ? Math.max(0, plan.totalPeriods - plan.periodsPaid - (pendingPeriods ?? 0))
           : Math.max(1, Math.min(Math.floor(remaining / unit), plan.totalPeriods - plan.periodsPaid))
@@ -2988,6 +3191,7 @@ export default function Dashboard({
                 {plan.totalPeriods} {frequencyLabel[plan.frequency]} payments of {paymentRangeText(plan.totalPriceNgn, plan.frequency, plan.totalPeriods)} · {plan.periodsPaid} of {plan.totalPeriods} paid
               </p>
             </div>
+            <InstallmentSchedule plan={plan} pendingPeriods={schedulePendingPeriods} />
             {plan.status === 'ACTIVE' && (
               <button
                 type="button"

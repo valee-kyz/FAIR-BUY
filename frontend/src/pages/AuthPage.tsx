@@ -239,7 +239,7 @@ export default function AuthPage({
     setError('')
     setLoginPassword('')
     closeAgreement()
-    window.history.replaceState({}, '', next === 'admin' ? '/admin' : '/')
+    window.history.replaceState({}, '', next === 'admin' ? '/admin/login' : '/')
   }
 
   async function requestPasswordReset(event: FormEvent<HTMLFormElement>) {
@@ -324,7 +324,7 @@ export default function AuthPage({
           }`}
         >
           <div className="border-b border-slate-100 px-5 py-7 sm:px-9 sm:py-8">
-            {mode === 'admin' && (
+            {mode === 'admin' && !startAdmin && (
               <button
                 type="button"
                 onClick={() => changeMode('login')}
@@ -460,15 +460,6 @@ export default function AuthPage({
                   {isRegister ? 'Sign in' : 'Create an account'}
                 </button>
               </p>
-            )}
-            {mode === 'login' && (
-              <button
-                type="button"
-                onClick={() => changeMode('admin')}
-                className="mx-auto mt-5 flex items-center gap-2 text-xs font-medium text-slate-400 transition hover:text-slate-600"
-              >
-                <ShieldCheck size={14} /> Administrator sign in
-              </button>
             )}
           </form>
         </section>
