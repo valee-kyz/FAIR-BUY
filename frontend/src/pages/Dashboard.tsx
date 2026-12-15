@@ -152,14 +152,13 @@ function AvatarInitial({ fullName }: { fullName: string }) {
 }
 
 function ChristmasGreetingBanner({ message }: { message: string }) {
-
   return (
     <section
       aria-label={message}
-      className="relative mb-4 overflow-hidden rounded-full border border-[#C9A227]/80 bg-[linear-gradient(90deg,#0B2545,#7f1d1d,#0B2545)] px-4 py-2 shadow-[0_8px_24px_-16px_rgba(11,37,69,.9)]"
+      className="relative mb-4 flex h-9 items-center overflow-hidden rounded-full border border-[#C9A227]/80 bg-[linear-gradient(90deg,#0B2545,#7f1d1d,#0B2545)] px-3 shadow-[0_8px_24px_-16px_rgba(11,37,69,.9)]"
     >
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-3">
-        <svg viewBox="0 0 48 24" className="h-5 w-10">
+      <div aria-hidden="true" className="pointer-events-none flex shrink-0 items-center gap-1.5">
+        <svg viewBox="0 0 48 24" className="h-4 w-7">
           <path d="M24 21C19 15 12 15 7 20C12 11 18 10 24 16C30 10 36 11 41 20C36 15 29 15 24 21Z" fill="#3f7d4a" />
           <g fill="#b91c1c">
             <ellipse cx="24" cy="8" rx="4" ry="8" />
@@ -170,16 +169,32 @@ function ChristmasGreetingBanner({ message }: { message: string }) {
           </g>
           <circle cx="24" cy="8" r="3" fill="#E3C05C" />
         </svg>
-        <div className="flex gap-2">
+        <div className="flex gap-1">
           {[0, 180, 360, 540].map((delay) => (
             <span
               key={delay}
-              className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#F6D98A] shadow-[0_0_8px_#F6D98A]"
+              className="h-1 w-1 animate-pulse rounded-full bg-[#F6D98A] shadow-[0_0_6px_#F6D98A]"
               style={{ animationDelay: `${delay}ms` }}
             />
           ))}
         </div>
-        <svg viewBox="0 0 48 24" className="h-5 w-10">
+      </div>
+      <div className="christmas-marquee relative min-w-0 flex-1 overflow-hidden">
+        <span className="christmas-marquee-track whitespace-nowrap inline-block text-xs font-bold tracking-[.01em] text-white">
+          {message}
+        </span>
+      </div>
+      <div aria-hidden="true" className="pointer-events-none flex shrink-0 items-center gap-1.5">
+        <div className="flex gap-1">
+          {[540, 360, 180, 0].map((delay) => (
+            <span
+              key={delay}
+              className="h-1 w-1 animate-pulse rounded-full bg-[#F6D98A] shadow-[0_0_6px_#F6D98A]"
+              style={{ animationDelay: `${delay}ms` }}
+            />
+          ))}
+        </div>
+        <svg viewBox="0 0 48 24" className="h-4 w-7">
           <path d="M24 21C19 15 12 15 7 20C12 11 18 10 24 16C30 10 36 11 41 20C36 15 29 15 24 21Z" fill="#3f7d4a" />
           <g fill="#b91c1c">
             <ellipse cx="24" cy="8" rx="4" ry="8" />
@@ -190,14 +205,6 @@ function ChristmasGreetingBanner({ message }: { message: string }) {
           </g>
           <circle cx="24" cy="8" r="3" fill="#E3C05C" />
         </svg>
-      </div>
-      <div className="christmas-marquee overflow-hidden">
-        <div className="christmas-marquee-track">
-          <span className="christmas-marquee-segment text-white">{message}</span>
-          <span className="christmas-marquee-segment" aria-hidden="true">
-            <span className="text-white">{message}</span>
-          </span>
-        </div>
       </div>
     </section>
   )

@@ -889,6 +889,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
   const visiblePayments = payments.filter((payment) => payment.status === activationFilter)
   const normalizedMemberSearch = memberSearch.trim().toLowerCase()
+  const registrationNumberById = new Map(
+    [...users]
+      .sort((first, second) => safeDate(first.createdAt).getTime() - safeDate(second.createdAt).getTime())
+      .map((user, index) => [user.id, index + 1]),
+  )
   const visibleUsersBySearch = users.filter((user) => {
     if (!normalizedMemberSearch) return true
     return [
@@ -1734,11 +1739,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     <tr><th className="px-5 py-3">S/N</th><th className="px-5 py-3">Member (click to view full profile)</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Activation</th><th className="px-5 py-3">Plan</th><th className="px-5 py-3">Token balance</th><th className="px-5 py-3">Joined</th><th className="px-5 py-3">Actions</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {registeredUsers.map((user, index) => {
+                    {registeredUsers.map((user) => {
                       const draft = userDrafts[user.id] ?? { tokenBalance: String(user.tokenBalance), role: user.role, activationStatus: user.activationStatus }
                       return (
                         <tr key={user.id}>
-                          <td className="px-5 py-4 text-xs font-bold text-slate-500">{index + 1}</td>
+                          <td className="px-5 py-4 text-xs font-bold text-slate-500">{registrationNumberById.get(user.id)}</td>
                           <td className="px-5 py-4">
                             <button type="button" onClick={() => setSelectedMember(user)} className="text-left">
                               <span className="block text-xs font-bold text-slate-800 hover:text-[#A67C00]">{user.fullName}</span>
