@@ -8,6 +8,7 @@ import { api } from './lib/api'
 import type { User } from './lib/types'
 
 const TOKEN_KEY = 'gst_access_token'
+const LOGIN_TIMESTAMP_KEY = 'gst_login_timestamp'
 
 function readRecoveryToken(): string {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''))
@@ -22,8 +23,17 @@ function readStoredToken(): string {
   }
 }
 
+function readStoredLoginTimestamp(): string {
+  try {
+    return window.localStorage.getItem(LOGIN_TIMESTAMP_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 export default function App() {
   const [token, setToken] = useState(readStoredToken)
+  const [loginTimestamp, setLoginTimestamp] = useState(readStoredLoginTimestamp)
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(Boolean(readStoredToken()))
   const [path, setPath] = useState(window.location.pathname)
@@ -86,7 +96,9 @@ export default function App() {
 
   const signOut = useCallback(() => {
     window.localStorage.removeItem(TOKEN_KEY)
+    window.localStorage.removeItem(LOGIN_TIMESTAMP_KEY)
     setToken('')
+    setLoginTimestamp('')
     setUser(null)
     const destination = user?.role === 'ADMIN' ? '/admin/login' : '/'
     window.history.pushState({}, '', destination)
@@ -100,8 +112,11 @@ export default function App() {
   }, [])
 
   function signIn(accessToken: string, authenticatedUser: User) {
+    const signedInAt = new Date().toISOString()
     window.localStorage.setItem(TOKEN_KEY, accessToken)
+    window.localStorage.setItem(LOGIN_TIMESTAMP_KEY, signedInAt)
     setToken(accessToken)
+    setLoginTimestamp(signedInAt)
     setUser(authenticatedUser)
     const destination = authenticatedUser.role === 'ADMIN' ? '/admin' : '/dashboard'
     window.history.pushState({}, '', destination)
@@ -175,6 +190,7 @@ export default function App() {
             <Dashboard
               token={token}
               initialUser={user}
+              loginTimestamp={loginTimestamp}
               onUserUpdate={handleUserUpdate}
               onLogout={signOut}
             />

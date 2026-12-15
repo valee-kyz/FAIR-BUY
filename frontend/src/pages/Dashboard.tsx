@@ -69,6 +69,7 @@ import type {
 interface DashboardProps {
   token: string
   initialUser: User
+  loginTimestamp: string
   onUserUpdate: (user: User) => void
   onLogout: () => void
 }
@@ -451,6 +452,7 @@ function PaginationControls({
 export default function Dashboard({
   token,
   initialUser,
+  loginTimestamp,
   onUserUpdate,
   onLogout,
 }: DashboardProps) {
@@ -872,7 +874,17 @@ export default function Dashboard({
   async function fetchNotifications() {
     try {
       const data = await api<{ notifications: AppNotification[] }>('/notifications', token)
-      setNotifications(data.notifications)
+      let welcomeSeen = false
+      setNotifications(data.notifications.filter((item) => {
+        if (item.title.trim().toLowerCase() !== 'you are welcome to fair-buy') return true
+        if (welcomeSeen) return false
+        welcomeSeen = true
+        return true
+      }).map((item) => (
+        item.title.trim().toLowerCase() === 'you are welcome to fair-buy'
+          ? { ...item, createdAt: loginTimestamp || item.createdAt }
+          : item
+      )))
     } catch {
       /* the bell simply shows nothing when messages cannot load */
     }
@@ -1579,7 +1591,7 @@ export default function Dashboard({
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-[#0B2545]">{item.title}</p>
                               <p className="mt-1 text-xs leading-5 text-slate-600">{item.body}</p>
-                              <p className="mt-1.5 text-[10px] text-slate-400">{formatDate(item.createdAt)}</p>
+                              <p className="mt-1.5 text-[10px] text-slate-400">{formatDateTime(item.createdAt)}</p>
                             </div>
                           </div>
                         </div>
@@ -1866,13 +1878,13 @@ export default function Dashboard({
                         aria-expanded={categoryDropdownOpen}
                         aria-controls="category-filter-options"
                         onClick={() => setCategoryDropdownOpen((open) => !open)}
-                        className="flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-left shadow-sm transition hover:border-neutral-400"
+                        className="flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-[#C9A227]/70 bg-[#0B2545] px-3 py-2.5 text-left text-[#E3C05C] shadow-sm transition hover:border-[#E3C05C]"
                       >
                         <span className="min-w-0">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Category</span>
-                          <span className="block truncate text-sm font-semibold text-neutral-900">{category || 'All Categories'}</span>
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#E3C05C]">Category</span>
+                          <span className="block truncate text-sm font-semibold text-[#E3C05C]">{category || 'All Categories'}</span>
                         </span>
-                        <ChevronDown size={16} className={`shrink-0 text-neutral-500 transition-transform ${categoryDropdownOpen ? 'rotate-180' : ''}`} />
+                        <ChevronDown size={16} className={`shrink-0 text-[#E3C05C] transition-transform ${categoryDropdownOpen ? 'rotate-180' : ''}`} />
                       </button>
                       {categoryDropdownOpen && (
                         <div className="absolute left-0 right-0 top-full z-30 mt-2 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
@@ -1928,12 +1940,12 @@ export default function Dashboard({
                         value={brand}
                         onChange={(event) => setBrand(event.target.value)}
                         aria-label="Filter by brand"
-                        className="h-full min-h-[44px] w-full min-w-0 appearance-none truncate rounded-xl border border-neutral-200 bg-white px-3 pr-8 text-xs font-semibold text-neutral-700 shadow-sm outline-none transition focus:border-neutral-400 sm:text-sm"
+                        className="h-full min-h-[44px] w-full min-w-0 appearance-none truncate rounded-xl border border-[#C9A227]/70 bg-[#0B2545] px-3 pr-8 text-xs font-semibold text-[#E3C05C] shadow-sm outline-none transition focus:border-[#E3C05C] sm:text-sm"
                       >
-                        <option value="">All brands</option>
-                        {brands.map((name) => <option key={name} value={name}>{name}</option>)}
+                        <option value="" className="bg-white text-slate-900">All brands</option>
+                        {brands.map((name) => <option key={name} value={name} className="bg-white text-slate-900">{name}</option>)}
                       </select>
-                      <ChevronDown size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500" />
+                      <ChevronDown size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#E3C05C]" />
                     </label>
                     <div role="group" aria-label="Popular category filters" className="col-span-2 flex min-w-0 items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       <button
