@@ -1474,7 +1474,7 @@ export default function Dashboard({
       </aside>
 
       <main className="min-h-screen lg:pl-[260px]">
-        <header className="sticky top-3 z-20 mx-2 flex h-[68px] items-center justify-between rounded-full border border-slate-200/80 bg-white/85 px-3 shadow-sm backdrop-blur-md sm:mx-6 sm:px-6 lg:mx-10 lg:px-8">
+        <header className="sticky top-3 z-20 mx-1.5 flex h-[60px] items-center justify-between rounded-full border border-slate-200/80 bg-white/85 px-2.5 shadow-sm backdrop-blur-md sm:mx-6 sm:px-6 lg:mx-10 lg:px-8">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
@@ -1482,7 +1482,7 @@ export default function Dashboard({
               aria-label="Open dashboard menu"
               aria-controls="customer-navigation"
               aria-expanded={mobileMenu}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-200 text-slate-700 transition hover:bg-slate-50 lg:hidden"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-slate-200 text-slate-700 transition hover:bg-slate-50 lg:hidden"
             >
               <Menu size={18} />
             </button>
@@ -1630,13 +1630,13 @@ export default function Dashboard({
           )}
 
           {tab === 'Overview' ? (
-            <section className="relative mb-7 overflow-hidden rounded-[1.65rem] border border-[#C9A227]/50 bg-[#0B2545] px-5 py-6 shadow-[0_24px_70px_-48px_rgba(11,37,69,.8)] sm:px-8 sm:py-8">
+            <section className="relative mb-5 overflow-hidden rounded-[1.4rem] border border-[#C9A227]/50 bg-[#0B2545] px-4 py-4 shadow-[0_24px_70px_-48px_rgba(11,37,69,.8)] sm:px-7 sm:py-6">
               <div aria-hidden="true" className="pointer-events-none absolute inset-0">
                 <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(201,162,39,.24),transparent_70%)]" />
                 <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.035)_1px,transparent_1px)] bg-[size:36px_36px]" />
               </div>
-              <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-center gap-4">
+              <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
                   <div className="shrink-0 rounded-full border-2 border-[#E5C55A] p-[3px] shadow-[0_0_0_3px_rgba(201,162,39,.14)]">
                     <AvatarBadge
                       avatarUrl={user.avatarUrl}
@@ -1648,18 +1648,18 @@ export default function Dashboard({
                     <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#E5C55A]">
                       {new Intl.DateTimeFormat('en-NG', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)}
                     </p>
-                    <h1 className="mt-1 truncate text-[26px] font-bold tracking-[-.035em] text-white sm:text-3xl">
+                    <h1 className="mt-1 truncate text-[22px] font-bold tracking-[-.035em] text-white sm:text-3xl">
                       Welcome, <span className="text-[#E5C55A]">{user.fullName}</span>
                     </h1>
-                    <p className="mt-2 max-w-xl text-sm leading-6 text-[#C8D4E6]">
+                    <p className="mt-1.5 max-w-xl text-xs leading-5 text-[#C8D4E6]">
                       Your trusted installment shopping dashboard — plan with confidence, track every payment, and move closer to your goals.
                     </p>
                   </div>
                 </div>
-                <div className="shrink-0 rounded-2xl border border-[#E5C55A]/35 bg-white/[.07] p-4 backdrop-blur-sm">
-                  <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#E5C55A]">Customer Account Code</p>
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="rounded-full bg-[#C9A227] px-3 py-2 text-sm font-black tracking-[.12em] text-[#0B2545]">
+                <div className="shrink-0 rounded-xl border border-[#E5C55A]/35 bg-white/[.07] p-3 backdrop-blur-sm">
+                  <p className="text-[9px] font-bold uppercase tracking-[.14em] text-[#E5C55A]">Customer Account Code</p>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <span className="rounded-full bg-[#C9A227] px-2.5 py-1.5 text-xs font-black tracking-[.1em] text-[#0B2545]">
                       {user.acCode ?? 'Pending'}
                     </span>
                     {user.acCode && (
@@ -1667,7 +1667,7 @@ export default function Dashboard({
                         type="button"
                         onClick={() => void copy(user.acCode ?? '')}
                         aria-label="Copy account code"
-                        className="grid h-9 w-9 place-items-center rounded-full border border-white/15 text-[#E5C55A] transition hover:bg-white/10"
+                        className="grid h-8 w-8 place-items-center rounded-full border border-white/15 text-[#E5C55A] transition hover:bg-white/10"
                       >
                         <Copy size={15} />
                       </button>
@@ -1866,7 +1866,7 @@ export default function Dashboard({
                         aria-expanded={categoryDropdownOpen}
                         aria-controls="category-filter-options"
                         onClick={() => setCategoryDropdownOpen((open) => !open)}
-                        className="flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-left shadow-sm transition hover:border-neutral-400"
+                        className="flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-left shadow-sm transition hover:border-neutral-400"
                       >
                         <span className="min-w-0">
                           <span className="block text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Category</span>
@@ -1928,7 +1928,7 @@ export default function Dashboard({
                         value={brand}
                         onChange={(event) => setBrand(event.target.value)}
                         aria-label="Filter by brand"
-                        className="h-full min-h-[52px] w-full min-w-0 appearance-none truncate rounded-xl border border-neutral-200 bg-white px-3 pr-8 text-xs font-semibold text-neutral-700 shadow-sm outline-none transition focus:border-neutral-400 sm:text-sm"
+                        className="h-full min-h-[44px] w-full min-w-0 appearance-none truncate rounded-xl border border-neutral-200 bg-white px-3 pr-8 text-xs font-semibold text-neutral-700 shadow-sm outline-none transition focus:border-neutral-400 sm:text-sm"
                       >
                         <option value="">All brands</option>
                         {brands.map((name) => <option key={name} value={name}>{name}</option>)}
@@ -1939,7 +1939,7 @@ export default function Dashboard({
                       <button
                         type="button"
                         onClick={() => selectCategory('')}
-                        className={`shrink-0 rounded-full border px-3 py-2 text-[11px] font-semibold transition ${!category ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'}`}
+                        className={`shrink-0 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition ${!category ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'}`}
                       >
                         All
                       </button>
@@ -1948,7 +1948,7 @@ export default function Dashboard({
                           key={name}
                           type="button"
                           onClick={() => selectCategory(name)}
-                          className={`shrink-0 rounded-full border px-3 py-2 text-[11px] font-semibold transition ${category === name ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'}`}
+                          className={`shrink-0 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition ${category === name ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'}`}
                         >
                           {name}
                         </button>
@@ -1956,7 +1956,7 @@ export default function Dashboard({
                     </div>
                   </div>
                   <div ref={productGridRef} className="scroll-mt-24">
-                    <div className="grid grid-cols-2 gap-2.5 px-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-2 px-1.5 sm:grid-cols-3 xl:grid-cols-4">
                     {paginatedProductItems.map((item) => (
                       <MarketCard
                         key={item.id}
@@ -2560,12 +2560,14 @@ export default function Dashboard({
         </div>
       </main>
 
-      <nav aria-label="Quick navigation" className="fixed bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-5 rounded-full border border-slate-200/80 bg-white/90 px-5 py-3 shadow-lg backdrop-blur-md lg:hidden">
-        <button onClick={() => setTab('Overview')} className={`text-xs font-bold ${tab === 'Overview' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Home</button>
-        <button onClick={() => setTab('Shop')} aria-label="Open catalog" className="grid h-12 w-12 place-items-center rounded-full bg-[#0B2545] text-white shadow-md"><Plus size={22} /></button>
-        <button onClick={() => openTab('Special Account')} className={`text-xs font-bold ${tab === 'Special Account' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Special</button>
-        <button onClick={() => setTab('Profile')} className={`text-xs font-bold ${tab === 'Profile' ? 'text-[#A67C00]' : 'text-slate-500'}`}>Profile</button>
-      </nav>
+      {tab === 'Overview' && (
+        <nav aria-label="Quick navigation" className="fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-slate-200/80 bg-white/90 px-4 py-2 shadow-lg backdrop-blur-md lg:hidden">
+          <button onClick={() => setTab('Overview')} className="text-[10px] font-bold text-[#A67C00]">Home</button>
+          <button onClick={() => setTab('Shop')} aria-label="Open catalog" className="grid h-10 w-10 place-items-center rounded-full bg-[#0B2545] text-white shadow-md"><Plus size={19} /></button>
+          <button onClick={() => openTab('Special Account')} className="text-[10px] font-bold text-slate-500">Special</button>
+          <button onClick={() => setTab('Profile')} className="text-[10px] font-bold text-slate-500">Profile</button>
+        </nav>
+      )}
 
       {monthlyDue && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4">
@@ -2605,31 +2607,16 @@ export default function Dashboard({
         </div>
       )}
 
-      {tab === 'Shop' && (
+      {tab === 'Shop' && showTop && (
         <div className="fixed bottom-6 right-4 z-30 flex flex-col items-center gap-2.5">
           <button
             type="button"
-            onClick={() => openTab('Installments')}
-            aria-label="View my installment plans"
-            className="relative grid h-12 w-12 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-900 shadow-md transition hover:bg-neutral-100"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            aria-label="Back to top"
+            className="grid h-10 w-10 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-900 shadow-md transition hover:bg-neutral-100"
           >
-            <ShoppingCart size={19} />
-            {activePlans.length > 0 && (
-              <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-neutral-900 px-1 text-[10px] font-bold text-white">
-                {activePlans.length}
-              </span>
-            )}
+            <ChevronUp size={17} />
           </button>
-          {showTop && (
-            <button
-              type="button"
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              aria-label="Back to top"
-              className="grid h-10 w-10 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-900 shadow-md transition hover:bg-neutral-100"
-            >
-              <ChevronUp size={17} />
-            </button>
-          )}
         </div>
       )}
 
@@ -2673,27 +2660,27 @@ export default function Dashboard({
       {profilePreviewUrl && (
         <div
           onClick={() => setProfilePreviewUrl(null)}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-label="Profile picture preview"
         >
           <section
             onClick={(event) => event.stopPropagation()}
-            className="relative max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-2rem)]"
+            className="relative w-11/12 max-w-sm rounded-2xl bg-white p-3 shadow-2xl"
           >
             <button
               type="button"
               onClick={() => setProfilePreviewUrl(null)}
               aria-label="Close profile picture preview"
-              className="absolute -right-2 -top-2 z-10 grid h-10 w-10 place-items-center rounded-full bg-white text-slate-700 shadow-xl transition hover:bg-slate-100"
+              className="absolute -right-2 -top-2 z-10 grid h-9 w-9 place-items-center rounded-full bg-white text-slate-700 shadow-xl transition hover:bg-slate-100"
             >
               <X size={20} />
             </button>
             <img
               src={profilePreviewUrl}
               alt={`${user.fullName} profile`}
-              className="max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-2rem)] rounded-2xl object-contain shadow-2xl"
+              className="max-h-[50vh] w-full rounded-xl object-contain"
             />
           </section>
         </div>
@@ -3856,18 +3843,18 @@ function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem;
         </div>
         <div className="px-0.5 pt-1.5">
           <div className="flex items-center gap-1">
-            <p className="min-w-0 flex-1 truncate text-xs text-neutral-800">{item.brand} {item.model} · {item.inchesOrSize}</p>
+            <p className="min-w-0 flex-1 truncate text-[11px] text-neutral-800">{item.brand} {item.model} · {item.inchesOrSize}</p>
             <ChevronRight size={12} className="shrink-0 text-neutral-400" />
           </div>
           <p className="mt-0.5 text-[11px] font-medium text-[#A67C00]">{item.inStock ? 'Installment available' : 'Currently unavailable'}</p>
-          <p className="mt-1 text-base font-extrabold leading-tight text-neutral-950"><span className="text-xs font-bold">₦</span>{item.priceNgn.toLocaleString('en-NG')}</p>
+          <p className="mt-1 text-sm font-extrabold leading-tight text-neutral-950"><span className="text-[10px] font-bold">₦</span>{item.priceNgn.toLocaleString('en-NG')}</p>
         </div>
       </button>
       <button
         type="button"
         onClick={() => onAddToCart(item)}
         aria-label={`Add ${item.brand} ${item.model} to cart`}
-        className="mt-2 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-neutral-800 px-2 py-2 text-[10px] font-bold text-neutral-900 transition hover:bg-neutral-900 hover:text-white"
+        className="mt-1.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-neutral-800 px-2 py-1.5 text-[10px] font-bold text-neutral-900 transition hover:bg-neutral-900 hover:text-white"
       >
         <ShoppingCart size={12} />
         <Plus size={12} />
