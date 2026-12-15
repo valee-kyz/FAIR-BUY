@@ -21,6 +21,7 @@ import {
   Save,
   Settings,
   ShieldCheck,
+  Sparkles,
   ShoppingBag,
   Trash2,
   UserRound,
@@ -34,6 +35,12 @@ import { InstallAppButton } from '../components/InstallAppButton'
 import PasswordInput from '../components/PasswordInput'
 import { api, formatDate, formatNaira, safeDate } from '../lib/api'
 import { uploadCloudinaryImage } from '../lib/cloudinary'
+import {
+  DEFAULT_CHRISTMAS_MARQUEE,
+  loadChristmasMarqueeConfig,
+  saveChristmasMarqueeConfig,
+  type ChristmasMarqueeConfig,
+} from '../lib/supabaseSettings'
 import type {
   ActivationPayment,
   AppNotification,
@@ -277,6 +284,10 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
+  const [marqueeConfig, setMarqueeConfig] = useState<ChristmasMarqueeConfig>({ ...DEFAULT_CHRISTMAS_MARQUEE })
+  const [marqueeBusy, setMarqueeBusy] = useState(false)
+  const [marqueeFeedback, setMarqueeFeedback] = useState('')
+  const [marqueeFeedbackType, setMarqueeFeedbackType] = useState<'success' | 'error' | null>(null)
   const [sentMessages, setSentMessages] = useState<AppNotification[]>([])
   const [messageTitle, setMessageTitle] = useState('')
   const [messageBody, setMessageBody] = useState('')
@@ -381,6 +392,16 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       active = false
     }
   }, [token])
+
+  useEffect(() => {
+    let active = true
+    loadChristmasMarqueeConfig().then((config) => {
+      if (active) setMarqueeConfig(config)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   function showError(issue: unknown) {
     setError(issue instanceof Error ? issue.message : 'The requested change could not be saved.')
@@ -846,6 +867,23 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
       showError(issue)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function saveMarqueeSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setMarqueeBusy(true)
+    setMarqueeFeedback('')
+    setMarqueeFeedbackType(null)
+    try {
+      await saveChristmasMarqueeConfig(marqueeConfig, token)
+      setMarqueeFeedback('Banner settings saved for all users.')
+      setMarqueeFeedbackType('success')
+    } catch (issue) {
+      setMarqueeFeedback(issue instanceof Error ? issue.message : 'Banner settings could not be saved.')
+      setMarqueeFeedbackType('error')
+    } finally {
+      setMarqueeBusy(false)
     }
   }
 
@@ -1885,6 +1923,58 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
           {tab === 'Settings' && (
             <div className="grid gap-5 xl:grid-cols-2">
+              <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
+                <div className="mb-5 flex items-start gap-3">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><Sparkles size={18} /></span>
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">Seasonal / Christmas Banner</h2>
+                    <p className="mt-1 text-xs leading-5 text-slate-400">Control the festive greeting shown on the customer Overview.</p>
+                  </div>
+                </div>
+                <form onSubmit={saveMarqueeSettings} className="space-y-4">
+                  <div className="flex items-center justify-between rounded-xl border border-[#E5D9A8] bg-[#0B2545] px-4 py-3">
+                    <div>
+                      <p className="text-xs font-bold text-[#E3C05C]">Banner status</p>
+                      <p className="mt-1 text-[10px] text-[#c8d4e6]">{marqueeConfig.enabled ? 'Active' : 'Hidden'}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMarqueeConfig((current) => ({ ...current, enabled: !current.enabled }))}
+                      aria-pressed={marqueeConfig.enabled}
+                      className={`relative h-7 w-12 rounded-full transition ${marqueeConfig.enabled ? 'bg-[#C9A227]' : 'bg-slate-500'}`}
+                    >
+                      <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition ${marqueeConfig.enabled ? 'left-6' : 'left-1'}`} />
+                    </button>
+                  </div>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Greeting text
+                    <textarea
+                      value={marqueeConfig.message}
+                      onChange={(event) => setMarqueeConfig((current) => ({ ...current, message: event.target.value }))}
+                      required
+                      maxLength={240}
+                      rows={3}
+                      className="form-control mt-2 resize-y"
+                    />
+                  </label>
+                  {marqueeFeedback && (
+                    <p
+                      role="status"
+                      className={`rounded-xl px-3 py-2 text-xs ${
+                        marqueeFeedbackType === 'error'
+                          ? 'bg-rose-50 text-rose-700'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {marqueeFeedback}
+                    </p>
+                  )}
+                  <button disabled={marqueeBusy} className="primary-button">
+                    <Save size={15} /> {marqueeBusy ? 'Saving…' : 'Save Banner Settings'}
+                  </button>
+                </form>
+              </section>
+
               <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-7">
                 <div className="mb-5 flex items-start gap-3">
                   <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]"><FileText size={18} /></span>

@@ -50,6 +50,11 @@ import ReceiptInput from '../components/ReceiptInput'
 import CatalogImage from '../components/CatalogImage'
 import { InstallAppButton } from '../components/InstallAppButton'
 import { uploadCloudinaryImage } from '../lib/cloudinary'
+import {
+  DEFAULT_CHRISTMAS_MARQUEE,
+  loadChristmasMarqueeConfig,
+  type ChristmasMarqueeConfig,
+} from '../lib/supabaseSettings'
 import type {
   AppNotification,
   BankDetails,
@@ -146,12 +151,11 @@ function AvatarInitial({ fullName }: { fullName: string }) {
   )
 }
 
-function ChristmasGreetingBanner() {
-  const greeting = 'Season Greetings — I wish you a Merry Christmas and a Happy New Year!'
+function ChristmasGreetingBanner({ message }: { message: string }) {
 
   return (
     <section
-      aria-label={greeting}
+      aria-label={message}
       className="relative mb-4 overflow-hidden rounded-full border border-[#C9A227]/80 bg-[linear-gradient(90deg,#0B2545,#7f1d1d,#0B2545)] px-4 py-2 shadow-[0_8px_24px_-16px_rgba(11,37,69,.9)]"
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-3">
@@ -189,19 +193,9 @@ function ChristmasGreetingBanner() {
       </div>
       <div className="christmas-marquee overflow-hidden">
         <div className="christmas-marquee-track">
-          <span className="christmas-marquee-segment">
-            <span className="text-[#E3C05C]">Season Greetings — </span>
-            <span className="text-white">I wish you a </span>
-            <span className="text-[#ff6b6b]">Merry Christmas</span>
-            <span className="text-white"> and a </span>
-            <span className="text-[#ff6b6b]">Happy New Year!</span>
-          </span>
+          <span className="christmas-marquee-segment text-white">{message}</span>
           <span className="christmas-marquee-segment" aria-hidden="true">
-            <span className="text-[#E3C05C]">Season Greetings — </span>
-            <span className="text-white">I wish you a </span>
-            <span className="text-[#ff6b6b]">Merry Christmas</span>
-            <span className="text-white"> and a </span>
-            <span className="text-[#ff6b6b]">Happy New Year!</span>
+            <span className="text-white">{message}</span>
           </span>
         </div>
       </div>
@@ -601,6 +595,7 @@ export default function Dashboard({
   const [claimBusy, setClaimBusy] = useState(false)
   const [remitTokenRequest, setRemitTokenRequest] = useState(false)
   const [showReferred, setShowReferred] = useState(false)
+  const [marqueeConfig, setMarqueeConfig] = useState<ChristmasMarqueeConfig>({ ...DEFAULT_CHRISTMAS_MARQUEE })
 
   const userCartEntries = cartOwnerId === user.id ? cartEntries : []
   const cartCount = userCartEntries.reduce((sum, entry) => sum + entry.quantity, 0)
@@ -956,6 +951,16 @@ export default function Dashboard({
   useEffect(() => {
     void fetchNotifications()
   }, [token])
+
+  useEffect(() => {
+    let active = true
+    loadChristmasMarqueeConfig().then((config) => {
+      if (active) setMarqueeConfig(config)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!notifOpen) return
@@ -1704,7 +1709,9 @@ export default function Dashboard({
             </div>
           )}
 
-          {tab === 'Overview' && <ChristmasGreetingBanner />}
+          {tab === 'Overview' && marqueeConfig.enabled && (
+            <ChristmasGreetingBanner message={marqueeConfig.message} />
+          )}
 
           {tab === 'Overview' ? (
             <section className="relative mb-5 overflow-hidden rounded-[1.4rem] border border-[#C9A227]/50 bg-[#0B2545] px-4 py-4 shadow-[0_24px_70px_-48px_rgba(11,37,69,.8)] sm:px-7 sm:py-6">
