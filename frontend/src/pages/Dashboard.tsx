@@ -80,15 +80,38 @@ interface TokenPlan {
   amountNgn: number
 }
 
-function AvatarBadge({ avatarUrl, fullName }: { avatarUrl?: string | null; fullName: string }) {
+function AvatarBadge({
+  avatarUrl,
+  fullName,
+  onPreview,
+}: {
+  avatarUrl?: string | null
+  fullName: string
+  onPreview?: () => void
+}) {
+  const content = avatarUrl ? (
+    <AvatarImage avatarUrl={avatarUrl} fullName={fullName} className="h-full w-full rounded-full object-cover" />
+  ) : (
+    <AvatarInitial fullName={fullName} />
+  )
+
+  if (!avatarUrl || !onPreview) {
+    return (
+      <div className="grid h-8 w-8 place-items-center overflow-hidden rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00] sm:h-9 sm:w-9">
+        {content}
+      </div>
+    )
+  }
+
   return (
-    <div className="grid h-8 w-8 place-items-center overflow-hidden rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00] sm:h-9 sm:w-9">
-      {avatarUrl ? (
-        <AvatarImage avatarUrl={avatarUrl} fullName={fullName} className="h-full w-full rounded-full object-cover" />
-      ) : (
-        <AvatarInitial fullName={fullName} />
-      )}
-    </div>
+    <button
+      type="button"
+      onClick={onPreview}
+      aria-label="Preview profile picture"
+      className="grid h-8 w-8 cursor-pointer place-items-center overflow-hidden rounded-full bg-[#F5EBCC] text-xs font-bold text-[#A67C00] transition hover:opacity-90 sm:h-9 sm:w-9"
+    >
+      {content}
+    </button>
   )
 }
 
@@ -469,6 +492,7 @@ export default function Dashboard({
   const categoryDropdownRef = useRef<HTMLDivElement>(null)
   const [brand, setBrand] = useState('')
   const [showActivationModal, setShowActivationModal] = useState(false)
+  const [profilePreviewUrl, setProfilePreviewUrl] = useState<string | null>(null)
   const [showUnlockPrompt, setShowUnlockPrompt] = useState(false)
   const [activationForm, setActivationForm] = useState(false)
   const [receipt, setReceipt] = useState<File | null>(null)
@@ -1570,7 +1594,11 @@ export default function Dashboard({
               )}
             </div>
             <div className="flex items-center gap-2 border-l border-slate-100 pl-2 sm:gap-2.5 sm:pl-4">
-              <AvatarBadge avatarUrl={user.avatarUrl} fullName={user.fullName} />
+              <AvatarBadge
+                avatarUrl={user.avatarUrl}
+                fullName={user.fullName}
+                onPreview={() => setProfilePreviewUrl(user.avatarUrl ?? null)}
+              />
               <div className="hidden min-w-0 sm:block">
                 <p className="max-w-36 truncate text-xs font-bold text-slate-800">
                   {user.fullName}
@@ -1610,7 +1638,11 @@ export default function Dashboard({
               <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-center gap-4">
                   <div className="shrink-0 rounded-full border-2 border-[#E5C55A] p-[3px] shadow-[0_0_0_3px_rgba(201,162,39,.14)]">
-                    <AvatarBadge avatarUrl={user.avatarUrl} fullName={user.fullName} />
+                    <AvatarBadge
+                      avatarUrl={user.avatarUrl}
+                      fullName={user.fullName}
+                      onPreview={() => setProfilePreviewUrl(user.avatarUrl ?? null)}
+                    />
                   </div>
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#E5C55A]">
@@ -1931,6 +1963,7 @@ export default function Dashboard({
                         item={item}
                         token={token}
                         onSelect={() => {
+                          if (!requireActivation()) return
                           setSelectedSize('')
                           setSelectedItem(item)
                         }}
@@ -2635,6 +2668,35 @@ export default function Dashboard({
             onCopy={copy}
           />
         </Modal>
+      )}
+
+      {profilePreviewUrl && (
+        <div
+          onClick={() => setProfilePreviewUrl(null)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Profile picture preview"
+        >
+          <section
+            onClick={(event) => event.stopPropagation()}
+            className="relative max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-2rem)]"
+          >
+            <button
+              type="button"
+              onClick={() => setProfilePreviewUrl(null)}
+              aria-label="Close profile picture preview"
+              className="absolute -right-2 -top-2 z-10 grid h-10 w-10 place-items-center rounded-full bg-white text-slate-700 shadow-xl transition hover:bg-slate-100"
+            >
+              <X size={20} />
+            </button>
+            <img
+              src={profilePreviewUrl}
+              alt={`${user.fullName} profile`}
+              className="max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-2rem)] rounded-2xl object-contain shadow-2xl"
+            />
+          </section>
+        </div>
       )}
 
       {showUnlockPrompt && (
