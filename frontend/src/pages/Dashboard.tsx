@@ -146,6 +146,69 @@ function AvatarInitial({ fullName }: { fullName: string }) {
   )
 }
 
+function ChristmasGreetingBanner() {
+  const greeting = 'Season Greetings — I wish you a Merry Christmas and a Happy New Year!'
+
+  return (
+    <section
+      aria-label={greeting}
+      className="relative mb-4 overflow-hidden rounded-full border border-[#C9A227]/80 bg-[linear-gradient(90deg,#0B2545,#7f1d1d,#0B2545)] px-4 py-2 shadow-[0_8px_24px_-16px_rgba(11,37,69,.9)]"
+    >
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-3">
+        <svg viewBox="0 0 48 24" className="h-5 w-10">
+          <path d="M24 21C19 15 12 15 7 20C12 11 18 10 24 16C30 10 36 11 41 20C36 15 29 15 24 21Z" fill="#3f7d4a" />
+          <g fill="#b91c1c">
+            <ellipse cx="24" cy="8" rx="4" ry="8" />
+            <ellipse cx="24" cy="8" rx="4" ry="8" transform="rotate(72 24 8)" />
+            <ellipse cx="24" cy="8" rx="4" ry="8" transform="rotate(144 24 8)" />
+            <ellipse cx="24" cy="8" rx="4" ry="8" transform="rotate(216 24 8)" />
+            <ellipse cx="24" cy="8" rx="4" ry="8" transform="rotate(288 24 8)" />
+          </g>
+          <circle cx="24" cy="8" r="3" fill="#E3C05C" />
+        </svg>
+        <div className="flex gap-2">
+          {[0, 180, 360, 540].map((delay) => (
+            <span
+              key={delay}
+              className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#F6D98A] shadow-[0_0_8px_#F6D98A]"
+              style={{ animationDelay: `${delay}ms` }}
+            />
+          ))}
+        </div>
+        <svg viewBox="0 0 48 24" className="h-5 w-10">
+          <path d="M24 21C19 15 12 15 7 20C12 11 18 10 24 16C30 10 36 11 41 20C36 15 29 15 24 21Z" fill="#3f7d4a" />
+          <g fill="#b91c1c">
+            <ellipse cx="24" cy="8" rx="4" ry="8" />
+            <ellipse cx="24" cy="8" rx="4" ry="8" transform="rotate(72 24 8)" />
+            <ellipse cx="24" cy="8" rx="4" ry="8" transform="rotate(144 24 8)" />
+            <ellipse cx="24" cy="8" rx="4" ry="8" transform="rotate(216 24 8)" />
+            <ellipse cx="24" cy="8" rx="4" ry="8" transform="rotate(288 24 8)" />
+          </g>
+          <circle cx="24" cy="8" r="3" fill="#E3C05C" />
+        </svg>
+      </div>
+      <div className="christmas-marquee overflow-hidden">
+        <div className="christmas-marquee-track">
+          <span className="christmas-marquee-segment">
+            <span className="text-[#E3C05C]">Season Greetings — </span>
+            <span className="text-white">I wish you a </span>
+            <span className="text-[#ff6b6b]">Merry Christmas</span>
+            <span className="text-white"> and a </span>
+            <span className="text-[#ff6b6b]">Happy New Year!</span>
+          </span>
+          <span className="christmas-marquee-segment" aria-hidden="true">
+            <span className="text-[#E3C05C]">Season Greetings — </span>
+            <span className="text-white">I wish you a </span>
+            <span className="text-[#ff6b6b]">Merry Christmas</span>
+            <span className="text-white"> and a </span>
+            <span className="text-[#ff6b6b]">Happy New Year!</span>
+          </span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function matchesCatalogSearch(item: CatalogItem, query: string): boolean {
   return [item.brand, item.model, item.category, item.description ?? '', item.specs]
     .some((value) => value.toLowerCase().includes(query))
@@ -1640,6 +1703,8 @@ export default function Dashboard({
               </button>
             </div>
           )}
+
+          {tab === 'Overview' && <ChristmasGreetingBanner />}
 
           {tab === 'Overview' ? (
             <section className="relative mb-5 overflow-hidden rounded-[1.4rem] border border-[#C9A227]/50 bg-[#0B2545] px-4 py-4 shadow-[0_24px_70px_-48px_rgba(11,37,69,.8)] sm:px-7 sm:py-6">

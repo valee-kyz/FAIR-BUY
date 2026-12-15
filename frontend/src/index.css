@@ -164,6 +164,38 @@ button:disabled {
   0% {
     background-position: 0 0;
   }
+
+  .christmas-marquee {
+    width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .christmas-marquee-track {
+    display: flex;
+    width: max-content;
+    animation: christmas-marquee 14s linear infinite;
+    will-change: transform;
+  }
+
+  .christmas-marquee-segment {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding-right: 3rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    line-height: 1.25rem;
+  }
+
+  @keyframes christmas-marquee {
+    from {
+      transform: translateX(-50%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
   100% {
     background-position: 9px 4.5px;
   }
@@ -188,6 +220,10 @@ button:disabled {
 
 @media (prefers-reduced-motion: reduce) {
   .dot-grid-button:hover:not(:disabled) .dot-grid-overlay {
+    animation: none;
+  }
+
+  .christmas-marquee-track {
     animation: none;
   }
 }
