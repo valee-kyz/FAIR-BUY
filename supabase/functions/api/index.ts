@@ -583,20 +583,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // ---------- catalog (public read) ----------
     if (path === '/catalog' && req.method === 'GET') {
       const category = url.searchParams.get('category') ?? undefined
-      const pageSize = 1000
+      const pageSize = 100
       const rows: Record<string, unknown>[] = []
-      for (let offset = 0; ; offset += pageSize) {
-        let query = db.from('catalog_items').select('*')
+      for (let offset = 0; ; ) {
+        let query = db.from('catalog_items').select('*', { count: 'exact' })
         if (category) query = query.eq('category', category)
-        const { data, error } = await query
+        const { data, error, count } = await query
           .order('category')
           .order('brand')
           .order('id')
           .range(offset, offset + pageSize - 1)
         if (error) throw error
         const page = (data ?? []) as Record<string, unknown>[]
+        if (page.length === 0) break
         rows.push(...page)
-        if (page.length < pageSize) break
+        offset += page.length
+        if (count !== null && offset >= count) break
+        if (count === null && page.length < pageSize) break
       }
       return json({ items: rows.map(mapCatalogItem) })
     }

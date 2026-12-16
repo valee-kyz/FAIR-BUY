@@ -8,7 +8,8 @@ import { api } from './lib/api'
 import type { User } from './lib/types'
 
 const TOKEN_KEY = 'gst_access_token'
-const LOGIN_TIMESTAMP_KEY = 'gst_login_timestamp'
+const LOGIN_TIMESTAMP_KEY = 'fairbuy_last_login_at'
+const LEGACY_LOGIN_TIMESTAMP_KEY = 'gst_login_timestamp'
 
 function readRecoveryToken(): string {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''))
@@ -25,7 +26,11 @@ function readStoredToken(): string {
 
 function readStoredLoginTimestamp(): string {
   try {
-    return window.localStorage.getItem(LOGIN_TIMESTAMP_KEY) ?? ''
+    const stored = window.localStorage.getItem(LOGIN_TIMESTAMP_KEY)
+    if (stored) return stored
+    const legacy = window.localStorage.getItem(LEGACY_LOGIN_TIMESTAMP_KEY) ?? ''
+    if (legacy) window.localStorage.setItem(LOGIN_TIMESTAMP_KEY, legacy)
+    return legacy
   } catch {
     return ''
   }
@@ -65,6 +70,20 @@ export default function App() {
   }, [token])
 
   useEffect(() => {
+    if (!token || loginTimestamp) return
+    const storedTimestamp = readStoredLoginTimestamp()
+    const signedInAt = storedTimestamp || new Date().toISOString()
+    if (!storedTimestamp) {
+      try {
+        window.localStorage.setItem(LOGIN_TIMESTAMP_KEY, signedInAt)
+      } catch {
+        /* keep the active-session timestamp in memory when storage is unavailable */
+      }
+    }
+    setLoginTimestamp(signedInAt)
+  }, [token, loginTimestamp])
+
+  useEffect(() => {
     const handlePopState = () => {
       setPath(window.location.pathname)
       setShowExitPrompt(true)
@@ -97,6 +116,7 @@ export default function App() {
   const signOut = useCallback(() => {
     window.localStorage.removeItem(TOKEN_KEY)
     window.localStorage.removeItem(LOGIN_TIMESTAMP_KEY)
+    window.localStorage.removeItem(LEGACY_LOGIN_TIMESTAMP_KEY)
     setToken('')
     setLoginTimestamp('')
     setUser(null)
@@ -115,6 +135,7 @@ export default function App() {
     const signedInAt = new Date().toISOString()
     window.localStorage.setItem(TOKEN_KEY, accessToken)
     window.localStorage.setItem(LOGIN_TIMESTAMP_KEY, signedInAt)
+    window.localStorage.removeItem(LEGACY_LOGIN_TIMESTAMP_KEY)
     setToken(accessToken)
     setLoginTimestamp(signedInAt)
     setUser(authenticatedUser)

@@ -602,7 +602,7 @@ export default function Dashboard({
   const [activeSignInTimestamp, setActiveSignInTimestamp] = useState(() => {
     if (loginTimestamp) return loginTimestamp
     try {
-      return window.localStorage.getItem('gst_login_timestamp') ?? ''
+      return window.localStorage.getItem('fairbuy_last_login_at') ?? ''
     } catch {
       return ''
     }
@@ -774,6 +774,7 @@ export default function Dashboard({
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, { name: string; count: number }>()
     for (const item of items) {
+      if (!item.inStock) continue
       const name = item.category.trim()
       if (!name) continue
       const key = name.toLowerCase()
@@ -826,7 +827,9 @@ export default function Dashboard({
   }, [items, visibleItems, categorySearch, shopSearch, submittedSearch])
   const productItems = tab === 'Shop' || categorySearch.trim()
     ? marketItems
-    : visibleItems.slice(0, 3)
+    : category
+      ? visibleItems.filter((item) => item.inStock)
+      : visibleItems.slice(0, 3)
   const showcaseItems = useMemo(
     () => items
       .filter((item) => item.inStock)
@@ -3617,7 +3620,7 @@ function ProfilePanel({
 
   return (
     <div className="space-y-5">
-      <section className="flex flex-col gap-5 rounded-2xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
+      <section className="flex flex-col gap-5 rounded-2xl border border-[#D4AF37]/40 bg-gradient-to-br from-[#0B192C] via-[#0F2342] to-[#091526] p-5 shadow-[0_16px_40px_-24px_rgba(0,0,0,.7)] sm:flex-row sm:items-center sm:justify-between sm:p-7">
         <div className="flex items-center gap-4">
           <div className="relative h-14 w-14 shrink-0">
             <button
@@ -3625,7 +3628,7 @@ function ProfilePanel({
               onClick={() => avatarInputRef.current?.click()}
               disabled={avatarBusy}
               aria-label="Change profile picture"
-              className="grid h-full w-full cursor-pointer place-items-center overflow-hidden rounded-2xl bg-[#F5EBCC] text-[#A67C00] disabled:cursor-wait disabled:opacity-70"
+              className="grid h-full w-full cursor-pointer place-items-center overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-[#0F2342] text-[#F5D061] disabled:cursor-wait disabled:opacity-70"
             >
               {avatarBusy ? (
                 <LoaderCircle size={22} className="animate-spin" />
@@ -3640,7 +3643,7 @@ function ProfilePanel({
                 <UserRound size={28} />
               )}
             </button>
-            <span className="pointer-events-none absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full border-2 border-white bg-[#0B2545] text-white">
+            <span className="pointer-events-none absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full border-2 border-[#0B192C] bg-[#D4AF37] text-[#0B192C]">
               <Camera size={10} />
             </span>
             <input
@@ -3652,14 +3655,14 @@ function ProfilePanel({
             />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-slate-950">{user.fullName}</h2>
-            <p className="mt-1 text-sm text-slate-500">{user.email}</p>
-            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#F5EBCC] px-2.5 py-1 text-[10px] font-bold text-[#A67C00]">
+            <h2 className="text-lg font-semibold text-white">{user.fullName}</h2>
+            <p className="mt-1 text-sm text-slate-300">{user.email}</p>
+            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-2.5 py-1 text-[10px] font-bold text-[#F5D061]">
             <ShieldCheck size={12} /> Click a detail to edit
             </span>
-            {avatarError && <p role="alert" className="mt-2 text-xs text-rose-700">{avatarError}</p>}
+            {avatarError && <p role="alert" className="mt-2 text-xs text-rose-300">{avatarError}</p>}
             {user.avatarUrl && (
-              <button type="button" disabled={avatarBusy} onClick={() => void removeAvatar()} className="mt-2 block text-[10px] font-bold text-slate-400 hover:text-rose-700 disabled:opacity-50">
+              <button type="button" disabled={avatarBusy} onClick={() => void removeAvatar()} className="mt-2 block text-[10px] font-bold text-[#F5D061] hover:text-white disabled:opacity-50">
                 Remove photo
               </button>
             )}
@@ -3668,7 +3671,7 @@ function ProfilePanel({
         <button
           type="button"
           onClick={onLogout}
-          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:self-auto"
+          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-[#D4AF37]/60 bg-[#D4AF37]/10 px-4 py-3 text-sm font-bold text-[#F5D061] transition hover:bg-[#D4AF37] hover:text-[#0B192C] sm:self-auto"
         >
           <LogOut size={16} /> Log out
         </button>
@@ -3677,7 +3680,7 @@ function ProfilePanel({
       <ProfileSection title="Account information" fields={accountFields} />
 
       {customerProfile === undefined ? (
-        <section className="rounded-2xl border border-slate-100 bg-white p-6 text-sm text-slate-500">
+        <section className="rounded-2xl border border-[#D4AF37]/40 bg-gradient-to-br from-[#0B192C] via-[#0F2342] to-[#091526] p-6 text-sm text-slate-300 shadow-[0_16px_40px_-24px_rgba(0,0,0,.7)]">
           Loading your registration details…
         </section>
       ) : customerProfile ? (
@@ -3766,15 +3769,15 @@ function ProfilePanel({
           />
         </div>
       ) : (
-        <section className="rounded-2xl border border-slate-100 bg-white p-6">
-          <h3 className="text-sm font-semibold text-slate-900">Registration details</h3>
-          <p className="mt-2 text-sm leading-6 text-slate-500">
+        <section className="rounded-2xl border border-[#D4AF37]/40 bg-gradient-to-br from-[#0B192C] via-[#0F2342] to-[#091526] p-6 shadow-[0_16px_40px_-24px_rgba(0,0,0,.7)]">
+          <h3 className="text-sm font-semibold text-[#F5D061]">Registration details</h3>
+          <p className="mt-2 text-sm leading-6 text-slate-300">
             No additional registration details are associated with this account.
           </p>
         </section>
       )}
 
-      <p className="px-1 text-xs leading-5 text-slate-400">
+      <p className="px-1 text-xs leading-5 text-slate-300">
         Click any personal, next-of-kin, or bank detail to edit it.
       </p>
     </div>
@@ -3807,19 +3810,19 @@ function ProfileSection({
   onCancel?: () => void
 }) {
   return (
-    <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
+    <section className="rounded-2xl border border-[#D4AF37]/40 bg-gradient-to-br from-[#0B192C] via-[#0F2342] to-[#091526] p-5 shadow-[0_16px_40px_-24px_rgba(0,0,0,.7)] sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        <h3 className="text-sm font-semibold text-[#F5D061]">{title}</h3>
         {editableFields && !editing && (
-          <button type="button" onClick={onEdit} className="text-xs font-bold text-[#A67C00]">Edit</button>
+          <button type="button" onClick={onEdit} className="text-xs font-bold text-[#F5D061] hover:text-white">Edit</button>
         )}
       </div>
       <dl className="grid gap-x-6 sm:grid-cols-2">
         {fields.map((field, index) => {
           const editable = editableFields?.[index]
           return (
-          <div key={field.label} onClick={!editing ? onEdit : undefined} className={`border-t border-slate-100 py-3 first:border-t-0 ${editable && !editing ? 'cursor-pointer' : ''}`}>
-            <dt className="text-[11px] font-medium text-slate-400">{field.label}</dt>
+          <div key={field.label} onClick={!editing ? onEdit : undefined} className={`border-t border-white/10 py-3 first:border-t-0 ${editable && !editing ? 'cursor-pointer' : ''}`}>
+            <dt className="text-[11px] font-medium text-slate-300">{field.label}</dt>
             {editing && editable ? (
               <input
                 value={String(draft?.[editable.key] ?? '')}
@@ -3828,16 +3831,16 @@ function ProfileSection({
                 className="form-control mt-2"
               />
             ) : (
-              <dd className="mt-1 break-words text-sm font-semibold text-slate-700">{field.value}</dd>
+              <dd className="mt-1 break-words text-sm font-semibold text-white">{field.value}</dd>
             )}
           </div>
         )})}
       </dl>
       {editing && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          {error && <p role="alert" className="w-full text-xs text-rose-700">{error}</p>}
+          {error && <p role="alert" className="w-full text-xs text-rose-300">{error}</p>}
           <button type="button" disabled={busy} onClick={onSave} className="primary-button">{busy ? 'Saving…' : 'Save details'}</button>
-          <button type="button" disabled={busy} onClick={onCancel} className="text-xs font-bold text-slate-500">Cancel</button>
+          <button type="button" disabled={busy} onClick={onCancel} className="text-xs font-bold text-slate-300 hover:text-white">Cancel</button>
         </div>
       )}
     </section>
