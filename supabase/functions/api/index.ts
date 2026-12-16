@@ -545,11 +545,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const url = new URL(req.url)
-  // Normalize whatever URL shape the gateway gives us down to the route path:
-  // strip everything up to "/api", or fall back to the last two segments.
+  // Normalize direct paths and Supabase gateway paths to the API route.
   let route = url.pathname
   const apiIndex = route.indexOf('/api')
-  if (apiIndex >= 0) route = route.slice(apiIndex + 4)
+  if (apiIndex >= 0) {
+    route = route.slice(apiIndex + 4)
+  } else if (route.startsWith('/functions/v1/')) {
+    route = route.slice('/functions/v1'.length)
+  }
   route = '/' + route.replace(/\/+$/, '').replace(/^\/+/, '')
   const path = route === '/' ? '/' : route
   const db = adminDb()
@@ -733,19 +736,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }, 201)
     }
 
-    if ((path === '/auth/login' || path === '/admin/login') && req.method === 'POST') {
-      const adminOnly = path === '/admin/login'
+    const adminLoginPath = path === '/admin/login' || path === '/api/admin/login'
+    if ((path === '/auth/login' || adminLoginPath) && req.method === 'POST') {
+      const adminOnly = adminLoginPath
       const body = await req.json() as { identifier?: string; email?: string; password?: string }
       const password = body.password ?? ''
       const identifier = (body.identifier ?? body.email ?? '').trim().toLowerCase()
       if (!identifier || !password) {
         return fail(adminOnly ? 'Enter a valid email address and password.' : 'Enter your email address or username.', 400)
       }
-      const { data: user, error: loginError } = await db
-        .from('users')
-        .select('*')
-        .or(`email.eq.${identifier},username.eq.${identifier}`)
-        .maybeSingle()
+      let userQuery = db.from('users').select('*')
+      userQuery = adminOnly
+        ? userQuery.eq('email', identifier)
+        : userQuery.or(`email.eq.${identifier},username.eq.${identifier}`)
+      const { data: user, error: loginError } = await userQuery.maybeSingle()
       if (loginError) throw loginError
       const rateKey = attemptKey('login', req, identifier)
       if (isRateLimited(rateKey)) {
@@ -802,9 +806,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
           if (welcomeInsertError) throw welcomeInsertError
         }
       }
+      const token = await createToken({ userId: user.id, role: user.role, signedInAt })
+      const mappedUser = mapUser(user)
       return json({
-        token: await createToken({ userId: user.id, role: user.role, signedInAt }),
-        user: mapUser(user),
+        token,
+        user: mappedUser,
+        ...(adminOnly ? {
+          session: {
+            access_token: token,
+            user: mappedUser,
+            signed_in_at: signedInAt,
+          },
+        } : {}),
         timestamp: signedInAt,
         signed_in_at: signedInAt,
       })

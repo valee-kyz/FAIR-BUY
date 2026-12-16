@@ -64,6 +64,11 @@ interface PasswordRecoveryPageProps {
 interface AuthResponse {
   token: string
   user: User
+  session?: {
+    access_token: string
+    user: User
+    signed_in_at: string
+  }
 }
 
 interface TermsResponse {
@@ -163,6 +168,9 @@ export default function AuthPage({
         method: 'POST',
         body: JSON.stringify(body),
       })
+      if (!result.token || !result.user || (pending.mode === 'admin' && result.user.role !== 'ADMIN')) {
+        throw new Error('The sign-in service returned an invalid account response. Please try again.')
+      }
       markTermsAccepted(identifierFor(pending))
       onAuthenticated(result.token, result.user)
     } catch (issue) {

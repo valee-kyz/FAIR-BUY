@@ -138,8 +138,11 @@ export async function api<T>(
   init: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(init.headers)
-  if (SUPABASE_ANON_KEY) headers.set('apikey', SUPABASE_ANON_KEY)
   if (token) headers.set('Authorization', `Bearer ${token}`)
+  else if (SUPABASE_ANON_KEY && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${SUPABASE_ANON_KEY}`)
+  }
+  if (SUPABASE_ANON_KEY) headers.set('apikey', SUPABASE_ANON_KEY)
   if (init.body && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
