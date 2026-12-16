@@ -171,20 +171,48 @@ button:disabled {
 
 .christmas-marquee-track {
   position: absolute;
-  left: 0;
+  left: 50%;
   top: 50%;
   width: max-content;
   text-shadow: 0 0 6px rgba(246, 217, 138, .25);
-  animation: marquee-ltr 14s linear infinite;
+  animation: seasons-greeting-scroll 14s linear infinite;
   will-change: transform;
 }
 
-@keyframes marquee-ltr {
+@keyframes seasons-greeting-scroll {
   from {
-    transform: translate(0, -50%);
+    transform: translate(-25%, -50%);
   }
   to {
-    transform: translate(-50%, -50%);
+    transform: translate(-75%, -50%);
+  }
+}
+
+.product-showcase-viewport {
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+
+.product-showcase-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.product-showcase-track {
+  animation: product-showcase-scroll 36s linear infinite;
+  will-change: transform;
+}
+
+.product-showcase-viewport:hover .product-showcase-track,
+.product-showcase-viewport:active .product-showcase-track {
+  animation-play-state: paused;
+}
+
+@keyframes product-showcase-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--showcase-shift, -50%));
   }
 }
 
@@ -214,6 +242,10 @@ button:disabled {
     animation: none;
     left: 50%;
     transform: translate(-50%, -50%);
+  }
+
+  .product-showcase-track {
+    animation: none;
   }
 
   .christmas-marquee-track span[aria-hidden='true'] {

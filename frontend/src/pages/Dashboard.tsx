@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type ReactNode,
 } from 'react'
@@ -179,12 +180,12 @@ function ChristmasGreetingBanner({ message }: { message: string }) {
           ))}
         </div>
       </div>
-      <div className="christmas-marquee relative mx-2 min-w-0 flex-1 overflow-hidden">
+      <div className="christmas-marquee relative mx-2 flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden">
         <div className="christmas-marquee-track flex items-center">
-          <span className="whitespace-nowrap pr-8 text-xs font-bold tracking-[.01em] text-[#F6D98A]">
+          <span className="whitespace-nowrap pr-8 text-sm font-semibold tracking-wide text-[#F5D061]">
             {message}
           </span>
-          <span aria-hidden="true" className="whitespace-nowrap pr-8 text-xs font-bold tracking-[.01em] text-[#F6D98A]">
+          <span aria-hidden="true" className="whitespace-nowrap pr-8 text-sm font-semibold tracking-wide text-[#F5D061]">
             {message}
           </span>
         </div>
@@ -818,6 +819,16 @@ export default function Dashboard({
   const productItems = tab === 'Shop' || categorySearch.trim()
     ? marketItems
     : visibleItems.slice(0, 3)
+  const showcaseItems = useMemo(
+    () => items
+      .filter((item) => item.inStock)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 8),
+    [items],
+  )
+  const showcaseCopies = showcaseItems.length
+    ? Math.max(2, Math.ceil(1600 / (156 * showcaseItems.length)) + 1)
+    : 0
   const productPageCount = Math.max(1, Math.ceil(productItems.length / PRODUCT_PAGE_SIZE))
   const currentProductPage = Math.min(productPage, productPageCount)
   const paginatedProductItems = productItems.slice(
@@ -943,7 +954,9 @@ export default function Dashboard({
 
   async function fetchNotifications() {
     try {
-      const data = await api<{ notifications: AppNotification[] }>('/notifications', token)
+      const data = await api<{
+        notifications: (AppNotification & { updatedAt?: string | null })[]
+      }>('/notifications', token)
       let welcomeSeen = false
       setNotifications(data.notifications.filter((item) => {
         if (item.title.trim().toLowerCase() !== 'welcome') return true
@@ -952,7 +965,7 @@ export default function Dashboard({
         return true
       }).map((item) => (
         item.title.trim().toLowerCase() === 'welcome'
-          ? { ...item, createdAt: loginTimestamp || item.createdAt }
+          ? { ...item, createdAt: loginTimestamp || item.updatedAt || item.createdAt }
           : item
       )))
     } catch {
@@ -1941,6 +1954,65 @@ export default function Dashboard({
                     </form>
                   )}
                   {tab === 'Overview' && (
+                    <>
+                    {showcaseItems.length > 0 && (
+                      <section className="mb-5 rounded-2xl border border-[#C9A227]/50 bg-[#0B2545] p-3 sm:p-4">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <h2 className="text-xs font-bold uppercase tracking-[.12em] text-[#F5D061]">Available products</h2>
+                          <p className="text-[10px] text-[#C8D4E6]">Swipe or tap an item to explore</p>
+                        </div>
+                        <div className="product-showcase-viewport overflow-x-auto rounded-xl">
+                          <div
+                            className="product-showcase-track flex w-max items-stretch"
+                            style={{ '--showcase-shift': `-${100 / showcaseCopies}%` } as CSSProperties}
+                          >
+                            {Array.from({ length: showcaseCopies }, (_, copyIndex) => (
+                              <div
+                                key={`showcase-copy-${copyIndex}`}
+                                aria-hidden={copyIndex > 0}
+                                className="flex shrink-0 gap-3 pr-3"
+                              >
+                                {showcaseItems.map((item) => (
+                                  <button
+                                    key={`${copyIndex}-${item.id}`}
+                                    type="button"
+                                    tabIndex={copyIndex === 0 ? undefined : -1}
+                                    onClick={() => {
+                                      if (!requireActivation()) return
+                                      setSelectedSize('')
+                                      setSelectedItem(item)
+                                    }}
+                                    aria-label={`View details for ${item.brand} ${item.model}`}
+                                    className="w-36 shrink-0 overflow-hidden rounded-xl border border-[#E5C55A]/35 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#E5C55A] hover:shadow-md"
+                                  >
+                                    <div className="h-20 overflow-hidden bg-slate-100">
+                                      {item.imageUrl ? (
+                                        <CatalogImage
+                                          path={item.imageUrl}
+                                          token={token}
+                                          alt={`${item.brand} ${item.model}`}
+                                          className="h-full w-full object-cover"
+                                        />
+                                      ) : (
+                                        <span className="grid h-full w-full place-items-center text-slate-400">
+                                          <Package size={22} strokeWidth={1.5} />
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="p-2">
+                                      <p className="truncate text-[11px] font-semibold text-[#0B2545]">{item.brand} {item.model}</p>
+                                      <span className="mt-1 inline-flex max-w-full truncate rounded-full bg-[#F5EBCC] px-2 py-0.5 text-[10px] font-bold text-[#8a6d00]">
+                                        {formatNaira(item.priceNgn)}
+                                      </span>
+                                    </div>
+                                  </button>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </section>
+                    )}
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h2 className="text-lg font-semibold tracking-tight text-slate-900">Popular categories</h2>
@@ -1953,6 +2025,7 @@ export default function Dashboard({
                         View all <ArrowRight size={14} />
                       </button>
                     </div>
+                    </>
                   )}
                   <div className="mb-4 grid min-w-0 grid-cols-2 gap-2.5 md:grid-cols-[minmax(220px,0.9fr)_minmax(0,1.1fr)] md:items-start">
                     <div className="relative min-w-0" ref={categoryDropdownRef}>

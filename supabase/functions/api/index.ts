@@ -744,7 +744,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return fail('This account does not have administrator access.', 403)
       }
       if (!adminOnly) {
-        const signedInAt = nowIso()
+        const signedInAt = new Date().toISOString()
         const { data: welcome, error: welcomeLookupError } = await db
           .from('notifications')
           .select('id')
@@ -757,9 +757,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (welcome) {
           const { error: welcomeUpdateError } = await db
             .from('notifications')
-            .update({ body: 'You are welcome to Fair-buy', created_at: signedInAt })
+            .update({
+              body: 'You are welcome to Fair-buy',
+              created_at: signedInAt,
+              updated_at: signedInAt,
+            })
             .eq('id', welcome.id)
-          if (welcomeUpdateError) throw welcomeUpdateError
+          if (welcomeUpdateError?.code === '42703' || welcomeUpdateError?.code === 'PGRST204') {
+            const { error: legacyWelcomeUpdateError } = await db
+              .from('notifications')
+              .update({ body: 'You are welcome to Fair-buy', created_at: signedInAt })
+              .eq('id', welcome.id)
+            if (legacyWelcomeUpdateError) throw legacyWelcomeUpdateError
+          } else if (welcomeUpdateError) {
+            throw welcomeUpdateError
+          }
         } else {
           const { error: welcomeInsertError } = await db
             .from('notifications')
@@ -2775,6 +2787,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             body: row.body,
             readAt: readMap.get(row.id) ?? (row.user_id ? row.read_at : null),
             createdAt: row.created_at,
+            updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null,
           }))
           .filter((item: { id: string }) => {
             // Broadcast rows carry no read state of their own; read copies live as per-user rows.
