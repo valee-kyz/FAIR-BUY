@@ -599,6 +599,14 @@ export default function Dashboard({
   const [copiedContact, setCopiedContact] = useState('')
   const [contactCopyError, setContactCopyError] = useState('')
   const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [activeSignInTimestamp, setActiveSignInTimestamp] = useState(() => {
+    if (loginTimestamp) return loginTimestamp
+    try {
+      return window.localStorage.getItem('gst_login_timestamp') ?? ''
+    } catch {
+      return ''
+    }
+  })
   const [notifOpen, setNotifOpen] = useState(false)
   const [tokenRequestsOpen, setTokenRequestsOpen] = useState(false)
   const [selectedWithdrawal, setSelectedWithdrawal] = useState<WithdrawalRequest | null>(null)
@@ -956,16 +964,28 @@ export default function Dashboard({
     try {
       const data = await api<{
         notifications: (AppNotification & { updatedAt?: string | null })[]
+        timestamp?: string
+        signed_in_at?: string
       }>('/notifications', token)
+      const signedInAt =
+        loginTimestamp ||
+        activeSignInTimestamp ||
+        data.signed_in_at ||
+        data.timestamp ||
+        new Date().toISOString()
+      setActiveSignInTimestamp(signedInAt)
       let welcomeSeen = false
       setNotifications(data.notifications.filter((item) => {
-        if (item.title.trim().toLowerCase() !== 'welcome') return true
+        const isWelcome = item.title.trim().toLowerCase() === 'welcome' ||
+          item.body.trim().toLowerCase() === 'you are welcome to fair-buy'
+        if (!isWelcome) return true
         if (welcomeSeen) return false
         welcomeSeen = true
         return true
       }).map((item) => (
-        item.title.trim().toLowerCase() === 'welcome'
-          ? { ...item, createdAt: loginTimestamp || item.updatedAt || item.createdAt }
+        item.title.trim().toLowerCase() === 'welcome' ||
+        item.body.trim().toLowerCase() === 'you are welcome to fair-buy'
+          ? { ...item, createdAt: signedInAt, updatedAt: signedInAt }
           : item
       )))
     } catch {
@@ -1646,7 +1666,20 @@ export default function Dashboard({
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setNotifOpen((open) => !open)}
+                onClick={() => {
+                  const opening = !notifOpen
+                  if (opening) {
+                    const signedInAt = activeSignInTimestamp || loginTimestamp || new Date().toISOString()
+                    setActiveSignInTimestamp(signedInAt)
+                    setNotifications((current) => current.map((item) => (
+                      item.title.trim().toLowerCase() === 'welcome' ||
+                      item.body.trim().toLowerCase() === 'you are welcome to fair-buy'
+                        ? { ...item, createdAt: signedInAt, updatedAt: signedInAt }
+                        : item
+                    )))
+                  }
+                  setNotifOpen(opening)
+                }}
                 aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
                 className={`relative grid h-8 w-8 place-items-center rounded-xl border transition sm:h-10 sm:w-10 ${
                   notifOpen

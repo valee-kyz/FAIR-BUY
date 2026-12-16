@@ -48,7 +48,7 @@ function clearAttempts(key: string): void {
 }
 
 type UserRole = 'USER' | 'CUSTOMER' | 'AGENT' | 'ADMIN'
-type AuthClaims = { userId: string; role: UserRole }
+type AuthClaims = { userId: string; role: UserRole; signedInAt?: string }
 
 function adminDb(): SupabaseClient {
   return createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
@@ -279,6 +279,8 @@ async function sendPayoutDecisionEmail(
 }
 
 async function createToken(claims: AuthClaims): Promise<string> {
+  const signedInAt = claims.signedInAt ?? nowIso()
+  const issuedAt = Math.floor(new Date(signedInAt).getTime() / 1000)
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(JWT_SECRET),
@@ -288,7 +290,13 @@ async function createToken(claims: AuthClaims): Promise<string> {
   )
   return await create(
     { alg: 'HS256', typ: 'JWT' },
-    { role: claims.role, sub: claims.userId, exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60, iat: Math.floor(Date.now() / 1000) },
+    {
+      role: claims.role,
+      sub: claims.userId,
+      exp: issuedAt + 7 * 24 * 60 * 60,
+      iat: issuedAt,
+      signed_in_at: signedInAt,
+    },
     key,
   )
 }
@@ -309,7 +317,12 @@ async function verifyAuth(header: string | null): Promise<AuthClaims | null> {
     const role = payload.role
     if (typeof sub !== 'string' || typeof role !== 'string') return null
     if (!['USER', 'CUSTOMER', 'AGENT', 'ADMIN'].includes(role)) return null
-    return { userId: sub, role: role as UserRole }
+    const signedInAt = typeof payload.signed_in_at === 'string'
+      ? payload.signed_in_at
+      : typeof payload.iat === 'number'
+        ? new Date(payload.iat * 1000).toISOString()
+        : undefined
+    return { userId: sub, role: role as UserRole, signedInAt }
   } catch {
     return null
   }
@@ -743,8 +756,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (adminOnly && user.role !== 'ADMIN') {
         return fail('This account does not have administrator access.', 403)
       }
+      const signedInAt = new Date().toISOString()
       if (!adminOnly) {
-        const signedInAt = new Date().toISOString()
         const { data: welcome, error: welcomeLookupError } = await db
           .from('notifications')
           .select('id')
@@ -786,7 +799,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
           if (welcomeInsertError) throw welcomeInsertError
         }
       }
-      return json({ token: await createToken({ userId: user.id, role: user.role }), user: mapUser(user) })
+      return json({
+        token: await createToken({ userId: user.id, role: user.role, signedInAt }),
+        user: mapUser(user),
+        timestamp: signedInAt,
+        signed_in_at: signedInAt,
+      })
     }
 
     if (path === '/auth/ensure-password-recovery-user' && req.method === 'POST') {
@@ -2767,6 +2785,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // ---------- notifications ----------
     if (path === '/notifications' && req.method === 'GET') {
       if (!claims) return fail('Authentication required.', 401)
+      const signedInAt = claims.signedInAt ?? nowIso()
       const { data, error } = await db
         .from('notifications')
         .select('*')
@@ -2780,6 +2799,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .eq('user_id', claims.userId)
       const readMap = new Map((readRows ?? []).map((row: Record<string, unknown>) => [row.id, row.read_at]))
       return json({
+        timestamp: signedInAt,
+        signed_in_at: signedInAt,
         notifications: (data ?? [])
           .map((row: Record<string, unknown>) => ({
             id: row.id,
