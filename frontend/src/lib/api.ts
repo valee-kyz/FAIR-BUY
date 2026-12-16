@@ -178,6 +178,8 @@ export async function api<T>(
   } catch {
     const message = response.ok
       ? `The server returned an invalid response for ${path} (HTTP ${response.status}).`
+      : response.status === 404
+        ? `The request to ${path} failed (HTTP 404 -> ${endpoint}).`
       : `The request to ${path} failed (HTTP ${response.status}).`
     throw new ApiError(
       message,
@@ -187,17 +189,20 @@ export async function api<T>(
   if (!response.ok) {
     const fallback =
       response.status === 404
-        ? `The service for ${path} is unavailable right now (HTTP 404). If this keeps happening, contact support.`
+        ? `The service for ${path} is unavailable right now. If this keeps happening, contact support.`
         : response.status === 502 || response.status === 503 || response.status === 504
           ? 'The Fair Buy service is waking up. Please try again in a moment.'
         : `The request could not be completed (HTTP ${response.status}).`
-    const message =
+    const serverMessage =
       typeof payload === 'object' &&
       payload !== null &&
       'error' in payload &&
       typeof payload.error === 'string'
         ? payload.error
-        : fallback
+        : ''
+    const message = response.status === 404
+      ? `${serverMessage || fallback} (HTTP 404 -> ${endpoint})`
+      : serverMessage || fallback
     throw new ApiError(message, response.status)
   }
   return payload as T
