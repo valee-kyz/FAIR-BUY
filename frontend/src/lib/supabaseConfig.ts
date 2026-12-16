@@ -3,7 +3,7 @@ const configuredApiBaseUrl = String(import.meta.env.VITE_API_BASE_URL ?? '').tri
 const configuredApiUrl = String(import.meta.env.VITE_API_URL ?? '').trim()
 const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '')
 const FALLBACK_SUPABASE_URL = 'https://npxupboeqajlrkbahevh.supabase.co'
-const API_PATH_SUFFIX = /(?:\/functions\/v1(?:\/api)?|\/api)+\/?$/i
+const API_PATH_SUFFIX = /(?:\/(?:functions\/v1(?:\/api)?|rest\/v1|auth\/v1|storage\/v1|api))+\/?$/i
 
 function normalizeProjectUrl(value: string): string {
   if (!value) return ''

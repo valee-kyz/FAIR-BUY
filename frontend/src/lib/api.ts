@@ -179,7 +179,7 @@ export async function api<T>(
     const message = response.ok
       ? `The server returned an invalid response for ${path} (HTTP ${response.status}).`
       : response.status === 404
-        ? `The request to ${path} failed (HTTP 404 -> ${endpoint}).`
+        ? `The request to ${path} failed (HTTP 404).`
       : `The request to ${path} failed (HTTP ${response.status}).`
     throw new ApiError(
       message,
@@ -201,7 +201,7 @@ export async function api<T>(
         ? payload.error
         : ''
     const message = response.status === 404
-      ? `${serverMessage || fallback} (HTTP 404 -> ${endpoint})`
+      ? `${serverMessage || fallback} (HTTP 404)`
       : serverMessage || fallback
     throw new ApiError(message, response.status)
   }
