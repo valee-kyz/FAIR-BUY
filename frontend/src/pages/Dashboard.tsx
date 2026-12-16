@@ -2941,7 +2941,6 @@ export default function Dashboard({
               {selectedItem.color && <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">Color / variant</dt><dd className="text-right font-semibold text-slate-700">{selectedItem.color}</dd></div>}
               <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">Condition</dt><dd className="text-right font-semibold text-slate-700">{selectedItem.condition}</dd></div>
               <div className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">Base amount</dt><dd className="text-right font-semibold text-slate-700">{formatNaira(selectedItem.priceNgn)}</dd></div>
-              <div className="flex justify-between"><dt className="text-slate-500">5% charge</dt><dd className="font-semibold text-slate-700">{formatNaira(Math.ceil(selectedItem.priceNgn * 0.05))}</dd></div>
               <div className="flex justify-between text-sm"><dt className="font-bold text-slate-800">Total payable balance</dt><dd className="font-bold text-[#A67C00]">{formatNaira(Math.ceil(selectedItem.priceNgn * 1.05))}</dd></div>
             </dl>
           </div>
