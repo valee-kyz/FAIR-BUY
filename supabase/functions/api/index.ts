@@ -743,6 +743,37 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (adminOnly && user.role !== 'ADMIN') {
         return fail('This account does not have administrator access.', 403)
       }
+      if (!adminOnly) {
+        const signedInAt = nowIso()
+        const { data: welcome, error: welcomeLookupError } = await db
+          .from('notifications')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('title', 'Welcome')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (welcomeLookupError) throw welcomeLookupError
+        if (welcome) {
+          const { error: welcomeUpdateError } = await db
+            .from('notifications')
+            .update({ body: 'You are welcome to Fair-buy', created_at: signedInAt })
+            .eq('id', welcome.id)
+          if (welcomeUpdateError) throw welcomeUpdateError
+        } else {
+          const { error: welcomeInsertError } = await db
+            .from('notifications')
+            .insert({
+              id: uuid(),
+              user_id: user.id,
+              title: 'Welcome',
+              body: 'You are welcome to Fair-buy',
+              read_at: null,
+              created_at: signedInAt,
+            })
+          if (welcomeInsertError) throw welcomeInsertError
+        }
+      }
       return json({ token: await createToken({ userId: user.id, role: user.role }), user: mapUser(user) })
     }
 

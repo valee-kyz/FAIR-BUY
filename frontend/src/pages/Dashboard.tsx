@@ -179,10 +179,15 @@ function ChristmasGreetingBanner({ message }: { message: string }) {
           ))}
         </div>
       </div>
-      <div className="christmas-marquee relative min-w-0 flex-1 overflow-hidden">
-        <span className="christmas-marquee-track whitespace-nowrap inline-block text-xs font-bold tracking-[.01em] text-white">
-          {message}
-        </span>
+      <div className="christmas-marquee relative mx-2 min-w-0 flex-1 overflow-hidden">
+        <div className="christmas-marquee-track flex items-center">
+          <span className="whitespace-nowrap pr-8 text-xs font-bold tracking-[.01em] text-[#F6D98A]">
+            {message}
+          </span>
+          <span aria-hidden="true" className="whitespace-nowrap pr-8 text-xs font-bold tracking-[.01em] text-[#F6D98A]">
+            {message}
+          </span>
+        </div>
       </div>
       <div aria-hidden="true" className="pointer-events-none flex shrink-0 items-center gap-1.5">
         <div className="flex gap-1">
@@ -941,12 +946,12 @@ export default function Dashboard({
       const data = await api<{ notifications: AppNotification[] }>('/notifications', token)
       let welcomeSeen = false
       setNotifications(data.notifications.filter((item) => {
-        if (item.title.trim().toLowerCase() !== 'you are welcome to fair-buy') return true
+        if (item.title.trim().toLowerCase() !== 'welcome') return true
         if (welcomeSeen) return false
         welcomeSeen = true
         return true
       }).map((item) => (
-        item.title.trim().toLowerCase() === 'you are welcome to fair-buy'
+        item.title.trim().toLowerCase() === 'welcome'
           ? { ...item, createdAt: loginTimestamp || item.createdAt }
           : item
       )))

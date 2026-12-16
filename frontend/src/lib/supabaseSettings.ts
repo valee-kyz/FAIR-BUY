@@ -15,8 +15,11 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
 
 export const DEFAULT_CHRISTMAS_MARQUEE = {
   enabled: true,
-  message: 'Season Greetings — I wish you a Merry Christmas and a Happy New Year!',
+  message: 'Seasons Greetings',
 } as const
+
+const LEGACY_DEFAULT_CHRISTMAS_GREETING =
+  'Season Greetings — I wish you a Merry Christmas and a Happy New Year!'
 
 export interface ChristmasMarqueeConfig {
   enabled: boolean
@@ -34,7 +37,9 @@ function parseConfig(content: string): ChristmasMarqueeConfig {
     return {
       enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_CHRISTMAS_MARQUEE.enabled,
       message: typeof parsed.message === 'string' && parsed.message.trim()
-        ? parsed.message
+        ? parsed.message === LEGACY_DEFAULT_CHRISTMAS_GREETING
+          ? DEFAULT_CHRISTMAS_MARQUEE.message
+          : parsed.message
         : DEFAULT_CHRISTMAS_MARQUEE.message,
     }
   } catch {

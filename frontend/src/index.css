@@ -174,18 +174,17 @@ button:disabled {
   left: 0;
   top: 50%;
   width: max-content;
-  white-space: nowrap;
-  text-shadow: 0 0 8px rgba(255, 107, 107, .8), 0 0 10px rgba(227, 192, 92, .35);
+  text-shadow: 0 0 6px rgba(246, 217, 138, .25);
   animation: marquee-ltr 14s linear infinite;
   will-change: transform;
 }
 
 @keyframes marquee-ltr {
   from {
-    transform: translate(-100%, -50%);
+    transform: translate(0, -50%);
   }
   to {
-    transform: translate(100vw, -50%);
+    transform: translate(-50%, -50%);
   }
 }
 
@@ -215,6 +214,10 @@ button:disabled {
     animation: none;
     left: 50%;
     transform: translate(-50%, -50%);
+  }
+
+  .christmas-marquee-track span[aria-hidden='true'] {
+    display: none;
   }
 }
 
