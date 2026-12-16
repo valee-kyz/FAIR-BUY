@@ -14,28 +14,20 @@ export interface ChristmasMarqueeConfig {
 }
 
 function parseConfig(content: string): ChristmasMarqueeConfig {
-  try {
-    const parsed = JSON.parse(content) as Partial<ChristmasMarqueeConfig>
-    return {
-      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_CHRISTMAS_MARQUEE.enabled,
-      message: typeof parsed.message === 'string' && parsed.message.trim()
-        ? parsed.message === LEGACY_DEFAULT_CHRISTMAS_GREETING
-          ? DEFAULT_CHRISTMAS_MARQUEE.message
-          : parsed.message
-        : DEFAULT_CHRISTMAS_MARQUEE.message,
-    }
-  } catch {
-    return { ...DEFAULT_CHRISTMAS_MARQUEE }
+  const parsed = JSON.parse(content) as Partial<ChristmasMarqueeConfig>
+  return {
+    enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_CHRISTMAS_MARQUEE.enabled,
+    message: typeof parsed.message === 'string' && parsed.message.trim()
+      ? parsed.message === LEGACY_DEFAULT_CHRISTMAS_GREETING
+        ? DEFAULT_CHRISTMAS_MARQUEE.message
+        : parsed.message
+      : DEFAULT_CHRISTMAS_MARQUEE.message,
   }
 }
 
 export async function loadChristmasMarqueeConfig(): Promise<ChristmasMarqueeConfig> {
-  try {
-    const response = await api<{ content?: string }>('/settings/christmas-marquee')
-    return response.content ? parseConfig(response.content) : { ...DEFAULT_CHRISTMAS_MARQUEE }
-  } catch {
-    return { ...DEFAULT_CHRISTMAS_MARQUEE }
-  }
+  const response = await api<{ content?: string }>('/settings/christmas-marquee')
+  return response.content ? parseConfig(response.content) : { ...DEFAULT_CHRISTMAS_MARQUEE }
 }
 
 export async function saveChristmasMarqueeConfig(

@@ -52,7 +52,6 @@ import CatalogImage from '../components/CatalogImage'
 import { InstallAppButton } from '../components/InstallAppButton'
 import { uploadCloudinaryImage } from '../lib/cloudinary'
 import {
-  DEFAULT_CHRISTMAS_MARQUEE,
   loadChristmasMarqueeConfig,
   type ChristmasMarqueeConfig,
 } from '../lib/supabaseSettings'
@@ -322,16 +321,12 @@ const frequencyLabel: Record<PaymentFrequency, string> = {
   MONTHLY: 'monthly',
 }
 
-function scheduleInstallmentAmount(
-  totalPriceNgn: number,
-  frequency: PaymentFrequency,
-  periods: number,
-  periodIndex: number,
-): number {
-  if (frequency === 'WEEKLY' && periods === 52) {
-    return fiftyTwoWeekPaymentAmount(totalPriceNgn, periodIndex)
-  }
-  return firstInstallmentAmount(totalPriceNgn, frequency, periods)
+function scheduleInstallmentAmount(totalPriceNgn: number, periods: number, periodIndex: number): number {
+  if (periods <= 0 || totalPriceNgn <= 0) return 0
+  const amount = Math.ceil(totalPriceNgn / periods)
+  return periodIndex === periods - 1
+    ? Math.max(0, totalPriceNgn - amount * (periods - 1))
+    : amount
 }
 
 function periodLabel(frequency: PaymentFrequency, periodIndex: number): string {
@@ -339,10 +334,10 @@ function periodLabel(frequency: PaymentFrequency, periodIndex: number): string {
   if (frequency === 'DAILY') return `Day ${position}`
   if (frequency === 'MONTHLY') {
     const suffix = position === 1 ? 'st' : position === 2 ? 'nd' : position === 3 ? 'rd' : 'th'
-    return `${position}${suffix} Month`
+    return `${position}${suffix} month`
   }
   const suffix = position === 1 ? 'st' : position === 2 ? 'nd' : position === 3 ? 'rd' : 'th'
-  return `${position}${suffix} Week`
+  return `${position}${suffix} week`
 }
 
 function InstallmentSchedule({
@@ -370,6 +365,13 @@ function InstallmentSchedule({
     { length: Math.min(pageSize, periods - firstVisiblePeriod) },
     (_, index) => firstVisiblePeriod + index,
   )
+  const chosenAmount = periods > 0 ? Math.ceil(totalAmount / periods) : 0
+  const clearedAmount = Math.max(0, plan.amountRemittedNgn)
+  const paidPeriods = totalAmount > 0 && clearedAmount >= totalAmount
+    ? periods
+    : chosenAmount > 0
+      ? Math.min(periods, Math.floor(clearedAmount / chosenAmount))
+      : 0
 
   function changeFrequency(nextFrequency: PaymentFrequency) {
     setFrequency(nextFrequency)
@@ -403,13 +405,13 @@ function InstallmentSchedule({
                   onChange={(event) => changeFrequency(event.target.value as PaymentFrequency)}
                   className="form-control mt-1.5 normal-case tracking-normal"
                 >
-                  <option value="DAILY">Daily</option>
-                  <option value="WEEKLY">Weekly</option>
                   <option value="MONTHLY">Monthly</option>
+                  <option value="WEEKLY">Weekly</option>
+                  <option value="DAILY">Daily</option>
                 </select>
               </label>
               <label className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                Duration
+                Choose Amount
                 <select
                   value={periods}
                   onChange={(event) => {
@@ -420,7 +422,7 @@ function InstallmentSchedule({
                 >
                   {periodOptions.map((period) => (
                     <option key={period} value={period}>
-                      {period} {frequency === 'DAILY' ? 'days' : frequency === 'WEEKLY' ? 'weeks' : 'months'}
+                      {formatNaira(Math.ceil(totalAmount / period))} per payment · {period} {frequency === 'DAILY' ? 'days' : frequency === 'WEEKLY' ? 'weeks' : 'months'}
                     </option>
                   ))}
                 </select>
@@ -439,8 +441,8 @@ function InstallmentSchedule({
             </div>
             <div className="space-y-2">
               {visiblePeriods.map((periodIndex) => {
-                const paid = periodIndex < plan.periodsPaid
-                const pending = !paid && periodIndex < plan.periodsPaid + pendingPeriods
+                const paid = periodIndex < paidPeriods
+                const pending = !paid && periodIndex < paidPeriods + pendingPeriods
                 return (
                   <div
                     key={periodIndex}
@@ -450,7 +452,7 @@ function InstallmentSchedule({
                       {paid ? 'Paid' : pending ? 'Pending' : 'Unpaid'}
                     </span>
                     <span className="rounded-lg border border-[#E5D9A8] bg-white px-3 py-2 text-center text-sm font-black text-[#0B2545]">
-                      {formatNaira(scheduleInstallmentAmount(totalAmount, frequency, periods, periodIndex))}
+                      {formatNaira(scheduleInstallmentAmount(totalAmount, periods, periodIndex))}
                     </span>
                     <span className="text-right text-[10px] font-bold text-slate-600">{periodLabel(frequency, periodIndex)}</span>
                   </div>
@@ -632,7 +634,7 @@ export default function Dashboard({
   const [claimBusy, setClaimBusy] = useState(false)
   const [remitTokenRequest, setRemitTokenRequest] = useState(false)
   const [showReferred, setShowReferred] = useState(false)
-  const [marqueeConfig, setMarqueeConfig] = useState<ChristmasMarqueeConfig>({ ...DEFAULT_CHRISTMAS_MARQUEE })
+  const [marqueeConfig, setMarqueeConfig] = useState<ChristmasMarqueeConfig | null>(null)
 
   const userCartEntries = cartOwnerId === user.id ? cartEntries : []
   const cartCount = userCartEntries.reduce((sum, entry) => sum + entry.quantity, 0)
@@ -1035,11 +1037,21 @@ export default function Dashboard({
 
   useEffect(() => {
     let active = true
-    loadChristmasMarqueeConfig().then((config) => {
-      if (active) setMarqueeConfig(config)
-    })
+    const refreshMarqueeConfig = () => {
+      if (document.visibilityState === 'hidden') return
+      void loadChristmasMarqueeConfig()
+        .then((config) => {
+          if (active) setMarqueeConfig(config)
+        })
+        .catch((issue) => {
+          if (active) console.error('Christmas marquee settings could not be loaded:', issue)
+        })
+    }
+    refreshMarqueeConfig()
+    const interval = window.setInterval(refreshMarqueeConfig, 10_000)
     return () => {
       active = false
+      window.clearInterval(interval)
     }
   }, [])
 
@@ -1803,7 +1815,7 @@ export default function Dashboard({
             </div>
           )}
 
-          {tab === 'Overview' && marqueeConfig.enabled && (
+          {tab === 'Overview' && marqueeConfig?.enabled && (
             <ChristmasGreetingBanner message={marqueeConfig.message} />
           )}
 

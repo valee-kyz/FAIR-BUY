@@ -285,6 +285,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [marqueeConfig, setMarqueeConfig] = useState<ChristmasMarqueeConfig>({ ...DEFAULT_CHRISTMAS_MARQUEE })
+  const [marqueeLoaded, setMarqueeLoaded] = useState(false)
   const [marqueeBusy, setMarqueeBusy] = useState(false)
   const [marqueeFeedback, setMarqueeFeedback] = useState('')
   const [marqueeFeedbackType, setMarqueeFeedbackType] = useState<'success' | 'error' | null>(null)
@@ -396,7 +397,15 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   useEffect(() => {
     let active = true
     loadChristmasMarqueeConfig().then((config) => {
-      if (active) setMarqueeConfig(config)
+      if (active) {
+        setMarqueeConfig(config)
+        setMarqueeLoaded(true)
+      }
+    }).catch((issue) => {
+      if (active) {
+        setMarqueeFeedback(issue instanceof Error ? issue.message : 'Banner settings could not be loaded.')
+        setMarqueeFeedbackType('error')
+      }
     })
     return () => {
       active = false
@@ -872,6 +881,11 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
 
   async function saveMarqueeSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!marqueeLoaded) {
+      setMarqueeFeedback('Banner settings have not loaded. Refresh the settings before saving.')
+      setMarqueeFeedbackType('error')
+      return
+    }
     setMarqueeBusy(true)
     setMarqueeFeedback('')
     setMarqueeFeedbackType(null)
@@ -1940,15 +1954,16 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                   <div className="flex items-center justify-between rounded-xl border border-[#E5D9A8] bg-[#0B2545] px-4 py-3">
                     <div>
                       <p className="text-xs font-bold text-[#E3C05C]">Banner status</p>
-                      <p className="mt-1 text-[10px] text-[#c8d4e6]">{marqueeConfig.enabled ? 'Active' : 'Hidden'}</p>
+                      <p className="mt-1 text-[10px] text-[#c8d4e6]">{marqueeLoaded ? marqueeConfig.enabled ? 'Active' : 'Hidden' : 'Unavailable'}</p>
                     </div>
                     <button
                       type="button"
+                      disabled={!marqueeLoaded || marqueeBusy}
                       onClick={() => setMarqueeConfig((current) => ({ ...current, enabled: !current.enabled }))}
-                      aria-pressed={marqueeConfig.enabled}
-                      className={`relative h-7 w-12 rounded-full transition ${marqueeConfig.enabled ? 'bg-[#C9A227]' : 'bg-slate-500'}`}
+                      aria-pressed={marqueeLoaded && marqueeConfig.enabled}
+                      className={`relative h-7 w-12 rounded-full transition disabled:cursor-not-allowed disabled:opacity-50 ${marqueeLoaded && marqueeConfig.enabled ? 'bg-[#C9A227]' : 'bg-slate-500'}`}
                     >
-                      <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition ${marqueeConfig.enabled ? 'left-6' : 'left-1'}`} />
+                      <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition ${marqueeLoaded && marqueeConfig.enabled ? 'left-6' : 'left-1'}`} />
                     </button>
                   </div>
                   <label className="block text-xs font-semibold text-slate-600">
@@ -1956,6 +1971,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     <textarea
                       value={marqueeConfig.message}
                       onChange={(event) => setMarqueeConfig((current) => ({ ...current, message: event.target.value }))}
+                      disabled={!marqueeLoaded || marqueeBusy}
                       required
                       maxLength={240}
                       rows={3}
@@ -1974,7 +1990,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       {marqueeFeedback}
                     </p>
                   )}
-                  <button disabled={marqueeBusy} className="primary-button">
+                  <button disabled={!marqueeLoaded || marqueeBusy} className="primary-button">
                     <Save size={15} /> {marqueeBusy ? 'Saving…' : 'Save Banner Settings'}
                   </button>
                 </form>
