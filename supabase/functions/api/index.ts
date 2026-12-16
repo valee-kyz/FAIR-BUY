@@ -539,22 +539,29 @@ const profileUpdateSchema = z.object({
   bankAccountNumber: z.string().trim().regex(/^\d{10}$/).optional(),
 }).refine((value) => Object.keys(value).length > 0)
 
+function normalizeRequestPath(pathname: string): string {
+  const prefixes = ['/functions/v1/api', '/functions/v1', '/api']
+  let route = `/${pathname.split('/').filter(Boolean).join('/')}`
+  let previousRoute: string
+  do {
+    previousRoute = route
+    const prefix = prefixes.find((candidate) =>
+      route === candidate || route.startsWith(`${candidate}/`)
+    )
+    if (prefix) route = route.slice(prefix.length) || '/'
+  } while (route !== previousRoute)
+
+  const normalizedPath = `/${route.split('/').filter(Boolean).join('/')}`
+  return normalizedPath === '/' ? '/' : normalizedPath.replace(/\/+$/, '')
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 200, headers: corsHeaders })
   }
 
   const url = new URL(req.url)
-  // Normalize direct paths and Supabase gateway paths to the API route.
-  let route = url.pathname
-  const apiIndex = route.indexOf('/api')
-  if (apiIndex >= 0) {
-    route = route.slice(apiIndex + 4)
-  } else if (route.startsWith('/functions/v1/')) {
-    route = route.slice('/functions/v1'.length)
-  }
-  route = '/' + route.replace(/\/+$/, '').replace(/^\/+/, '')
-  const path = route === '/' ? '/' : route
+  const path = normalizeRequestPath(url.pathname)
   const db = adminDb()
 
   try {
@@ -608,7 +615,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // ---------- auth ----------
-    if (path === '/auth/register' && req.method === 'POST') {
+    const isRegisterRoute = path === '/auth/register' && req.method === 'POST'
+    if (isRegisterRoute) {
       const parsed = registerSchema.safeParse(await req.json())
       if (!parsed.success) {
         const fieldLabels: Record<string, string> = {
@@ -736,9 +744,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }, 201)
     }
 
-    const adminLoginPath = path === '/admin/login' || path === '/api/admin/login'
-    if ((path === '/auth/login' || adminLoginPath) && req.method === 'POST') {
-      const adminOnly = adminLoginPath
+    const isAdminLoginRoute = path === '/admin/login' && req.method === 'POST'
+    const isUserLoginRoute = path === '/auth/login' && req.method === 'POST'
+    if (isAdminLoginRoute || isUserLoginRoute) {
+      const adminOnly = isAdminLoginRoute
       const body = await req.json() as { identifier?: string; email?: string; password?: string }
       const password = body.password ?? ''
       const identifier = (body.identifier ?? body.email ?? '').trim().toLowerCase()
@@ -2955,7 +2964,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ notification: { id: sent.id, title: sent.title, body: sent.body, createdAt: sent.created_at } }, 201)
     }
 
-    return fail('Not found.', 404)
+    console.warn(`Unmatched API route: ${req.method} ${path}`)
+    return json({
+      error: 'Not found.',
+      method: req.method,
+      pathname: path,
+    }, 404)
   } catch (error) {
     console.error(error)
     return fail('An unexpected server error occurred. Please try again.', 500)

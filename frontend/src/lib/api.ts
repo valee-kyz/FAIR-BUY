@@ -4,6 +4,16 @@ const API_URL = SUPABASE_API_URL
 const AUTH_REQUEST_TIMEOUT_MS = 65_000
 const GET_REQUEST_TIMEOUT_MS = 30_000
 const GET_RETRY_DELAYS_MS = [250, 500]
+const API_ROUTE_PREFIXES = /^(?:(?:\/functions\/v1\/api|\/functions\/v1|\/api)(?=\/|$))+/
+
+function normalizeApiPath(path: string): string {
+  const normalizedPath = `/${path.replace(/^\/+/, '').replace(/\/+/g, '/')}`
+  const route = normalizedPath
+    .replace(API_ROUTE_PREFIXES, '')
+    .replace(/^\/+/, '')
+    .replace(/\/+$/, '')
+  return route ? `/${route}` : '/'
+}
 
 function isRetryableFetchError(issue: unknown): boolean {
   return issue instanceof TypeError || (issue instanceof Error && issue.name === 'AbortError')
@@ -14,7 +24,7 @@ function waitBeforeRetry(delayMs: number): Promise<void> {
 }
 
 function isAuthEndpoint(path: string): boolean {
-  const endpoint = path.replace(/^\/api(?=\/)/, '').split('?')[0]
+  const endpoint = normalizeApiPath(path).split('?')[0]
   return endpoint === '/auth/login' ||
     endpoint === '/admin/login' ||
     endpoint === '/auth/register'
@@ -102,8 +112,7 @@ async function fetchWithGetRetries(endpoint: string, init: RequestInit): Promise
 
 function apiUrl(path: string): string {
   const base = API_URL.replace(/\/$/, '')
-  const endpoint = path.startsWith('/api/') ? path.slice(4) : path
-  return `${base}/${endpoint.replace(/^\/+/, '')}`
+  return `${base}${normalizeApiPath(path)}`
 }
 
 export class ApiError extends Error {
