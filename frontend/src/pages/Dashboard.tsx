@@ -87,6 +87,25 @@ interface TokenPlan {
   amountNgn: number
 }
 
+function emptyCustomerProfile(userId: string): CustomerProfile {
+  return {
+    userId,
+    gender: '',
+    dateOfBirth: '',
+    phoneNumber: '',
+    residentialAddress: '',
+    stateOfOrigin: '',
+    maritalStatus: '',
+    nextOfKinName: '',
+    nextOfKinPhone: '',
+    nextOfKinRelationship: '',
+    bankAccountName: '',
+    bankName: '',
+    bankAccountNumber: '',
+    agentMarketerCode: '',
+  }
+}
+
 function AvatarBadge({
   avatarUrl,
   fullName,
@@ -182,10 +201,7 @@ function ChristmasGreetingBanner({ message }: { message: string }) {
       </div>
       <div className="christmas-marquee relative mx-2 flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden">
         <div className="christmas-marquee-track flex items-center">
-          <span className="whitespace-nowrap pr-8 text-sm font-semibold tracking-wide text-[#F5D061]">
-            {message}
-          </span>
-          <span aria-hidden="true" className="whitespace-nowrap pr-8 text-sm font-semibold tracking-wide text-[#F5D061]">
+          <span className="whitespace-nowrap text-sm font-semibold tracking-wide text-[#F5D061]">
             {message}
           </span>
         </div>
@@ -654,6 +670,30 @@ export default function Dashboard({
   const unreadCount = notifications.filter((item) => !item.readAt).length
 
   useEffect(() => {
+    let active = true
+    async function loadProfile() {
+      try {
+        const profile = await api<{ user: User; customerProfile: CustomerProfile | null }>('/auth/me', token)
+        if (!active) return
+        setUser(profile.user)
+        setCustomerProfile(profile.customerProfile ?? emptyCustomerProfile(profile.user.id))
+        setPlanDeliveryName(profile.user.fullName)
+        setPlanDeliveryPhone(profile.customerProfile?.phoneNumber ?? '')
+        setPlanDeliveryAddress(profile.customerProfile?.residentialAddress ?? '')
+        onUserUpdate(profile.user)
+      } catch (issue) {
+        if (active) setError(issue instanceof Error ? issue.message : 'Your registration details could not be loaded.')
+      } finally {
+        if (active) setCustomerProfile((current) => current ?? null)
+      }
+    }
+    void loadProfile()
+    return () => {
+      active = false
+    }
+  }, [token, onUserUpdate])
+
+  useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 2000)
     return () => clearTimeout(timer)
@@ -669,9 +709,8 @@ export default function Dashboard({
     let active = true
     async function load() {
       try {
-        const [profile, bankData, contactData, catalog, installmentData, planRequestData, walletData, transactionData, tokenPurchaseData, monthlyData, withdrawalData, claimData, agentSummary] =
+        const [bankData, contactData, catalog, installmentData, planRequestData, walletData, transactionData, tokenPurchaseData, monthlyData, withdrawalData, claimData, agentSummary] =
           await Promise.all([
-            api<{ user: User; customerProfile: CustomerProfile | null }>('/auth/me', token),
             api<BankDetails>('/settings/activation-bank'),
             api<CustomerServiceContact>('/settings/contact'),
             api<{ items: CatalogItem[] }>('/catalog', undefined, { cache: 'no-store' }),
@@ -688,12 +727,6 @@ export default function Dashboard({
               : Promise.resolve(null),
           ])
         if (!active) return
-        setUser(profile.user)
-        setCustomerProfile(profile.customerProfile)
-        setPlanDeliveryName(profile.user.fullName)
-        setPlanDeliveryPhone(profile.customerProfile?.phoneNumber ?? '')
-        setPlanDeliveryAddress(profile.customerProfile?.residentialAddress ?? '')
-        onUserUpdate(profile.user)
         setBank(bankData)
         setCustomerServiceContact(contactData)
         setAgentSummary(agentSummary)
@@ -720,7 +753,7 @@ export default function Dashboard({
     return () => {
       active = false
     }
-  }, [token, initialUser.role, onUserUpdate])
+  }, [token, initialUser.role])
 
   useEffect(() => {
     if (!categoryDropdownOpen) return
@@ -1535,7 +1568,7 @@ export default function Dashboard({
       )}
       <aside
         id="customer-navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-slate-100 bg-white px-5 py-6 transition-transform lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 transition-transform lg:translate-x-0 ${
           mobileMenu ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -1577,7 +1610,7 @@ export default function Dashboard({
           ))}
         </nav>
 
-        <div className="mt-auto rounded-2xl bg-[#F5EBCC] p-4">
+        <div className="mt-auto w-full min-w-0 shrink-0 rounded-2xl bg-[#F5EBCC] p-4">
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-[#A67C00] shadow-sm">
             <CircleHelp size={18} />
           </span>
@@ -1588,7 +1621,7 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => setCustomerServiceOpen(true)}
-            className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#A67C00]"
+            className="mt-3 inline-flex min-w-0 flex-wrap items-center gap-1 text-xs font-bold text-[#A67C00]"
           >
             Contact support <ArrowRight size={13} />
           </button>
@@ -1601,8 +1634,8 @@ export default function Dashboard({
         </button>
       </aside>
 
-      <main className="min-h-screen lg:pl-[260px]">
-        <header className="sticky top-3 z-20 mx-1.5 flex h-[60px] items-center justify-between rounded-full border border-slate-200/80 bg-white/85 px-2.5 shadow-sm backdrop-blur-md sm:mx-6 sm:px-6 lg:mx-10 lg:px-8">
+      <main className="min-h-screen min-w-0 lg:pl-[260px]">
+        <header className="sticky top-3 z-20 mx-1.5 flex h-[60px] min-w-0 items-center justify-between rounded-full border border-slate-200/80 bg-white/85 px-2.5 shadow-sm backdrop-blur-md sm:mx-6 sm:px-6 lg:mx-6 lg:px-4">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
@@ -1630,7 +1663,7 @@ export default function Dashboard({
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <InstallAppButton />
             <div className="flex items-center gap-1.5 sm:gap-2">
               {!isAgent && (
@@ -1657,10 +1690,10 @@ export default function Dashboard({
                 onClick={() => setCustomerServiceOpen(true)}
                 aria-label="Customer Service"
                 title="Customer Service"
-                className="inline-flex h-8 w-8 items-center justify-center gap-2 rounded-full bg-[#0B2545] text-xs font-bold text-white transition hover:bg-[#0B2545] sm:h-auto sm:w-auto sm:px-4 sm:py-2.5"
+                className="inline-flex h-8 w-8 items-center justify-center gap-2 rounded-full bg-[#0B2545] text-xs font-bold text-white transition hover:bg-[#0B2545] xl:h-auto xl:w-auto xl:px-4 xl:py-2.5"
               >
                 <Headset size={15} />
-                <span className="hidden sm:inline">Customer Service</span>
+                <span className="hidden xl:inline">Customer Service</span>
               </button>
             </div>
             <div className="hidden rounded-full bg-[#F5EBCC] px-3 py-2 text-xs font-bold text-[#A67C00] sm:flex sm:items-center sm:gap-2">
@@ -1740,7 +1773,7 @@ export default function Dashboard({
                 fullName={user.fullName}
                 onPreview={() => setProfilePreviewUrl(user.avatarUrl ?? null)}
               />
-              <div className="hidden min-w-0 sm:block">
+              <div className="hidden min-w-0 xl:block">
                 <p className="max-w-36 truncate text-xs font-bold text-slate-800">
                   {user.fullName}
                 </p>
@@ -1748,7 +1781,7 @@ export default function Dashboard({
                   {user.role === 'CUSTOMER' ? 'Customer account' : 'Member account'}
                 </p>
               </div>
-              <ChevronDown size={14} className="hidden text-slate-400 sm:block" />
+              <ChevronDown size={14} className="hidden text-slate-400 xl:block" />
             </div>
           </div>
         </header>

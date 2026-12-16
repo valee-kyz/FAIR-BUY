@@ -870,6 +870,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ ok: true })
     }
 
+    if (path === '/settings/christmas-marquee' && req.method === 'GET') {
+      const setting = await getSetting(db, 'CHRISTMAS_MARQUEE_CONFIG')
+      return json({ content: setting?.content ?? '' })
+    }
+
     // ---------- everything below requires auth ----------
     const claims = await verifyAuth(req.headers.get('authorization'))
 
@@ -909,20 +914,46 @@ Deno.serve(async (req: Request): Promise<Response> => {
       for (const [key, value] of Object.entries(parsed.data)) {
         if (key !== 'avatarUrl') updates[fieldMap[key]] = value
       }
-      const profileQuery = Object.keys(updates).length > 0
-        ? db
-          .from('customer_profiles')
-          .update(updates)
-          .eq('user_id', claims.userId)
-          .select()
-          .maybeSingle()
-        : db
-          .from('customer_profiles')
-          .select('*')
-          .eq('user_id', claims.userId)
-          .maybeSingle()
-      const { data: profile, error: profileError } = await profileQuery
-      if (profileError) throw profileError
+      const { data: existingProfile, error: existingProfileError } = await db
+        .from('customer_profiles')
+        .select('*')
+        .eq('user_id', claims.userId)
+        .maybeSingle()
+      if (existingProfileError) throw existingProfileError
+      let profile = existingProfile
+      if (!existingProfile || Object.keys(updates).length > 0) {
+        const profileValues = {
+          user_id: claims.userId,
+          gender: '',
+          date_of_birth: '',
+          phone_number: '',
+          residential_address: '',
+          state_of_origin: '',
+          marital_status: '',
+          next_of_kin_name: '',
+          next_of_kin_phone: '',
+          next_of_kin_relationship: '',
+          bank_account_name: '',
+          bank_name: '',
+          bank_account_number: '',
+          agent_marketer_code: '',
+          ...updates,
+        }
+        const profileWrite = existingProfile
+          ? await db
+            .from('customer_profiles')
+            .update(updates)
+            .eq('user_id', claims.userId)
+            .select()
+            .single()
+          : await db
+            .from('customer_profiles')
+            .insert(profileValues)
+            .select()
+            .single()
+        if (profileWrite.error) throw profileWrite.error
+        profile = profileWrite.data
+      }
       if (!profile) return fail('Customer profile not found.', 404)
       let user: Record<string, unknown> | null = null
       if (parsed.data.avatarUrl !== undefined) {
@@ -2628,6 +2659,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const terms = await getSetting(db, 'TERMS_AND_CONDITIONS')
       const bank = await getSetting(db, 'ACTIVATION_BANK_DETAILS')
       return json({ terms: terms?.content ?? '', bank: bank ? JSON.parse(bank.content) : null })
+    }
+
+    if (path === '/admin/settings/christmas-marquee' && req.method === 'PUT') {
+      if (!isAdmin) return fail('Administrator access is required.', 403)
+      const body = await req.json() as { enabled?: unknown; message?: unknown }
+      if (typeof body.enabled !== 'boolean' || typeof body.message !== 'string') {
+        return fail('Provide a banner message and enabled status.', 400)
+      }
+      const content = JSON.stringify({ enabled: body.enabled, message: body.message })
+      const { error } = await db
+        .from('app_settings')
+        .upsert({ key: 'CHRISTMAS_MARQUEE_CONFIG', content, updated_at: nowIso(), updated_by_admin_id: claims.userId }, { onConflict: 'key' })
+      if (error) throw error
+      return json({ enabled: body.enabled, message: body.message })
     }
 
     if (path === '/admin/settings/terms' && req.method === 'PUT') {

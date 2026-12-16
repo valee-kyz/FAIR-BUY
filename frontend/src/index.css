@@ -171,7 +171,7 @@ button:disabled {
 
 .christmas-marquee-track {
   position: absolute;
-  left: 50%;
+  left: 100%;
   top: 50%;
   width: max-content;
   text-shadow: 0 0 6px rgba(246, 217, 138, .25);
@@ -181,10 +181,12 @@ button:disabled {
 
 @keyframes seasons-greeting-scroll {
   from {
-    transform: translate(-25%, -50%);
+    left: 100%;
+    transform: translateY(-50%);
   }
   to {
-    transform: translate(-75%, -50%);
+    left: -100%;
+    transform: translateY(-50%);
   }
 }
 
@@ -248,9 +250,6 @@ button:disabled {
     animation: none;
   }
 
-  .christmas-marquee-track span[aria-hidden='true'] {
-    display: none;
-  }
 }
 
 @media (max-width: 400px) {

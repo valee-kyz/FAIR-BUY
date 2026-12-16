@@ -1,17 +1,4 @@
-const configuredSupabaseUrl = String(import.meta.env.VITE_SUPABASE_URL ?? '').trim()
-const SUPABASE_URL =
-  configuredSupabaseUrl ||
-  (() => {
-    try {
-      const key = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '')
-      const payload = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-      if (typeof payload.ref === 'string' && payload.ref) return `https://${payload.ref}.supabase.co`
-    } catch {
-      /* fall through to empty */
-    }
-    return ''
-  })()
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from './supabaseConfig'
 
 let accessToken = ''
 
@@ -23,7 +10,6 @@ function authHeaders(includeBearer = false): Headers {
 }
 
 async function authRequest(path: string, init: RequestInit): Promise<unknown> {
-  if (!SUPABASE_URL) throw new Error('Supabase authentication is not configured.')
   const response = await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}${path}`, init)
   const body = await response.text()
   let payload: unknown

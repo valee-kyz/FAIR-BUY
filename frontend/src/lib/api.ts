@@ -1,48 +1,6 @@
-const configuredSupabaseUrl = String(import.meta.env.VITE_SUPABASE_URL ?? '').trim()
-const SUPABASE_URL: string =
-  configuredSupabaseUrl ||
-  // Fallback for builds where the env var was not baked in: derive the
-  // project URL from the anon key's `ref` claim instead of fetching
-  // relative URLs that always 404 on the static host.
-  (() => {
-    try {
-      const key = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '')
-      const payload = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-      if (typeof payload.ref === 'string' && payload.ref) return `https://${payload.ref}.supabase.co`
-    } catch {
-      /* fall through to empty */
-    }
-    return ''
-  })()
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
-const configuredApiBase = String(import.meta.env.VITE_API_URL ?? '').trim() ||
-  (SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/api` : '') ||
-  (import.meta.env.PROD ? 'https://fair-buy.onrender.com' : '')
-function resolveApiUrl(base: string): string {
-  const normalizedBase = base.replace(/\/+$/, '')
-  if (!normalizedBase) {
-    return SUPABASE_URL
-      ? `${SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/api`
-      : '/api'
-  }
+import { SUPABASE_ANON_KEY, SUPABASE_API_URL } from './supabaseConfig'
 
-  try {
-    const parsedBase = new URL(normalizedBase)
-    if (parsedBase.hostname.endsWith('.supabase.co')) {
-      const path = parsedBase.pathname.replace(/\/+$/, '')
-      if (/\/functions\/v1\/api$/i.test(path)) return normalizedBase
-      if (/\/functions\/v1$/i.test(path)) return `${normalizedBase}/api`
-      if (!path) return `${parsedBase.origin}/functions/v1/api`
-      return `${parsedBase.origin}${path}/functions/v1/api`
-    }
-  } catch {
-    // Relative and custom API bases use the standard /api prefix below.
-  }
-
-  return `${normalizedBase.replace(/\/api$/i, '')}/api`
-}
-
-const API_URL = resolveApiUrl(configuredApiBase)
+const API_URL = SUPABASE_API_URL
 const AUTH_REQUEST_TIMEOUT_MS = 65_000
 const GET_REQUEST_TIMEOUT_MS = 30_000
 const GET_RETRY_DELAYS_MS = [250, 500]
