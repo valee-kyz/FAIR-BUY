@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fair-buy-v3'
+const CACHE_NAME = 'fair-buy-v4'
 const CORE_ASSETS = ['/', '/manifest.webmanifest']
 
 self.addEventListener('install', (event) => {

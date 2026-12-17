@@ -238,6 +238,12 @@ const sections: { name: AdminTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Settings', icon: Settings },
 ]
 
+function failedRequestMessage<T>(endpoint: string, result: PromiseSettledResult<T>): string | null {
+  if (result.status === 'fulfilled') return null
+  const reason = result.reason
+  return `${endpoint}: ${reason instanceof Error ? reason.message : 'Request failed.'}`
+}
+
 export default function AdminDashboard({ token, onLogout }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('Overview')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -248,6 +254,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
   const [withdrawals, setWithdrawals] = useState<AdminWithdrawal[]>([])
   const [tokenPayments, setTokenPayments] = useState<AdminTokenPayment[]>([])
   const [users, setUsers] = useState<AdminUser[]>([])
+  const [usersLoaded, setUsersLoaded] = useState(false)
   const [catalog, setCatalog] = useState<CatalogItem[]>([])
   const [plans, setPlans] = useState<AdminPlanRow[]>([])
   const [remittances, setRemittances] = useState<AdminRemittanceRow[]>([])
@@ -313,55 +320,102 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     let active = true
     async function load() {
       try {
-        const [stats, pendingActivationData, approvedActivationData, rejectedActivationData, monthlyData, withdrawalData, planRequestData, tokenPaymentData, userData, catalogData, installmentData, settingsData, itemClaimData] =
-          await Promise.all([
-            api<Overview>('/admin/overview', token).catch(() => null),
-            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=PENDING', token).catch(() => null),
-            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=APPROVED', token).catch(() => null),
-            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=REJECTED', token).catch(() => null),
-            api<{ payments: { payment: MonthlyPayment; fullName: string; email: string; customerProfile: CustomerProfile | null }[] }>('/admin/monthly-payments', token).catch(() => null),
-            api<{ requests: AdminWithdrawal[] }>('/admin/withdrawals', token).catch(() => null),
-            api<{ requests: AdminPlanRequest[] }>('/admin/plan-requests', token).catch(() => null),
-            api<{ payments: { payment: TokenPayment; fullName: string; email: string }[] }>('/admin/token-purchases', token).catch(() => null),
+        const [
+          statsResult,
+          pendingActivationResult,
+          approvedActivationResult,
+          rejectedActivationResult,
+          monthlyResult,
+          withdrawalResult,
+          planRequestResult,
+          tokenPaymentResult,
+          userResult,
+          catalogResult,
+          installmentResult,
+          settingsResult,
+          itemClaimResult,
+        ] = await Promise.allSettled([
+            api<Overview>('/admin/overview', token),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=PENDING', token),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=APPROVED', token),
+            api<{ payments: { payment: ActivationPayment; fullName: string; email: string }[] }>('/admin/activations?status=REJECTED', token),
+            api<{ payments: { payment: MonthlyPayment; fullName: string; email: string; customerProfile: CustomerProfile | null }[] }>('/admin/monthly-payments', token),
+            api<{ requests: AdminWithdrawal[] }>('/admin/withdrawals', token),
+            api<{ requests: AdminPlanRequest[] }>('/admin/plan-requests', token),
+            api<{ payments: { payment: TokenPayment; fullName: string; email: string }[] }>('/admin/token-purchases', token),
             api<{ users: AdminUser[] }>('/admin/users', token, { cache: 'no-store' }),
             api<{ items: CatalogItem[] }>('/catalog', undefined, { cache: 'no-store' }),
-            api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token).catch(() => null),
-            api<{ terms: string; bank: BankDetails | null }>('/admin/settings', token).catch(() => null),
-            api<{ claims: AdminItemClaimRow[] }>('/admin/item-claims', token).catch(() => null),
+            api<{ plans: AdminPlanRow[]; remittances: AdminRemittanceRow[] }>('/admin/installments', token),
+            api<{ terms: string; bank: BankDetails | null }>('/admin/settings', token),
+            api<{ claims: AdminItemClaimRow[] }>('/admin/item-claims', token),
           ])
         if (!active) return
-        if (stats) setOverview(stats)
-        setPayments(
-          [pendingActivationData, approvedActivationData, rejectedActivationData]
-            .flatMap((data) => data?.payments ?? [])
-            .map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
-        )
-        setMonthlyPayments((monthlyData?.payments ?? []).map((row) => ({
+        const failedRequests = [
+          failedRequestMessage('/admin/overview', statsResult),
+          failedRequestMessage('/admin/activations?status=PENDING', pendingActivationResult),
+          failedRequestMessage('/admin/activations?status=APPROVED', approvedActivationResult),
+          failedRequestMessage('/admin/activations?status=REJECTED', rejectedActivationResult),
+          failedRequestMessage('/admin/monthly-payments', monthlyResult),
+          failedRequestMessage('/admin/withdrawals', withdrawalResult),
+          failedRequestMessage('/admin/plan-requests', planRequestResult),
+          failedRequestMessage('/admin/token-purchases', tokenPaymentResult),
+          failedRequestMessage('/admin/users', userResult),
+          failedRequestMessage('/catalog', catalogResult),
+          failedRequestMessage('/admin/installments', installmentResult),
+          failedRequestMessage('/admin/settings', settingsResult),
+          failedRequestMessage('/admin/item-claims', itemClaimResult),
+        ].filter((message): message is string => message !== null)
+        if (statsResult.status === 'fulfilled') setOverview(statsResult.value)
+        const activationResults = [
+          pendingActivationResult,
+          approvedActivationResult,
+          rejectedActivationResult,
+        ]
+        if (activationResults.some((result) => result.status === 'fulfilled')) {
+          const activationStatuses: ActivationPayment['status'][] = ['PENDING', 'APPROVED', 'REJECTED']
+          const failedStatuses = new Set(activationResults.flatMap((result, index) =>
+            result.status === 'rejected' ? [activationStatuses[index]] : [],
+          ))
+          setPayments((current) => [
+            ...current.filter((payment) => failedStatuses.has(payment.status)),
+            ...activationResults
+              .flatMap((result) => result.status === 'fulfilled' ? result.value.payments : [])
+              .map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
+          ])
+        }
+        if (monthlyResult.status === 'fulfilled') setMonthlyPayments(monthlyResult.value.payments.map((row) => ({
           ...row.payment,
           fullName: row.fullName,
           email: row.email,
           customerProfile: row.customerProfile,
         })))
-        setWithdrawals(withdrawalData?.requests ?? [])
-        setPlanRequests(planRequestData?.requests ?? [])
-        setTokenPayments(
-          (tokenPaymentData?.payments ?? []).map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })),
-        )
-        setUsers(userData.users)
-        setCatalog(catalogData.items)
-        setPlans(Array.isArray(installmentData?.plans) ? installmentData.plans : [])
-        setRemittances(installmentData?.remittances ?? [])
-        setItemClaims(itemClaimData?.claims ?? [])
-        if (settingsData) {
-          setTerms(settingsData.terms)
-          if (settingsData.bank) setBank(settingsData.bank)
+        if (withdrawalResult.status === 'fulfilled') setWithdrawals(withdrawalResult.value.requests)
+        if (planRequestResult.status === 'fulfilled') setPlanRequests(planRequestResult.value.requests)
+        if (tokenPaymentResult.status === 'fulfilled') {
+          setTokenPayments(tokenPaymentResult.value.payments.map((row) => ({ ...row.payment, fullName: row.fullName, email: row.email })))
         }
-        setUserDrafts(Object.fromEntries(userData.users.map((user) => [user.id, {
-          tokenBalance: String(user.tokenBalance),
-          role: user.role,
-          activationStatus: user.activationStatus,
-        }])))
-        setLoadError('')
+        if (userResult.status === 'fulfilled') {
+          setUsers(userResult.value.users)
+          setUsersLoaded(true)
+          setUserDrafts(Object.fromEntries(userResult.value.users.map((user) => [user.id, {
+            tokenBalance: String(user.tokenBalance),
+            role: user.role,
+            activationStatus: user.activationStatus,
+          }])))
+        }
+        if (catalogResult.status === 'fulfilled') setCatalog(catalogResult.value.items)
+        if (installmentResult.status === 'fulfilled') {
+          setPlans(Array.isArray(installmentResult.value.plans) ? installmentResult.value.plans : [])
+          setRemittances(installmentResult.value.remittances)
+        }
+        if (settingsResult.status === 'fulfilled') {
+          setTerms(settingsResult.value.terms)
+          if (settingsResult.value.bank) setBank(settingsResult.value.bank)
+        }
+        if (itemClaimResult.status === 'fulfilled') setItemClaims(itemClaimResult.value.claims)
+        setLoadError(failedRequests.length
+          ? `Some admin data could not be loaded: ${failedRequests.join(' ')}`
+          : '')
       } catch (issue) {
         if (active) setLoadError(issue instanceof Error ? issue.message : 'The admin dashboard could not be loaded.')
       }
@@ -1777,7 +1831,8 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     })}
                   </tbody>
                 </table>
-                {!users.length && <QuietEmpty text="No member accounts have been created yet." />}
+                {usersLoaded && !users.length && <QuietEmpty text="No member accounts have been created yet." />}
+                {!usersLoaded && !users.length && <QuietEmpty text="Member accounts could not be loaded." />}
                 {users.length > 0 && !registeredUsers.length && <QuietEmpty text="No members match that search." />}
               </div>
             </section>
