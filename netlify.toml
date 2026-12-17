@@ -4,6 +4,30 @@
   publish = "dist"
 
 [[redirects]]
+  from = "/catalog"
+  to = "https://npxupboeqajlrkbahevh.supabase.co/functions/v1/api/catalog"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin/users"
+  to = "https://npxupboeqajlrkbahevh.supabase.co/functions/v1/api/admin/users"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/settings/christmas-marquee"
+  to = "https://npxupboeqajlrkbahevh.supabase.co/functions/v1/api/settings/christmas-marquee"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin/settings/christmas-marquee"
+  to = "https://npxupboeqajlrkbahevh.supabase.co/functions/v1/api/admin/settings/christmas-marquee"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
