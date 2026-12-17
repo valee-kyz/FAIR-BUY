@@ -1336,8 +1336,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const deliveryName = String(form.get('deliveryName') ?? '').trim()
       const deliveryPhone = String(form.get('deliveryPhone') ?? '').trim()
       const deliveryAddress = String(form.get('deliveryAddress') ?? '').trim()
-      const validPeriods: Record<string, number[]> = { DAILY: [365], WEEKLY: [1, 3, 6, 12, 24, 52], MONTHLY: [3, 6, 12, 24] }
-      if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !(frequency in validPeriods) || !validPeriods[frequency].includes(totalPeriods)) {
+      const periodRanges: Record<string, [number, number]> = { DAILY: [1, 365], WEEKLY: [1, 52], MONTHLY: [1, 24] }
+      const periodRange = periodRanges[frequency]
+      if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !periodRange || !Number.isInteger(totalPeriods) || totalPeriods < periodRange[0] || totalPeriods > periodRange[1]) {
         return fail('Choose an item, a schedule, a valid number of payments, and provide payment details.', 400)
       }
       if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {

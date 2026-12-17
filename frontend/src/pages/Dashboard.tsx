@@ -271,9 +271,9 @@ type DashboardTab = 'Overview' | 'Shop' | 'Installments' | 'Wallet' | 'Special A
 type PaymentFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY'
 
 const frequencyPeriodOptions: Record<PaymentFrequency, number[]> = {
-  DAILY: [365],
-  WEEKLY: [1, 3, 6, 12, 24, 52],
-  MONTHLY: [3, 6, 12, 24],
+  DAILY: Array.from({ length: 365 }, (_, index) => index + 1),
+  WEEKLY: Array.from({ length: 52 }, (_, index) => index + 1),
+  MONTHLY: Array.from({ length: 24 }, (_, index) => index + 1),
 }
 
 function fiftyTwoWeekPaymentAmount(totalPriceNgn: number, periodIndex: number): number {
@@ -357,7 +357,7 @@ function InstallmentSchedule({
     ? Array.from({ length: 365 }, (_, index) => index + 1)
     : frequency === 'WEEKLY'
       ? Array.from({ length: 52 }, (_, index) => index + 1)
-      : Array.from({ length: 12 }, (_, index) => index + 1)
+      : Array.from({ length: 24 }, (_, index) => index + 1)
   const pageCount = Math.max(1, Math.ceil(periods / pageSize))
   const visiblePage = Math.min(page, pageCount)
   const firstVisiblePeriod = (visiblePage - 1) * pageSize
@@ -375,7 +375,7 @@ function InstallmentSchedule({
 
   function changeFrequency(nextFrequency: PaymentFrequency) {
     setFrequency(nextFrequency)
-    const maxPeriods = nextFrequency === 'DAILY' ? 365 : nextFrequency === 'WEEKLY' ? 52 : 12
+    const maxPeriods = nextFrequency === 'DAILY' ? 365 : nextFrequency === 'WEEKLY' ? 52 : 24
     setPeriods((current) => Math.min(current, maxPeriods))
     setPage(1)
   }
