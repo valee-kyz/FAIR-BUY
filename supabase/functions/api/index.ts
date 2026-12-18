@@ -1072,16 +1072,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const { data: transactions, error } = await db
         .from('special_account_transactions')
-        .select('*')
+        .select('id, installment_remittance_id, amount_ngn, created_at')
+        .eq('user_id', claims.userId)
         .order('created_at', { ascending: false })
       if (error) throw error
       const rows = transactions ?? []
+      // The balance is shared by all users, so sum all amounts without returning other users' rows.
+      const { data: balanceRows, error: balanceError } = await db
+        .from('special_account_transactions')
+        .select('amount_ngn')
+      if (balanceError) throw balanceError
+      const balanceNgn = (balanceRows ?? []).reduce((total: number, row: Record<string, unknown>) => total + Number(row.amount_ngn), 0)
       return json({
         unlocked: true,
-        balanceNgn: rows.reduce((total: number, row: Record<string, unknown>) => total + Number(row.amount_ngn), 0),
+        balanceNgn,
         transactions: rows.map((row: Record<string, unknown>) => ({
           id: row.id,
-          userId: row.user_id,
+          userId: claims.userId,
           installmentRemittanceId: row.installment_remittance_id,
           amountNgn: Number(row.amount_ngn),
           createdAt: row.created_at,
@@ -1117,6 +1124,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .from('special_account_pins')
           .update({ redeemed_by_user_id: claims.userId, redeemed_at: nowIso() })
           .eq('pin', pin)
+          .or(`assigned_user_id.is.null,assigned_user_id.eq.${claims.userId}`)
           .is('redeemed_at', null)
           .is('revoked_at', null)
           .select('id')
