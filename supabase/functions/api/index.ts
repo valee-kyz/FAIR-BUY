@@ -1010,6 +1010,7 @@ async function uploadToCloudinary(
   kind: 'catalog' | 'avatar',
 ): Promise<UploadedMedia> {
   const { cloudName, apiKey, apiSecret } = cloudinaryConfig()
+  const label = kind === 'avatar' ? 'Profile picture' : 'Product image'
   const timestamp = Math.floor(Date.now() / 1000).toString()
   const folder = `fairbuy/${kind}`
   const publicId = crypto.randomUUID()
@@ -1022,10 +1023,13 @@ async function uploadToCloudinary(
     flags: 'strip_profile',
     transformation: 'c_limit,w_1600,q_auto',
   }
-  const toSign = Object.keys(params).sort().map((key) => `${key}=${params[key]}`).join('&')
+  // Sign the exact same sorted key=value pairs that are sent in the form, so the
+  // signature can never drift from the payload.
+  const signedKeys = Object.keys(params).sort()
+  const toSign = signedKeys.map((key) => `${key}=${params[key]}`).join('&')
   const signature = await sha1Hex(`${toSign}${apiSecret}`)
   const form = new FormData()
-  for (const [key, value] of Object.entries(params)) form.append(key, value)
+  for (const key of signedKeys) form.append(key, params[key])
   form.append('api_key', apiKey)
   form.append('signature', signature)
   form.append(
@@ -1039,16 +1043,42 @@ async function uploadToCloudinary(
       method: 'POST',
       body: form,
     })
-  } catch {
+  } catch (issue) {
+    const detail = issue instanceof Error ? issue.message.replace(/\s+/g, ' ').slice(0, 200) : 'network error'
+    console.error(`Cloudinary upload request failed: kind=${kind} error=${detail}`)
     throw new HttpError('Image storage is unavailable. Please try again.', 503, 'UPLOAD_UNAVAILABLE')
   }
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null
   if (!response.ok || !payload) {
-    throw new HttpError('The image could not be uploaded.', 502, 'UPLOAD_FAILED')
+    const providerError = payload && typeof payload.error === 'object' && payload.error
+      ? payload.error as Record<string, unknown>
+      : null
+    const providerCode = providerError && typeof providerError.http_code === 'number' ? providerError.http_code : null
+    const providerMessage = providerError && typeof providerError.message === 'string'
+      ? providerError.message.replace(/\s+/g, ' ').slice(0, 200)
+      : ''
+    console.error(
+      `Cloudinary upload rejected: kind=${kind} status=${response.status} http_code=${providerCode ?? 'none'} message=${providerMessage || 'none'}`,
+    )
+    const failureStatus = providerCode ?? response.status
+    if (failureStatus === 400 || failureStatus === 422) {
+      throw new HttpError(`${label} could not be accepted as a valid image.`, 400, 'INVALID_IMAGE')
+    }
+    if (failureStatus === 401 || failureStatus === 403) {
+      throw new HttpError('Image storage is not configured correctly. Please contact support.', 503, 'UPLOAD_UNAVAILABLE')
+    }
+    if (failureStatus === 413) {
+      throw new HttpError(`${label} is too large to upload.`, 400, 'IMAGE_TOO_LARGE')
+    }
+    if (failureStatus === 429) {
+      throw new HttpError('Image storage is busy. Please try again in a moment.', 503, 'UPLOAD_BUSY')
+    }
+    throw new HttpError(`${label} could not be saved to image storage. Please try again.`, 502, 'UPLOAD_FAILED')
   }
   const secureUrl = typeof payload.secure_url === 'string' ? payload.secure_url : ''
   if (!secureUrl.startsWith('https://')) {
-    throw new HttpError('The image could not be uploaded.', 502, 'UPLOAD_FAILED')
+    console.error(`Cloudinary upload response missing secure_url: kind=${kind} status=${response.status}`)
+    throw new HttpError(`${label} upload did not complete. Please try again.`, 502, 'UPLOAD_FAILED')
   }
   const storedPublicId = typeof payload.public_id === 'string' ? payload.public_id : `${folder}/${publicId}`
   const format = typeof payload.format === 'string' && payload.format ? payload.format : detected.ext.replace('.', '')
