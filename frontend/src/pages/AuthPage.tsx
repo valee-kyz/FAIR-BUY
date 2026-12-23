@@ -301,6 +301,18 @@ export default function AuthPage({
 
   return (
     <main className="relative isolate min-h-screen overflow-hidden bg-[#F8FAFC] px-4 py-8 text-slate-900 sm:px-7 sm:py-12">
+      <style>{`
+        @keyframes fb-auth-panel-in {
+          from { opacity: 0; transform: translateY(10px) scale(.985); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .fb-auth-panel {
+          animation: fb-auth-panel-in 320ms cubic-bezier(.22,.9,.28,1) both;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .fb-auth-panel { animation: none; }
+        }
+      `}</style>
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
         <div className="absolute -top-32 -left-24 h-[26rem] w-[26rem] rounded-full bg-[radial-gradient(circle,rgba(11,37,69,.16),transparent_70%)]" />
         <div className="absolute -top-16 right-[-8rem] h-[24rem] w-[24rem] rounded-full bg-[radial-gradient(circle,rgba(201,162,39,.18),transparent_70%)]" />
@@ -354,10 +366,33 @@ export default function AuthPage({
         </section>
 
         <section
-          className={`mx-auto overflow-hidden rounded-[1.65rem] border border-slate-200/80 bg-white shadow-[0_24px_70px_-48px_rgba(15,23,42,.35)] ${
+          className={`mx-auto overflow-hidden rounded-[1.65rem] border border-slate-200/80 bg-white shadow-[0_24px_70px_-48px_rgba(15,23,42,.35)] transition-[max-width] duration-300 ease-out motion-reduce:transition-none ${
             isRegister ? 'max-w-5xl' : 'max-w-xl'
           }`}
         >
+          <div className="relative overflow-hidden bg-[#0B2545] px-5 pt-6 pb-12 sm:px-9">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+              <div className="absolute -top-20 -right-10 h-52 w-52 rounded-full bg-[radial-gradient(circle,rgba(201,162,39,.35),transparent_70%)]" />
+              <div className="absolute -bottom-16 -left-8 h-44 w-44 rounded-full bg-[radial-gradient(circle,rgba(227,192,92,.18),transparent_70%)]" />
+              <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,.05)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.05)_1px,transparent_1px)] bg-[size:32px_32px] [mask-image:radial-gradient(ellipse_at_center,black_25%,transparent_78%)]" />
+            </div>
+            <div className="relative flex items-center gap-3">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-[#E3C05C]/40 bg-white p-1.5 shadow-[0_10px_30px_-18px_rgba(227,192,92,.9)]">
+                <img src="/gst-logo.jpeg" alt="GST compass and globe logo" className="h-full w-full object-contain" />
+              </span>
+              <span>
+                <span className="block text-base font-extrabold tracking-[.19em] text-white">FAIR-BUY</span>
+                <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-[.16em] text-[#E3C05C]">Shop Smart. Pay Your Way.</span>
+              </span>
+              <span className="ml-auto hidden items-center gap-2 rounded-full border border-white/15 bg-white/[.06] px-3 py-1.5 text-[10px] font-semibold text-[#c8d4e6] sm:inline-flex">
+                <ShieldCheck size={13} className="text-[#E3C05C]" /> Secure access
+              </span>
+            </div>
+            <svg aria-hidden="true" viewBox="0 0 1440 80" preserveAspectRatio="none" className="pointer-events-none absolute bottom-[-1px] left-0 h-8 w-full fill-white sm:h-10">
+              <path d="M0 80V24C240 58 480 72 720 72C960 72 1200 58 1440 24V80Z" />
+            </svg>
+          </div>
+          <div key={isRegister ? 'register' : mode} className="fb-auth-panel">
           <div className="border-b border-slate-100 px-5 py-7 sm:px-9 sm:py-8">
             {mode === 'admin' && !startAdmin && (
               <button
@@ -497,6 +532,7 @@ export default function AuthPage({
               </p>
             )}
           </form>
+          </div>
         </section>
 
         <p className="mx-auto mt-6 max-w-3xl text-center text-[11px] leading-5 text-slate-400">
