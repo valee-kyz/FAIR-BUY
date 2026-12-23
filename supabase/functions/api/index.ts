@@ -3,48 +3,319 @@ import { hash, compare } from 'npm:bcryptjs@3.0.2'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { z } from 'npm:zod@3.24.2'
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey',
-}
-
-const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const JWT_SECRET = Deno.env.get('JWT_SECRET')
 if (!JWT_SECRET) {
   console.error('JWT_SECRET is not configured; refusing to issue or accept tokens with a fallback secret.')
 }
+if (!SERVICE_ROLE_KEY || !SUPABASE_URL) {
+  console.error('Supabase service credentials are not configured.')
+}
 const SPECIAL_ACCOUNT_CODE = (Deno.env.get('SPECIAL_ACCOUNT_CODE') ?? '').trim().toUpperCase()
 
-// ---------- brute-force protection ----------
-// Sliding-window attempt tracker keyed by bucket (IP + optional identifier).
-// Single-instance edge function: in-memory is sufficient and resets on redeploy.
-const attemptWindowMs = 15 * 60 * 1000
-const maxAttemptsPerWindow = 10
-const attemptLog = new Map<string, number[]>()
+// ---------- CORS allowlist ----------
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://fair-buy.netlify.app',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+]
+const allowedOrigins = new Set(
+  [...DEFAULT_ALLOWED_ORIGINS, ...(Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',')]
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean),
+)
 
-function attemptKey(scope: string, req: Request, identifier?: string): string {
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
-  const id = identifier ? `:${identifier.toLowerCase()}` : ''
-  return `${scope}:${ip}${id}`
+function corsHeadersFor(req: Request): Record<string, string> {
+  const origin = req.headers.get('origin')?.replace(/\/+$/, '')
+  const allowOrigin = origin && allowedOrigins.has(origin) ? origin : null
+  return {
+    ...(allowOrigin ? { 'Access-Control-Allow-Origin': allowOrigin, 'Vary': 'Origin' } : {}),
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey',
+  }
 }
 
-function isRateLimited(key: string): boolean {
-  const now = Date.now()
-  const recent = (attemptLog.get(key) ?? []).filter((ts) => now - ts < attemptWindowMs)
-  attemptLog.set(key, recent)
-  return recent.length >= maxAttemptsPerWindow
+// ---------- request limits / errors ----------
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_MULTIPART_BYTES = MAX_RECEIPT_BYTES + 64 * 1024
+const MAX_JSON_BYTES = 256 * 1024
+
+class HttpError extends Error {
+  readonly status: number
+  readonly code?: string
+
+  constructor(message: string, status = 400, code?: string) {
+    super(message)
+    this.name = 'HttpError'
+    this.status = status
+    this.code = code
+  }
 }
 
-function recordAttempt(key: string): void {
-  const recent = attemptLog.get(key) ?? []
-  recent.push(Date.now())
-  attemptLog.set(key, recent)
+async function readBodyBytes(req: Request, maxBytes: number): Promise<Uint8Array> {
+  const contentLength = req.headers.get('content-length')
+  if (contentLength) {
+    const declared = Number(contentLength)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw new HttpError('The request body is too large.', 413, 'PAYLOAD_TOO_LARGE')
+    }
+  }
+  if (!req.body) return new Uint8Array(0)
+  const reader = req.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        try { await reader.cancel() } catch { /* stream already closed */ }
+        throw new HttpError('The request body is too large.', 413, 'PAYLOAD_TOO_LARGE')
+      }
+      chunks.push(value)
+    }
+  } finally {
+    try { reader.releaseLock() } catch { /* ignore */ }
+  }
+  const output = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    output.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return output
 }
 
-function clearAttempts(key: string): void {
-  attemptLog.delete(key)
+async function readJson(req: Request, maxBytes = MAX_JSON_BYTES): Promise<unknown> {
+  const bytes = await readBodyBytes(req, maxBytes)
+  const text = new TextDecoder().decode(bytes).trim()
+  if (!text) return {}
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new HttpError('Invalid JSON body.', 400, 'INVALID_JSON')
+  }
+}
+
+async function readFormData(req: Request, maxBytes = MAX_MULTIPART_BYTES): Promise<FormData> {
+  const contentType = req.headers.get('content-type') ?? ''
+  const lower = contentType.toLowerCase()
+  if (!lower.startsWith('multipart/form-data') && !lower.startsWith('application/x-www-form-urlencoded')) {
+    throw new HttpError('Invalid form submission.', 400, 'INVALID_FORM')
+  }
+  const bytes = await readBodyBytes(req, maxBytes)
+  try {
+    return await new Response(bytes, { headers: { 'content-type': contentType } }).formData()
+  } catch {
+    throw new HttpError('The form submission could not be read.', 400, 'INVALID_FORM')
+  }
+}
+
+// ---------- persistent progressive rate limiting / lockout ----------
+type RateLimitState = {
+  blocked: boolean
+  stage: number
+  retryAfterSeconds: number
+  lockedUntil: string | null
+}
+
+type RateLimitRow = {
+  blocked?: unknown
+  stage?: unknown
+  retry_after_seconds?: unknown
+  locked_until?: unknown
+}
+
+function normalizeRateLimitRow(raw: unknown): RateLimitState {
+  const row = (Array.isArray(raw) ? raw[0] : raw) as RateLimitRow | null
+  const lockedUntilRaw = row?.locked_until
+  return {
+    blocked: Boolean(row?.blocked),
+    stage: Number.isFinite(Number(row?.stage)) ? Number(row?.stage) : 0,
+    retryAfterSeconds: Number.isFinite(Number(row?.retry_after_seconds))
+      ? Math.max(1, Math.ceil(Number(row?.retry_after_seconds)))
+      : 1,
+    lockedUntil: typeof lockedUntilRaw === 'string' ? lockedUntilRaw : null,
+  }
+}
+
+function clientIp(req: Request): string {
+  const candidate =
+    req.headers.get('cf-connecting-ip') ||
+    req.headers.get('x-real-ip') ||
+    req.headers.get('x-forwarded-for')?.split(',')[0] ||
+    'unknown'
+  return candidate.trim().slice(0, 64) || 'unknown'
+}
+
+function normalizedIdentifier(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase().slice(0, 256) : ''
+}
+
+function rateLimitKey(scope: string, req: Request, identifier?: string, userId?: string): string {
+  const parts = [scope, `ip:${clientIp(req)}`]
+  if (identifier) parts.push(`id:${normalizedIdentifier(identifier)}`)
+  if (userId) parts.push(`u:${userId}`)
+  return parts.join('|')
+}
+
+async function rateLimitCheck(db: SupabaseClient, key: string): Promise<RateLimitState> {
+  const { data, error } = await db.rpc('rate_limit_check', { p_key: key })
+  if (error) throw error
+  return normalizeRateLimitRow(data)
+}
+
+async function rateLimitFailure(db: SupabaseClient, key: string): Promise<RateLimitState> {
+  const { data, error } = await db.rpc('rate_limit_record_failure', { p_key: key })
+  if (error) throw error
+  return normalizeRateLimitRow(data)
+}
+
+async function rateLimitReset(db: SupabaseClient, key: string): Promise<void> {
+  const { error } = await db.rpc('rate_limit_reset', { p_key: key })
+  if (error) throw error
+}
+
+// ---------- file content inspection (magic numbers, not extensions) ----------
+type DetectedFile = { mime: string; ext: string }
+
+const IMAGE_MIMES: Record<string, string> = {
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+}
+
+const EXTENSIONS: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf',
+}
+
+function bytesAt(bytes: Uint8Array, offset: number, count: number): string {
+  let out = ''
+  for (let i = offset; i < offset + count && i < bytes.length; i += 1) {
+    out += String.fromCharCode(bytes[i])
+  }
+  return out
+}
+
+function matchesSignature(bytes: Uint8Array, signature: number[], offset = 0): boolean {
+  if (bytes.length < offset + signature.length) return false
+  for (let i = 0; i < signature.length; i += 1) {
+    if (bytes[offset + i] !== signature[i]) return false
+  }
+  return true
+}
+
+function containsDangerousMarkup(bytes: Uint8Array): boolean {
+  // Scan a bounded Latin-1 view for embedded active content (polyglot / XSS vectors).
+  let text = ''
+  const limit = Math.min(bytes.length, 2 * 1024 * 1024)
+  for (let i = 0; i < limit; i += 1) text += String.fromCharCode(bytes[i])
+  const lower = text.toLowerCase()
+  const markers = [
+    '<script', '</script', '<html', '<!doctype', '<svg', '<iframe', '<object', '<embed',
+    '<?php', 'javascript:', 'vbscript:', 'data:text/html',
+  ]
+  return markers.some((marker) => lower.includes(marker))
+}
+
+export function detectFileType(bytes: Uint8Array): DetectedFile | null {
+  if (bytes.length < 8) return null
+
+  // Reject known executable / archive / script signatures outright.
+  const dangerousSignatures: number[][] = [
+    [0x4d, 0x5a], // MZ (Windows PE)
+    [0x7f, 0x45, 0x4c, 0x46], // ELF
+    [0xfe, 0xed, 0xfa, 0xce], [0xfe, 0xed, 0xfa, 0xcf], [0xce, 0xfa, 0xed, 0xfe], [0xcf, 0xfa, 0xed, 0xfe], // Mach-O
+    [0x50, 0x4b, 0x03, 0x04], [0x50, 0x4b, 0x05, 0x06], [0x50, 0x4b, 0x07, 0x08], // ZIP / office / jar
+    [0x1f, 0x8b], // gzip
+    [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07], // RAR
+    [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c], // 7z
+    [0x23, 0x21], // shebang script
+  ]
+  if (dangerousSignatures.some((sig) => matchesSignature(bytes, sig))) return null
+
+  // Reject HTML / SVG / XML / script payloads masquerading as files.
+  let firstIndex = 0
+  while (firstIndex < bytes.length && (bytes[firstIndex] === 0xef || bytes[firstIndex] === 0xbb || bytes[firstIndex] === 0xbf || bytes[firstIndex] === 0x20 || bytes[firstIndex] === 0x09 || bytes[firstIndex] === 0x0a || bytes[firstIndex] === 0x0d)) {
+    firstIndex += 1
+  }
+  const firstChar = firstIndex < bytes.length ? String.fromCharCode(bytes[firstIndex]) : ''
+  if (firstChar === '<') return null
+
+  let detected: DetectedFile | null = null
+  if (matchesSignature(bytes, [0xff, 0xd8, 0xff])) {
+    // Require a proper JPEG end marker (no trailing polyglot payload).
+    if (!matchesSignature(bytes, [0xff, 0xd9], bytes.length - 2)) return null
+    detected = { mime: IMAGE_MIMES.jpeg, ext: EXTENSIONS['image/jpeg'] }
+  } else if (matchesSignature(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+    // PNG must end with the IEND chunk; trailing bytes indicate appended data.
+    const iend = [0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]
+    if (!matchesSignature(bytes, iend, bytes.length - iend.length)) return null
+    detected = { mime: IMAGE_MIMES.png, ext: EXTENSIONS['image/png'] }
+  } else if (bytesAt(bytes, 0, 4) === 'RIFF' && bytesAt(bytes, 8, 4) === 'WEBP') {
+    const riffSize = bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24)
+    if (riffSize + 8 !== bytes.length) return null
+    detected = { mime: IMAGE_MIMES.webp, ext: EXTENSIONS['image/webp'] }
+  } else if (bytesAt(bytes, 0, 5) === '%PDF-') {
+    detected = { mime: IMAGE_MIMES.pdf, ext: EXTENSIONS['application/pdf'] }
+  }
+
+  if (!detected) return null
+  if (containsDangerousMarkup(bytes)) return null
+  return detected
+}
+
+function assertDeclaredMatches(declared: string, detected: DetectedFile, allowed: string[]): void {
+  if (!allowed.includes(detected.mime)) {
+    throw new HttpError('This file type is not allowed.', 400, 'INVALID_FILE_TYPE')
+  }
+  if (declared !== detected.mime) {
+    throw new HttpError('The file content does not match its declared type.', 400, 'FILE_TYPE_MISMATCH')
+  }
+}
+
+function sanitizeDisplayName(name: unknown): string | null {
+  if (typeof name !== 'string') return null
+  const cleaned = name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/^.*[\\/]/, '').trim().slice(0, 120)
+  return cleaned || null
+}
+
+function assertFormFields(form: FormData, allowed: string[]): void {
+  const allowedSet = new Set(allowed)
+  for (const key of form.keys()) {
+    if (!allowedSet.has(key)) {
+      throw new HttpError('This request contains unsupported fields.', 400, 'UNKNOWN_FIELD')
+    }
+  }
+}
+
+function sha1Hex(input: string): Promise<string> {
+  return crypto.subtle.digest('SHA-1', new TextEncoder().encode(input)).then((buffer) =>
+    Array.from(new Uint8Array(buffer)).map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  )
+}
+
+function sha256Hex(bytes: Uint8Array): Promise<string> {
+  return crypto.subtle.digest('SHA-256', bytes).then((buffer) =>
+    Array.from(new Uint8Array(buffer)).map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  )
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
 }
 
 type UserRole = 'USER' | 'CUSTOMER' | 'AGENT' | 'ADMIN'
@@ -56,21 +327,38 @@ function adminDb(): SupabaseClient {
 
 type Json = Record<string, unknown>
 
-const securityHeaders = {
+const securityHeaders: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Cache-Control': 'no-store',
 }
 
-function json(body: unknown, status = 200): Response {
+function jsonResponse(
+  cors: Record<string, string>,
+  body: unknown,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, ...securityHeaders, 'Content-Type': 'application/json' },
+    headers: { ...cors, ...securityHeaders, 'Content-Type': 'application/json', ...extraHeaders },
   })
 }
 
-function fail(message: string, status: number, code?: string): Response {
-  return json(code ? { error: message, code } : { error: message }, status)
+function logIssue(requestId: string, context: string, issue: unknown): void {
+  let detail = 'unknown error'
+  if (issue instanceof Error) detail = issue.message
+  else if (typeof issue === 'string') detail = issue
+  detail = detail
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
+    .replace(/\b[A-Za-z0-9_-]{24,}\b/g, '[redacted-token]')
+    .slice(0, 300)
+  console.error(`[${requestId}] ${context}: ${detail}`)
 }
 
 function uuid(): string {
@@ -86,9 +374,15 @@ const AGENT_COMMISSION_RATE = 0.02
 const pinLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const pinDigits = '0123456789'
 
+function randomIndex(max: number): number {
+  const buffer = new Uint32Array(1)
+  crypto.getRandomValues(buffer)
+  return buffer[0] % max
+}
+
 function generateSpecialAccountPin(): string {
-  const letters = Array.from({ length: 3 }, () => pinLetters[Math.floor(Math.random() * pinLetters.length)])
-  const digits = Array.from({ length: 3 }, () => pinDigits[Math.floor(Math.random() * pinDigits.length)])
+  const letters = Array.from({ length: 3 }, () => pinLetters[randomIndex(pinLetters.length)])
+  const digits = Array.from({ length: 3 }, () => pinDigits[randomIndex(pinDigits.length)])
   return [...letters, ...digits].join('')
 }
 
@@ -279,6 +573,7 @@ async function sendPayoutDecisionEmail(
 }
 
 async function createToken(claims: AuthClaims): Promise<string> {
+  if (!JWT_SECRET) throw new Error('JWT_SECRET is not configured')
   const signedInAt = claims.signedInAt ?? nowIso()
   const issuedAt = Math.floor(new Date(signedInAt).getTime() / 1000)
   const key = await crypto.subtle.importKey(
@@ -301,7 +596,8 @@ async function createToken(claims: AuthClaims): Promise<string> {
   )
 }
 
-async function verifyAuth(header: string | null): Promise<AuthClaims | null> {
+async function verifyAuth(header: string | null, db: SupabaseClient): Promise<AuthClaims | null> {
+  if (!JWT_SECRET) return null
   if (!header?.startsWith('Bearer ')) return null
   const token = header.slice(7)
   try {
@@ -314,14 +610,18 @@ async function verifyAuth(header: string | null): Promise<AuthClaims | null> {
     )
     const payload = await verify(token, key)
     const sub = payload.sub
-    const role = payload.role
-    if (typeof sub !== 'string' || typeof role !== 'string') return null
-    if (!['USER', 'CUSTOMER', 'AGENT', 'ADMIN'].includes(role)) return null
+    if (typeof sub !== 'string' || !/^[0-9a-f-]{36}$/i.test(sub)) return null
     const signedInAt = typeof payload.signed_in_at === 'string'
       ? payload.signed_in_at
       : typeof payload.iat === 'number'
         ? new Date(payload.iat * 1000).toISOString()
         : undefined
+    // Role and existence are re-checked against the database so revoked or
+    // downgraded accounts cannot keep using stale token claims.
+    const { data: user, error } = await db.from('users').select('role').eq('id', sub).maybeSingle()
+    if (error || !user) return null
+    const role = user.role
+    if (typeof role !== 'string' || !['USER', 'CUSTOMER', 'AGENT', 'ADMIN'].includes(role)) return null
     return { userId: sub, role: role as UserRole, signedInAt }
   } catch {
     return null
@@ -424,11 +724,6 @@ function parseSizeOptions(raw: unknown): string[] {
     .filter(Boolean)
 }
 
-function isCatalogImageUrl(value: string): boolean {
-  return /^\/api\/catalog\/images\/[\da-f-]{36}\.(jpg|png|webp)$/i.test(value) ||
-    /^https:\/\/res\.cloudinary\.com\/[a-z0-9_-]+\/image\/upload\/\S+$/i.test(value)
-}
-
 function mapCatalogItem(row: Record<string, unknown>): Record<string, unknown> {
   return {
     id: row.id,
@@ -506,7 +801,7 @@ const registerSchema = z.object({
   agentMarketerCode: z.string().optional(),
   accountType: z.enum(['CUSTOMER', 'AGENT']).default('CUSTOMER'),
   agentCode: z.string().optional(),
-}).refine((data) => data.password === data.confirmPassword, {
+}).strict().refine((data) => data.password === data.confirmPassword, {
   message: 'Passwords do not match.',
 }).superRefine((data, context) => {
   const code = data.agentMarketerCode ?? ''
@@ -524,7 +819,7 @@ const registerSchema = z.object({
 })
 
 const profileUpdateSchema = z.object({
-  avatarUrl: z.union([z.string().url(), z.literal('')]).optional(),
+  avatarUrl: z.union([z.string().url().max(2048), z.literal('')]).optional(),
   gender: z.enum(['FEMALE', 'MALE', 'OTHER', 'PREFER_NOT_TO_SAY']).optional(),
   dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   phoneNumber: z.string().trim().regex(/^\+?[0-9()\-\s]{8,20}$/).optional(),
@@ -537,7 +832,243 @@ const profileUpdateSchema = z.object({
   bankAccountName: z.string().trim().min(2).max(100).optional(),
   bankName: z.string().trim().min(2).max(100).optional(),
   bankAccountNumber: z.string().trim().regex(/^\d{10}$/).optional(),
-}).refine((value) => Object.keys(value).length > 0)
+}).strict().refine((value) => Object.keys(value).length > 0)
+
+const loginSchema = z.object({
+  identifier: z.string().max(256).optional(),
+  email: z.string().max(256).optional(),
+  password: z.string().max(128).optional(),
+}).strict()
+
+const emailSchema = z.object({ email: z.string().email().max(254) }).strict()
+const newPasswordSchema = z.object({ newPassword: z.string().min(8).max(128) }).strict()
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8).max(128),
+}).strict()
+const unlockSchema = z.object({ pin: z.string().min(1).max(16) }).strict()
+const planClaimSchema = z.object({ planId: z.string().regex(/^[0-9a-f-]{36}$/i) }).strict()
+const withdrawalSchema = z.object({
+  type: z.enum(['ITEM', 'CASH', 'SPECIAL_ACCOUNT']),
+  amountNgn: z.number().int().positive().max(100_000_000),
+  catalogItemId: z.string().regex(/^[0-9a-f-]{36}$/i).nullable().optional(),
+}).strict()
+const decisionSchema = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).strict()
+const releaseDecisionSchema = z.object({ decision: z.enum(['RELEASED', 'REJECTED']) }).strict()
+const claimStatusSchema = z.object({ status: z.enum(['CLAIMED', 'REJECTED']) }).strict()
+const payoutSchema = z.object({ amountNgn: z.number().int().positive().max(100_000_000) }).strict()
+const pinAssignSchema = z.object({
+  action: z.enum(['ASSIGN', 'REVOKE']),
+  userId: z.string().regex(/^[0-9a-f-]{36}$/i).optional(),
+}).strict()
+const pinCreateSchema = z.object({ userId: z.string().regex(/^[0-9a-f-]{36}$/i) }).strict()
+const specialDeductSchema = z.object({
+  userId: z.string().regex(/^[0-9a-f-]{36}$/i),
+  amountNgn: z.number().int().positive().max(100_000_000),
+  reason: z.string().max(200).optional(),
+}).strict()
+const adminUserPatchSchema = z.object({
+  tokenBalance: z.number().int().nonnegative().optional(),
+  role: z.enum(['USER', 'CUSTOMER', 'AGENT', 'ADMIN']).optional(),
+  activationStatus: z.enum(['UNPAID', 'PENDING_APPROVAL', 'APPROVED']).optional(),
+}).strict()
+const notificationsReadSchema = z.object({
+  ids: z.array(z.string().max(64)).min(1).max(200),
+}).strict()
+const notificationCreateSchema = z.object({
+  title: z.string().trim().min(3).max(200),
+  body: z.string().trim().min(3).max(2000),
+}).strict()
+const marqueeSchema = z.object({
+  enabled: z.boolean(),
+  message: z.string().max(500),
+}).strict()
+const termsSchema = z.object({ content: z.string().min(10).max(20000) }).strict()
+const bankSchema = z.object({
+  bankName: z.string().trim().min(2).max(100),
+  accountName: z.string().trim().min(2).max(100),
+  accountNumber: z.string().trim().regex(/^\d{10}$/),
+}).strict()
+const webhookSchema = z.object({
+  eventId: z.string().min(1).max(200),
+  type: z.string().min(1).max(100),
+  paymentReference: z.string().min(1).max(200).optional(),
+  status: z.enum(['processed', 'failed', 'ignored']).optional(),
+}).strict()
+
+type UploadedMedia = {
+  publicId: string
+  provider: 'supabase' | 'cloudinary'
+  resourceType: string
+  format: string
+  bytes: number
+  url: string
+  storedPath: string | null
+}
+
+type MediaAssetInput = {
+  publicId: string
+  provider: 'supabase' | 'cloudinary'
+  resourceType: string
+  format: string
+  bytes: number
+  ownerId: string
+  kind: 'receipt' | 'catalog' | 'avatar'
+  storedPath: string | null
+  url: string
+  originalName: string | null
+}
+
+async function recordMediaAsset(db: SupabaseClient, asset: MediaAssetInput): Promise<void> {
+  const { error } = await db.from('media_assets').insert({
+    id: uuid(),
+    public_id: asset.publicId,
+    provider: asset.provider,
+    resource_type: asset.resourceType,
+    format: asset.format,
+    bytes: asset.bytes,
+    owner_id: asset.ownerId,
+    kind: asset.kind,
+    stored_path: asset.storedPath,
+    url: asset.url,
+    original_name: asset.originalName,
+    created_at: nowIso(),
+  })
+  if (error) throw error
+}
+
+function cloudinaryConfig(): { cloudName: string; apiKey: string; apiSecret: string } {
+  const cloudName = (Deno.env.get('CLOUDINARY_CLOUD_NAME') ?? '').trim()
+  const apiKey = (Deno.env.get('CLOUDINARY_API_KEY') ?? '').trim()
+  const apiSecret = (Deno.env.get('CLOUDINARY_API_SECRET') ?? '').trim()
+  if (!cloudName || !apiKey || !apiSecret) {
+    throw new HttpError('Image storage is not configured.', 503, 'UPLOAD_UNAVAILABLE')
+  }
+  return { cloudName, apiKey, apiSecret }
+}
+
+async function uploadToCloudinary(
+  bytes: Uint8Array,
+  detected: DetectedFile,
+  ownerId: string,
+  kind: 'catalog' | 'avatar',
+): Promise<UploadedMedia> {
+  const { cloudName, apiKey, apiSecret } = cloudinaryConfig()
+  const timestamp = Math.floor(Date.now() / 1000).toString()
+  const folder = `fairbuy/${kind}`
+  const publicId = crypto.randomUUID()
+  const params: Record<string, string> = {
+    folder,
+    public_id: publicId,
+    timestamp,
+    overwrite: 'false',
+    discard_original_filename: 'true',
+    flags: 'strip_profile',
+    transformation: 'c_limit,w_1600,q_auto',
+  }
+  const toSign = Object.keys(params).sort().map((key) => `${key}=${params[key]}`).join('&')
+  const signature = await sha1Hex(`${toSign}${apiSecret}`)
+  const form = new FormData()
+  for (const [key, value] of Object.entries(params)) form.append(key, value)
+  form.append('api_key', apiKey)
+  form.append('signature', signature)
+  form.append(
+    'file',
+    new Blob([bytes], { type: detected.mime }),
+    `${publicId}${detected.ext}`,
+  )
+  let response: Response
+  try {
+    response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
+      method: 'POST',
+      body: form,
+    })
+  } catch {
+    throw new HttpError('Image storage is unavailable. Please try again.', 503, 'UPLOAD_UNAVAILABLE')
+  }
+  const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+  if (!response.ok || !payload) {
+    throw new HttpError('The image could not be uploaded.', 502, 'UPLOAD_FAILED')
+  }
+  const secureUrl = typeof payload.secure_url === 'string' ? payload.secure_url : ''
+  if (!secureUrl.startsWith('https://')) {
+    throw new HttpError('The image could not be uploaded.', 502, 'UPLOAD_FAILED')
+  }
+  const storedPublicId = typeof payload.public_id === 'string' ? payload.public_id : `${folder}/${publicId}`
+  const format = typeof payload.format === 'string' && payload.format ? payload.format : detected.ext.replace('.', '')
+  const storedBytes = typeof payload.bytes === 'number' && payload.bytes > 0 ? payload.bytes : bytes.byteLength
+  const deliveredUrl = `https://res.cloudinary.com/${cloudName}/image/upload/f_auto,q_auto/${storedPublicId}.${format}`
+  return {
+    publicId: storedPublicId,
+    provider: 'cloudinary',
+    resourceType: typeof payload.resource_type === 'string' ? payload.resource_type : 'image',
+    format,
+    bytes: storedBytes,
+    url: deliveredUrl,
+    storedPath: null,
+  }
+}
+
+async function deleteCloudinaryAsset(publicId: string): Promise<void> {
+  const { cloudName, apiKey, apiSecret } = cloudinaryConfig()
+  const timestamp = Math.floor(Date.now() / 1000).toString()
+  const params: Record<string, string> = { public_id: publicId, timestamp }
+  const toSign = Object.keys(params).sort().map((key) => `${key}=${params[key]}`).join('&')
+  const signature = await sha1Hex(`${toSign}${apiSecret}`)
+  const form = new FormData()
+  for (const [key, value] of Object.entries(params)) form.append(key, value)
+  form.append('api_key', apiKey)
+  form.append('signature', signature)
+  await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/destroy`, {
+    method: 'POST',
+    body: form,
+  })
+}
+
+async function isAllowedCatalogImageUrl(
+  db: SupabaseClient,
+  value: string,
+  currentImageUrl?: string | null,
+): Promise<boolean> {
+  if (!value) return true
+  if (currentImageUrl && value === currentImageUrl) return true
+  if (/^\/api\/catalog\/images\/[\da-f-]{36}\.(jpg|png|webp)$/i.test(value)) return true
+  let cloudName = ''
+  try { cloudName = cloudinaryConfig().cloudName } catch { return false }
+  const prefix = `https://res.cloudinary.com/${cloudName}/image/upload/`
+  if (!value.startsWith(prefix)) return false
+  const { data, error } = await db
+    .from('media_assets')
+    .select('id')
+    .eq('provider', 'cloudinary')
+    .eq('kind', 'catalog')
+    .eq('url', value)
+    .maybeSingle()
+  if (error) throw error
+  return Boolean(data)
+}
+
+async function isAllowedAvatarUrl(db: SupabaseClient, userId: string, value: string): Promise<boolean> {
+  if (!value) return true
+  let cloudName = ''
+  try { cloudName = cloudinaryConfig().cloudName } catch { return false }
+  const prefix = `https://res.cloudinary.com/${cloudName}/image/upload/`
+  if (!value.startsWith(prefix)) return false
+  const { data, error } = await db
+    .from('media_assets')
+    .select('id')
+    .eq('provider', 'cloudinary')
+    .eq('kind', 'avatar')
+    .eq('owner_id', userId)
+    .eq('url', value)
+    .maybeSingle()
+  if (error) throw error
+  return Boolean(data)
+}
+
+async function readWebhookRawBody(req: Request): Promise<Uint8Array> {
+  return readBodyBytes(req, MAX_JSON_BYTES)
+}
 
 function normalizeRequestPath(pathname: string): string {
   const prefixes = ['/functions/v1/api', '/functions/v1', '/api']
@@ -556,13 +1087,36 @@ function normalizeRequestPath(pathname: string): string {
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
+  const cors = corsHeadersFor(req)
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 200, headers: corsHeaders })
+    return new Response(null, { status: 200, headers: { ...cors, ...securityHeaders } })
   }
 
+  const requestId = crypto.randomUUID()
   const url = new URL(req.url)
   const path = normalizeRequestPath(url.pathname)
   const db = adminDb()
+  const json = (
+    body: unknown,
+    status = 200,
+    extraHeaders: Record<string, string> = {},
+  ): Response => jsonResponse(cors, body, status, extraHeaders)
+  const fail = (message: string, status: number, code?: string): Response =>
+    json(code ? { error: message, code } : { error: message }, status)
+  const rateLimited = (state: RateLimitState): Response => {
+    const minutes = Math.max(1, Math.ceil(state.retryAfterSeconds / 60))
+    return json(
+      {
+        error: `Too many attempts. Please wait ${minutes} minute${minutes === 1 ? '' : 's'} and try again.`,
+        code: 'RATE_LIMITED',
+        stage: state.stage,
+        retryAfterSeconds: state.retryAfterSeconds,
+        lockedUntil: state.lockedUntil,
+      },
+      429,
+      { 'Retry-After': String(Math.max(1, state.retryAfterSeconds)) },
+    )
+  }
 
   try {
     // ---------- health ----------
@@ -615,10 +1169,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // ---------- auth ----------
-    const isRegisterRoute = path === '/auth/register' && req.method === 'POST'
+        const isRegisterRoute = path === '/auth/register' && req.method === 'POST'
     if (isRegisterRoute) {
-      const parsed = registerSchema.safeParse(await req.json())
+      const registerBody = await readJson(req) as Record<string, unknown>
+      const registerRateKey = rateLimitKey('register', req, normalizedIdentifier(registerBody?.email))
+      const registerLimit = await rateLimitCheck(db, registerRateKey)
+      if (registerLimit.blocked) return rateLimited(registerLimit)
+      const parsed = registerSchema.safeParse(registerBody)
       if (!parsed.success) {
+        await rateLimitFailure(db, registerRateKey)
         const fieldLabels: Record<string, string> = {
           fullName: 'full name', gender: 'gender', dateOfBirth: 'date of birth',
           phoneNumber: 'phone number', email: 'email address',
@@ -643,6 +1202,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
           : 'Check the registration details and make sure both password fields match.'
         return fail(message, 400)
       }
+      const registerLimitAfterParse = await rateLimitCheck(db, registerRateKey)
+      if (registerLimitAfterParse.blocked) return rateLimited(registerLimitAfterParse)
       const registration = parsed.data
       const email = registration.email.trim().toLowerCase()
       let allocatedAgentCode: string | null = null
@@ -656,14 +1217,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .eq('role', 'AGENT')
           .maybeSingle()
         referringAgent = data
-        if (!referringAgent) return fail('Agent/Marketer Code is not registered.', 400)
+        if (!referringAgent) {
+          await rateLimitFailure(db, registerRateKey)
+          return fail('Agent/Marketer Code is not registered.', 400)
+        }
       }
       if (registration.accountType === 'AGENT') {
         // Agents skip the ₦2,000 activation; their unique 5-digit referral
         // code is generated here and reserved before the account is created.
         let agentCode = ''
         for (let attempt = 0; attempt < 40; attempt++) {
-          const candidate = String(10000 + Math.floor(Math.random() * 90000))
+          const candidate = String(10000 + randomIndex(90000))
           const { data: taken } = await db
             .from('users')
             .select('id')
@@ -677,12 +1241,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (!agentCode) return fail('Could not allocate a referral code. Please try again.', 500)
         allocatedAgentCode = agentCode
       }
-      const { data: existing } = await db
-        .from('users')
-        .select('id')
-        .or(`email.eq.${email},username.eq.${registration.username}`)
-        .maybeSingle()
+      const [{ data: existingEmail }, { data: existingUsername }] = await Promise.all([
+        db.from('users').select('id').eq('email', email).maybeSingle(),
+        db.from('users').select('id').eq('username', registration.username).maybeSingle(),
+      ])
+      const existing = existingEmail ?? existingUsername
       if (existing) {
+        await rateLimitFailure(db, registerRateKey)
         return fail('An account with this email or username already exists.', 409)
       }
 
@@ -738,6 +1303,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         agent_marketer_code: registration.agentMarketerCode ?? '',
       })
       if (profileError) throw profileError
+      await rateLimitReset(db, registerRateKey)
       return json({
         token: await createToken({ userId, role: user.role }),
         user: mapUser(user),
@@ -748,30 +1314,49 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const isUserLoginRoute = path === '/auth/login' && req.method === 'POST'
     if (isAdminLoginRoute || isUserLoginRoute) {
       const adminOnly = isAdminLoginRoute
-      const body = await req.json() as { identifier?: string; email?: string; password?: string }
+      if (!JWT_SECRET) return fail('Sign-in is temporarily unavailable.', 503)
+      const rawBody = await readJson(req)
+      const parsedLogin = loginSchema.safeParse(rawBody)
+      const body = (parsedLogin.success ? parsedLogin.data : {}) as { identifier?: string; email?: string; password?: string }
       const password = body.password ?? ''
       const identifier = (body.identifier ?? body.email ?? '').trim().toLowerCase()
+      const loginRateKey = rateLimitKey(adminOnly ? 'admin-login' : 'login', req, identifier)
+      const loginLimit = await rateLimitCheck(db, loginRateKey)
+      if (loginLimit.blocked) return rateLimited(loginLimit)
+      if (!parsedLogin.success) {
+        await rateLimitFailure(db, loginRateKey)
+        return fail(adminOnly ? 'Enter a valid email address and password.' : 'Enter your email address or username.', 400)
+      }
       if (!identifier || !password) {
         return fail(adminOnly ? 'Enter a valid email address and password.' : 'Enter your email address or username.', 400)
       }
-      let userQuery = db.from('users').select('*')
-      userQuery = adminOnly
-        ? userQuery.eq('email', identifier)
-        : userQuery.or(`email.eq.${identifier},username.eq.${identifier}`)
-      const { data: user, error: loginError } = await userQuery.maybeSingle()
-      if (loginError) throw loginError
-      const rateKey = attemptKey('login', req, identifier)
-      if (isRateLimited(rateKey)) {
-        return fail('Too many attempts. Please wait 15 minutes and try again.', 429)
-      }
-      if (!user || !(await compare(password, user.password_hash))) {
-        recordAttempt(rateKey)
+      if (!/^[a-z0-9._+@-]{1,254}$/.test(identifier)) {
+        await rateLimitFailure(db, loginRateKey)
         return fail('Email/username or password is incorrect.', 401)
       }
-      clearAttempts(rateKey)
+      let userQuery = db.from('users').select('*')
+      if (adminOnly) {
+        userQuery = userQuery.eq('email', identifier)
+      } else {
+        const { data: byEmail, error: byEmailError } = await db.from('users').select('*').eq('email', identifier).maybeSingle()
+        if (byEmailError) throw byEmailError
+        if (byEmail) {
+          userQuery = userQuery.eq('email', identifier)
+        } else {
+          userQuery = userQuery.eq('username', identifier)
+        }
+      }
+      const { data: user, error: loginError } = await userQuery.maybeSingle()
+      if (loginError) throw loginError
+      if (!user || !(await compare(password, user.password_hash))) {
+        await rateLimitFailure(db, loginRateKey)
+        return fail('Email/username or password is incorrect.', 401)
+      }
       if (adminOnly && user.role !== 'ADMIN') {
+        await rateLimitFailure(db, loginRateKey)
         return fail('This account does not have administrator access.', 403)
       }
+      await rateLimitReset(db, loginRateKey)
       const signedInAt = new Date().toISOString()
       if (!adminOnly) {
         const { data: welcome, error: welcomeLookupError } = await db
@@ -833,45 +1418,63 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     if (path === '/auth/ensure-password-recovery-user' && req.method === 'POST') {
-      const body = await req.json() as { email?: string }
-      const email = (body.email ?? '').trim().toLowerCase()
-      if (!email) return fail('Enter your registered email address.', 400)
+      const rawBody = await readJson(req)
+      const parsed = emailSchema.safeParse(rawBody)
+      const email = parsed.success ? parsed.data.email.trim().toLowerCase() : ''
+      const recoveryRateKey = rateLimitKey('password-recovery', req, email)
+      const recoveryLimit = await rateLimitCheck(db, recoveryRateKey)
+      if (recoveryLimit.blocked) return rateLimited(recoveryLimit)
+      if (!parsed.success || !email) {
+        return fail('Enter your registered email address.', 400)
+      }
       const { data: user, error: userError } = await db
         .from('users')
         .select('id')
         .eq('email', email)
         .maybeSingle()
       if (userError) throw userError
-      if (!user) return fail('No Fair Buy account uses that email address.', 404)
+      if (!user) {
+        await rateLimitFailure(db, recoveryRateKey)
+        return fail('No Fair Buy account uses that email address.', 404)
+      }
 
       const authAdmin = adminDb()
       const { data: authUsers, error: listError } = await authAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 })
       if (listError) throw listError
-      if (authUsers.users.some((authUser) => authUser.email?.toLowerCase() === email)) {
-        return json({ ok: true })
+      if (!authUsers.users.some((authUser) => authUser.email?.toLowerCase() === email)) {
+        const { error: createError } = await authAdmin.auth.admin.createUser({
+          email,
+          password: crypto.randomUUID(),
+          email_confirm: true,
+        })
+        if (createError && createError.code !== 'email_exists') {
+          await rateLimitFailure(db, recoveryRateKey)
+          return fail('The password recovery account could not be prepared. Please try again.', 500)
+        }
       }
-      const { error: createError } = await authAdmin.auth.admin.createUser({
-        email,
-        password: crypto.randomUUID(),
-        email_confirm: true,
-      })
-      if (createError && createError.code !== 'email_exists') {
-        return fail('The password recovery account could not be prepared. Please try again.', 500)
-      }
+      await rateLimitReset(db, recoveryRateKey)
       return json({ ok: true })
     }
 
     if (path === '/auth/reset-password' && req.method === 'POST') {
       const accessToken = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
-      if (!accessToken) return fail('The password recovery session is invalid.', 401)
-      const body = await req.json() as { newPassword?: string }
-      const newPassword = body.newPassword ?? ''
-      if (newPassword.length < 8 || newPassword.length > 128) {
+      const resetRateKey = rateLimitKey('password-reset', req)
+      const resetLimit = await rateLimitCheck(db, resetRateKey)
+      if (resetLimit.blocked) return rateLimited(resetLimit)
+      if (!accessToken) {
+        await rateLimitFailure(db, resetRateKey)
+        return fail('The password recovery session is invalid.', 401)
+      }
+      const rawBody = await readJson(req)
+      const parsed = newPasswordSchema.safeParse(rawBody)
+      if (!parsed.success) {
         return fail('Your new password must be between 8 and 128 characters.', 400)
       }
+      const newPassword = parsed.data.newPassword
       const authAdmin = adminDb()
       const { data: authData, error: authError } = await authAdmin.auth.getUser(accessToken)
       if (authError || !authData.user?.email) {
+        await rateLimitFailure(db, resetRateKey)
         return fail('The password recovery session has expired. Request a new link.', 401)
       }
       const email = authData.user.email.trim().toLowerCase()
@@ -889,6 +1492,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (updateError) {
         return fail('Your password was updated in authentication but could not be synced. Please try again.', 500)
       }
+      await rateLimitReset(db, resetRateKey)
       return json({ ok: true })
     }
 
@@ -898,7 +1502,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // ---------- everything below requires auth ----------
-    const claims = await verifyAuth(req.headers.get('authorization'))
+    const claims = await verifyAuth(req.headers.get('authorization'), db)
+
+    if (path.startsWith('/admin/') && path !== '/admin/login') {
+      const gateKey = rateLimitKey('admin-gate', req, undefined, claims?.userId)
+      const gateLimit = await rateLimitCheck(db, gateKey)
+      if (gateLimit.blocked) return rateLimited(gateLimit)
+      if (!claims || claims.role !== 'ADMIN') {
+        await rateLimitFailure(db, gateKey)
+        return fail('Administrator access is required.', 403)
+      }
+      await rateLimitReset(db, gateKey)
+    }
 
     if (path === '/auth/me' && req.method === 'GET') {
       if (!claims) return fail('Authentication required.', 401)
@@ -916,8 +1531,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/auth/profile' && req.method === 'PATCH') {
       if (!claims) return fail('Authentication required.', 401)
-      const parsed = profileUpdateSchema.safeParse(await req.json())
+      const parsed = profileUpdateSchema.safeParse(await readJson(req))
       if (!parsed.success) return fail('Check the profile details and try again.', 400)
+      if (parsed.data.avatarUrl) {
+        const allowed = await isAllowedAvatarUrl(db, claims.userId, parsed.data.avatarUrl)
+        if (!allowed) return fail('Upload your profile picture through the app before saving it.', 400, 'INVALID_MEDIA_URL')
+      }
       const updates: Record<string, unknown> = {}
       const fieldMap: Record<string, string> = {
         gender: 'gender',
@@ -994,13 +1613,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (path === '/auth/change-password' && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
       if (claims.role !== 'ADMIN') return fail('Administrator access is required.', 403)
-      const body = await req.json() as { currentPassword?: string; newPassword?: string }
-      const currentPassword = body.currentPassword ?? ''
-      const newPassword = body.newPassword ?? ''
-      if (!currentPassword || newPassword.length < 8) {
+      const changeRateKey = rateLimitKey('change-password', req, undefined, claims.userId)
+      const changeLimit = await rateLimitCheck(db, changeRateKey)
+      if (changeLimit.blocked) return rateLimited(changeLimit)
+      const parsed = changePasswordSchema.safeParse(await readJson(req))
+      if (!parsed.success) {
         return fail('Enter your current password and a new password of at least 8 characters.', 400)
       }
-      if (newPassword.length > 128) return fail('Passwords must be 128 characters or fewer.', 400)
+      const { currentPassword, newPassword } = parsed.data
       const { data: user } = await db
         .from('users')
         .select('password_hash')
@@ -1008,6 +1628,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle()
       if (!user) return fail('Account no longer exists.', 401)
       if (!(await compare(currentPassword, user.password_hash))) {
+        await rateLimitFailure(db, changeRateKey)
         return fail('Your current password is incorrect.', 401)
       }
       const { error: updateError } = await db
@@ -1015,6 +1636,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .update({ password_hash: await hash(newPassword, 12) })
         .eq('id', claims.userId)
       if (updateError) return fail('Your password could not be changed. Please try again.', 500)
+      await rateLimitReset(db, changeRateKey)
       return json({ ok: true })
     }
 
@@ -1098,8 +1720,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/special-account/unlock' && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
-      const body = await req.json() as { pin?: string }
-      const pin = (body.pin ?? '').trim().toUpperCase()
+      const unlockRateKey = rateLimitKey('special-account-unlock', req, undefined, claims.userId)
+      const unlockLimit = await rateLimitCheck(db, unlockRateKey)
+      if (unlockLimit.blocked) return rateLimited(unlockLimit)
+      const parsedUnlock = unlockSchema.safeParse(await readJson(req))
+      if (!parsedUnlock.success) {
+        return fail('Enter a 6-character PIN containing letters and numbers.', 400)
+      }
+      const pin = parsedUnlock.data.pin.trim().toUpperCase()
       if (!/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/.test(pin)) {
         return fail('Enter a 6-character PIN containing letters and numbers.', 400)
       }
@@ -1109,13 +1737,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .eq('id', claims.userId)
         .maybeSingle()
       if (!user) return fail('User account not found.', 404)
-      if (user.special_account_unlocked) return json({ unlocked: true })
-      const rateKey = attemptKey('unlock', req, claims.userId)
-      if (isRateLimited(rateKey)) {
-        return fail('Too many attempts. Please wait 15 minutes and try again.', 429)
+      if (user.special_account_unlocked) {
+        await rateLimitReset(db, unlockRateKey)
+        return json({ unlocked: true })
       }
       let unlocked = false
-      if (SPECIAL_ACCOUNT_CODE && pin === SPECIAL_ACCOUNT_CODE) {
+      if (SPECIAL_ACCOUNT_CODE && timingSafeEqual(pin, SPECIAL_ACCOUNT_CODE)) {
         unlocked = true
       } else {
         // Claim one unused PIN atomically: check and redemption happen in the same
@@ -1133,10 +1760,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         unlocked = Boolean(claimed)
       }
       if (!unlocked) {
-        recordAttempt(rateKey)
+        await rateLimitFailure(db, unlockRateKey)
         return fail('This access code is invalid, revoked, or already used.', 400)
       }
-      clearAttempts(rateKey)
+      await rateLimitReset(db, unlockRateKey)
       const { error: unlockError } = await db
         .from('users')
         .update({ special_account_unlocked: true })
@@ -1175,8 +1802,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const file = await getStoredFile(db, storagePath)
       if (!file) return fail('Receipt not found.', 404)
+      const receiptName = filename.toLowerCase()
+      const receiptType = receiptName.endsWith('.pdf')
+        ? 'application/pdf'
+        : receiptName.endsWith('.png')
+          ? 'image/png'
+          : receiptName.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg'
       return new Response(file, {
-        headers: { ...corsHeaders, 'Content-Type': file.type || 'application/octet-stream' },
+        headers: {
+          ...cors,
+          ...securityHeaders,
+          'Content-Type': receiptType,
+          'Content-Disposition': 'inline',
+        },
       })
     }
 
@@ -1184,51 +1824,194 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (catalogImageMatch && req.method === 'GET') {
       const file = await getStoredFile(db, `catalog/${catalogImageMatch[1]}`)
       if (!file) return fail('Catalog image not found.', 404)
+      const imageName = catalogImageMatch[1].toLowerCase()
+      const imageType = imageName.endsWith('.png')
+        ? 'image/png'
+        : imageName.endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg'
       return new Response(file, {
-        headers: { ...corsHeaders, 'Content-Type': file.type || 'application/octet-stream' },
+        headers: {
+          ...cors,
+          ...securityHeaders,
+          'Content-Type': imageType,
+          'Content-Disposition': 'inline',
+        },
       })
+    }
+
+    // ---------- server-mediated image uploads ----------
+    if (path === '/uploads/image' && req.method === 'POST') {
+      if (!claims) return fail('Authentication required.', 401)
+      const imageUploadRateKey = rateLimitKey('image-upload', req, undefined, claims.userId)
+      const imageUploadLimit = await rateLimitCheck(db, imageUploadRateKey)
+      if (imageUploadLimit.blocked) return rateLimited(imageUploadLimit)
+      const form = await readFormData(req, MAX_IMAGE_BYTES + 64 * 1024)
+      assertFormFields(form, ['image', 'kind'])
+      const kind = String(form.get('kind') ?? 'catalog')
+      if (kind !== 'catalog' && kind !== 'avatar') {
+        await rateLimitFailure(db, imageUploadRateKey)
+        return fail('Choose a valid image upload type.', 400)
+      }
+      if (kind === 'catalog' && claims.role !== 'ADMIN') {
+        await rateLimitFailure(db, imageUploadRateKey)
+        return fail('Administrator access is required.', 403)
+      }
+      const file = form.get('image')
+      if (!(file instanceof File) || file.size === 0) {
+        await rateLimitFailure(db, imageUploadRateKey)
+        return fail('Choose an image to upload.', 400)
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        await rateLimitFailure(db, imageUploadRateKey)
+        return fail('Uploaded images must be 5 MB or smaller.', 400)
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const detected = detectFileType(bytes)
+      const allowedImageMimes = ['image/jpeg', 'image/png', 'image/webp']
+      if (!detected || !allowedImageMimes.includes(detected.mime) || file.type !== detected.mime) {
+        await rateLimitFailure(db, imageUploadRateKey)
+        return fail('Product image must be a valid JPEG, PNG, or WebP file.', 400)
+      }
+      const uploaded = await uploadToCloudinary(bytes, detected, claims.userId, kind)
+      try {
+        await recordMediaAsset(db, {
+          publicId: uploaded.publicId,
+          provider: 'cloudinary',
+          resourceType: uploaded.resourceType,
+          format: uploaded.format,
+          bytes: uploaded.bytes,
+          ownerId: claims.userId,
+          kind,
+          storedPath: null,
+          url: uploaded.url,
+          originalName: sanitizeDisplayName(file.name),
+        })
+      } catch (assetError) {
+        try { await deleteCloudinaryAsset(uploaded.publicId) } catch { /* best effort */ }
+        throw assetError
+      }
+      await rateLimitReset(db, imageUploadRateKey)
+      return json({
+        imageUrl: uploaded.url,
+        asset: {
+          publicId: uploaded.publicId,
+          resourceType: uploaded.resourceType,
+          bytes: uploaded.bytes,
+          format: uploaded.format,
+          ownerId: claims.userId,
+        },
+      }, 201)
+    }
+
+    // Delete an owned Cloudinary/storage asset by its internal id (never a client public_id).
+    const mediaAssetMatch = path.match(/^\/uploads\/assets\/([\da-f-]{36})$/i)
+    if (mediaAssetMatch && req.method === 'DELETE') {
+      if (!claims) return fail('Authentication required.', 401)
+      const assetId = mediaAssetMatch[1]
+      const { data: asset, error: assetError } = await db
+        .from('media_assets')
+        .select('*')
+        .eq('id', assetId)
+        .maybeSingle()
+      if (assetError) throw assetError
+      if (!asset || (claims.role !== 'ADMIN' && asset.owner_id !== claims.userId)) {
+        return fail('Media asset not found.', 404)
+      }
+      if (asset.provider === 'cloudinary') {
+        // Refuse to delete while a catalog item or profile still references it.
+        const [{ data: catalogRef }, { data: userRef }] = await Promise.all([
+          db.from('catalog_items').select('id').eq('image_url', asset.url).maybeSingle(),
+          db.from('users').select('id').eq('avatar_url', asset.url).maybeSingle(),
+        ])
+        if (catalogRef || userRef) return fail('This image is still in use.', 409)
+        await deleteCloudinaryAsset(String(asset.public_id))
+      } else if (asset.provider === 'supabase' && asset.stored_path) {
+        const { error: removeError } = await db.storage.from('uploads').remove([String(asset.stored_path)])
+        if (removeError) throw removeError
+      }
+      const { error: deleteError } = await db.from('media_assets').delete().eq('id', asset.id)
+      if (deleteError) throw deleteError
+      return json({ deleted: true, id: asset.id })
     }
 
     // ---------- multipart submissions ----------
     if ((path === '/activations/submit' || path === '/monthly-payments/submit' || path === '/tokens/purchase' || path === '/plan-requests') && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
-      const form = await req.formData()
+      const uploadRateKey = rateLimitKey('upload', req, undefined, claims.userId)
+      const uploadLimit = await rateLimitCheck(db, uploadRateKey)
+      if (uploadLimit.blocked) return rateLimited(uploadLimit)
+      const failUpload = async (message: string, status: number, code?: string): Promise<Response> => {
+        await rateLimitFailure(db, uploadRateKey)
+        return fail(message, status, code)
+      }
+      const form = await readFormData(req)
+      const allowedFormFields = path === '/plan-requests'
+        ? ['receipt', 'senderName', 'paymentReference', 'catalogItemId', 'frequency', 'totalPeriods', 'deliveryName', 'deliveryPhone', 'deliveryAddress']
+        : ['receipt', 'senderName', 'paymentReference', 'planId']
+      assertFormFields(form, allowedFormFields)
       const file = form.get('receipt')
       const senderName = String(form.get('senderName') ?? '').trim()
       const paymentReference = String(form.get('paymentReference') ?? '').trim()
       if (!(file instanceof File) || file.size === 0) {
+        await rateLimitFailure(db, uploadRateKey)
         return fail('Enter the sender name and narration, and attach a receipt image.', 400)
       }
-      if (file.size > 5 * 1024 * 1024) {
+      if (file.size > MAX_RECEIPT_BYTES) {
+        await rateLimitFailure(db, uploadRateKey)
         return fail('Uploaded images must be 5 MB or smaller.', 400)
       }
-      const allowedTypes: Record<string, string> = {
-        'image/jpeg': '.jpg',
-        'image/png': '.png',
-        'image/webp': '.webp',
-        'application/pdf': '.pdf',
+      if (senderName.length > 150 || paymentReference.length > 100) {
+        await rateLimitFailure(db, uploadRateKey)
+        return fail('Enter the sender name and narration, and attach a receipt image.', 400)
       }
-      const extension = allowedTypes[file.type]
-      if (!extension) {
+      const receiptBytes = new Uint8Array(await file.arrayBuffer())
+      const receiptType = detectFileType(receiptBytes)
+      const allowedReceiptMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+      if (!receiptType || !allowedReceiptMimes.includes(receiptType.mime) || file.type !== receiptType.mime) {
+        await rateLimitFailure(db, uploadRateKey)
         return fail('Receipt must be a JPEG, PNG, WebP image, or PDF.', 400)
       }
-      const filename = `${uuid()}${extension}`
+      const filename = `${uuid()}${receiptType.ext}`
       const storagePath = `receipts/${filename}`
       const { error: uploadError } = await db.storage
         .from('uploads')
-        .upload(storagePath, await file.arrayBuffer(), { contentType: file.type, upsert: false })
+        .upload(storagePath, receiptBytes, { contentType: receiptType.mime, upsert: false })
       if (uploadError) throw uploadError
       const receiptUrl = `/api/uploads/${filename}`
+      try {
+        await recordMediaAsset(db, {
+          publicId: storagePath,
+          provider: 'supabase',
+          resourceType: 'upload',
+          format: receiptType.ext.replace('.', ''),
+          bytes: receiptBytes.byteLength,
+          ownerId: claims.userId,
+          kind: 'receipt',
+          storedPath: storagePath,
+          url: receiptUrl,
+          originalName: sanitizeDisplayName(file.name),
+        })
+      } catch (assetError) {
+        try { await db.storage.from('uploads').remove([storagePath]) } catch { /* best effort */ }
+        throw assetError
+      }
 
       const { data: user } = await db.from('users').select('*').eq('id', claims.userId).maybeSingle()
       if (!user) return fail('User account not found.', 404)
 
       if (path === '/activations/submit') {
         if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 3) {
-          return fail('Enter the sender name and narration, and attach a receipt image.', 400)
+          return failUpload('Enter the sender name and narration, and attach a receipt image.', 400)
         }
-        if (user.activation_status === 'APPROVED') return fail('Your account is already active.', 409)
-        if (user.activation_status === 'PENDING_APPROVAL') return fail('Your activation receipt is already awaiting review.', 409)
+        if (user.activation_status === 'APPROVED') return failUpload('Your account is already active.', 409)
+        if (user.activation_status === 'PENDING_APPROVAL') return failUpload('Your activation receipt is already awaiting review.', 409)
+        const { data: duplicateRef } = await db
+          .from('activation_payments')
+          .select('id')
+          .eq('payment_reference', paymentReference)
+          .maybeSingle()
+        if (duplicateRef) return failUpload('A receipt with this payment reference has already been submitted.', 409)
         const payment = {
           id: uuid(),
           user_id: user.id,
@@ -1248,18 +2031,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .update({ activation_status: 'PENDING_APPROVAL' })
           .eq('id', user.id)
         if (statusError) throw statusError
+        await rateLimitReset(db, uploadRateKey)
         return json({ payment: mapPayment(payment) }, 201)
       }
 
       if (path === '/monthly-payments/submit') {
         if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 3) {
-          return fail('Enter the sender name and narration, and attach a receipt image.', 400)
+          return failUpload('Enter the sender name and narration, and attach a receipt image.', 400)
         }
         if (user.activation_status !== 'APPROVED') {
-          return fail('Activate your account before submitting a monthly payment.', 403)
+          return failUpload('Activate your account before submitting a monthly payment.', 403)
         }
         if (!user.monthly_charge_due_at || user.monthly_charge_due_at > nowIso()) {
-          return fail('Your monthly service charge is not due yet.', 409)
+          return failUpload('Your monthly service charge is not due yet.', 409)
         }
         const { data: pending } = await db
           .from('monthly_payments')
@@ -1267,7 +2051,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .eq('user_id', user.id)
           .eq('status', 'PENDING')
           .maybeSingle()
-        if (pending) return fail('Your monthly payment receipt is already awaiting Admin review.', 409)
+        if (pending) return failUpload('Your monthly payment receipt is already awaiting Admin review.', 409)
+        const { data: duplicateRef } = await db
+          .from('monthly_payments')
+          .select('id')
+          .eq('payment_reference', paymentReference)
+          .maybeSingle()
+        if (duplicateRef) return failUpload('A receipt with this payment reference has already been submitted.', 409)
         const payment = {
           id: uuid(),
           user_id: user.id,
@@ -1282,21 +2072,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
         const { error: paymentError } = await db.from('monthly_payments').insert(payment)
         if (paymentError) throw paymentError
+        await rateLimitReset(db, uploadRateKey)
         return json({ payment: mapPayment(payment) }, 201)
       }
 
       if (path === '/tokens/purchase') {
         if (user.activation_status !== 'APPROVED') {
-          return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
+          return failUpload('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
         }
         const planId = String(form.get('planId') ?? '')
         const plan = tokenPlans.find((candidate) => candidate.id === planId)
         if (!plan) {
-          return fail('Choose a token plan and provide the sender name and payment reference.', 400)
+          return failUpload('Choose a token plan and provide the sender name and payment reference.', 400)
         }
         if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {
-          return fail('Choose a token plan and provide the sender name and payment reference.', 400)
+          return failUpload('Choose a token plan and provide the sender name and payment reference.', 400)
         }
+        const { data: duplicateRef } = await db
+          .from('token_payments')
+          .select('id')
+          .eq('payment_reference', paymentReference)
+          .maybeSingle()
+        if (duplicateRef) return failUpload('A receipt with this payment reference has already been submitted.', 409)
         const payment = {
           id: uuid(),
           user_id: claims.userId,
@@ -1313,6 +2110,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
         const { error: paymentError } = await db.from('token_payments').insert(payment)
         if (paymentError) throw paymentError
+        await rateLimitReset(db, uploadRateKey)
         return json({
           payment: {
             id: payment.id,
@@ -1333,10 +2131,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       // /plan-requests
       if (user.role === 'AGENT') {
-        return fail('Agent and marketer accounts cannot purchase items.', 403)
+        return failUpload('Agent and marketer accounts cannot purchase items.', 403)
       }
       if (user.activation_status !== 'APPROVED') {
-        return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
+        return failUpload('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
       }
       const catalogItemId = String(form.get('catalogItemId') ?? '')
       const frequency = String(form.get('frequency') ?? '')
@@ -1347,20 +2145,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const periodRanges: Record<string, [number, number]> = { DAILY: [1, 365], WEEKLY: [1, 52], MONTHLY: [1, 24] }
       const periodRange = periodRanges[frequency]
       if (!/^[0-9a-f-]{36}$/i.test(catalogItemId) || !periodRange || !Number.isInteger(totalPeriods) || totalPeriods < periodRange[0] || totalPeriods > periodRange[1]) {
-        return fail('Choose an item, a schedule, a valid number of payments, and provide payment details.', 400)
+        return failUpload('Choose an item, a schedule, a valid number of payments, and provide payment details.', 400)
       }
       if (!senderName || senderName.length < 2 || !paymentReference || paymentReference.length < 2) {
-        return fail('Choose an item, a supported schedule, and provide payment details.', 400)
+        return failUpload('Choose an item, a supported schedule, and provide payment details.', 400)
       }
       if (deliveryName.length < 2 || deliveryName.length > 150 || deliveryPhone.length < 7 || deliveryPhone.length > 30 || deliveryAddress.length < 5 || deliveryAddress.length > 500) {
-        return fail('Provide a recipient name, valid phone number, and delivery address.', 400)
+        return failUpload('Provide a recipient name, valid phone number, and delivery address.', 400)
       }
       const { data: item } = await db.from('catalog_items').select('*').eq('id', catalogItemId).maybeSingle()
-      if (!item || !item.in_stock) return fail('This item is unavailable.', 404)
+      if (!item || !item.in_stock) return failUpload('This item is unavailable.', 404)
       const totalPriceNgn = Math.ceil(item.price_ngn * 1.05)
       if (frequency === 'WEEKLY' && totalPeriods === 52 && totalPriceNgn < 52) {
-        return fail('The 52-week plan total must be at least ₦52 so every weekly payment is at least ₦1.', 400)
+        return failUpload('The 52-week plan total must be at least ₦52 so every weekly payment is at least ₦1.', 400)
       }
+      const { data: duplicateRef } = await db
+        .from('plan_requests')
+        .select('id')
+        .eq('payment_reference', paymentReference)
+        .maybeSingle()
+      if (duplicateRef) return failUpload('A receipt with this payment reference has already been submitted.', 409)
       const request = {
         id: uuid(),
         user_id: claims.userId,
@@ -1382,6 +2186,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const { error: requestError } = await db.from('plan_requests').insert(request)
       if (requestError) throw requestError
+      await rateLimitReset(db, uploadRateKey)
       const mapped = {
         ...mapPlanRequest(request),
         item: mapCatalogItem(item),
@@ -1507,11 +2312,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // so resubmitting after a rejection is impossible and double-taps are harmless.
     if (path === '/item-claims' && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
-      const body = await req.json() as { planId?: string }
-      const planId = typeof body.planId === 'string' ? body.planId : ''
-      if (!/^[0-9a-f-]{36}$/i.test(planId)) {
+      const parsedClaim = planClaimSchema.safeParse(await readJson(req))
+      if (!parsedClaim.success) {
         return fail('This installment plan could not be found.', 404)
       }
+      const planId = parsedClaim.data.planId
       const { data: plan } = await db
         .from('installment_plans')
         .select('id, user_id, catalog_item_id, status')
@@ -1579,10 +2384,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
           return fail('Your ₦2,000 monthly service charge is due. Submit payment for Admin approval to restore access.', 403, 'MONTHLY_PAYMENT_REQUIRED')
         }
       }
-      const body = await req.json() as { type?: string; amountNgn?: number; catalogItemId?: string | null }
-      if (!['ITEM', 'CASH', 'SPECIAL_ACCOUNT'].includes(body.type ?? '') || typeof body.amountNgn !== 'number' || !Number.isInteger(body.amountNgn) || body.amountNgn <= 0 || body.amountNgn > 100_000_000) {
+      const parsedWithdrawal = withdrawalSchema.safeParse(await readJson(req))
+      if (!parsedWithdrawal.success) {
         return fail('Choose a withdrawal type and enter a valid amount.', 400)
       }
+      const body = parsedWithdrawal.data
       if (body.type === 'CASH' && claims.role !== 'AGENT') {
         return fail('Cash withdrawals from commission are only available to agent and marketer accounts.', 403)
       }
@@ -1639,12 +2445,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (!selectedItem) return fail('That item is no longer available. Choose another item.', 409)
         catalogItem = selectedItem
       }
+      // Prices always come from the database, never from the request body.
+      const requestAmountNgn = body.type === 'ITEM' && catalogItem
+        ? Number(catalogItem.price_ngn)
+        : body.amountNgn
       const request = {
         id: uuid(),
         user_id: claims.userId,
-        type: body.type!,
+        type: body.type,
         catalog_item_id: body.type === 'ITEM' ? body.catalogItemId : null,
-        amount_ngn: body.amountNgn,
+        amount_ngn: requestAmountNgn,
         status: 'PENDING',
         reviewed_by_admin_id: null,
         reviewed_at: null,
@@ -1670,6 +2480,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/installments\/[\da-f-]{36}\/remittances$/.test(path) && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
+      const remitRateKey = rateLimitKey('upload', req, undefined, claims.userId)
+      const remitLimit = await rateLimitCheck(db, remitRateKey)
+      if (remitLimit.blocked) return rateLimited(remitLimit)
+      const failRemit = async (message: string, status: number, code?: string): Promise<Response> => {
+        await rateLimitFailure(db, remitRateKey)
+        return fail(message, status, code)
+      }
       if (claims.role !== 'ADMIN') {
         const { data: user } = await db
           .from('users')
@@ -1678,28 +2495,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .maybeSingle()
         if (!user) return fail('Authentication required.', 401)
         if (user.activation_status !== 'APPROVED') {
-          return fail('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
+          return failRemit('Account activation is required to use this feature.', 403, 'ACTIVATION_REQUIRED')
         }
         if (user.monthly_charge_due_at && user.monthly_charge_due_at <= nowIso()) {
-          return fail('Your ₦2,000 monthly service charge is due. Submit payment for Admin approval to restore access.', 403, 'MONTHLY_PAYMENT_REQUIRED')
+          return failRemit('Your ₦2,000 monthly service charge is due. Submit payment for Admin approval to restore access.', 403, 'MONTHLY_PAYMENT_REQUIRED')
         }
       }
       const planId = path.split('/')[2]
-      const form = await req.formData()
+      const form = await readFormData(req)
+      assertFormFields(form, ['receipt', 'amountNgn', 'tokenRequested'])
       const file = form.get('receipt')
       const amountNgn = Number(form.get('amountNgn') ?? 0)
       const tokenRequested = String(form.get('tokenRequested') ?? '') === 'true'
       if (!(file instanceof File) || file.size === 0 || !Number.isInteger(amountNgn) || amountNgn <= 0) {
-        return fail('Enter a valid remittance amount and attach a receipt image.', 400)
+        return failRemit('Enter a valid remittance amount and attach a receipt image.', 400)
       }
-      if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
-      const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' }[file.type]
-      if (!extension) return fail('Receipt must be a JPEG, PNG, WebP image, or PDF.', 400)
+      if (file.size > MAX_RECEIPT_BYTES) return failRemit('Uploaded images must be 5 MB or smaller.', 400)
+      const remitBytes = new Uint8Array(await file.arrayBuffer())
+      const remitType = detectFileType(remitBytes)
+      const allowedReceiptMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+      if (!remitType || !allowedReceiptMimes.includes(remitType.mime) || file.type !== remitType.mime) {
+        return failRemit('Receipt must be a JPEG, PNG, WebP image, or PDF.', 400)
+      }
       const { data: plan } = await db.from('installment_plans').select('*').eq('id', planId).maybeSingle()
       if (!plan || (claims.role !== 'ADMIN' && plan.user_id !== claims.userId)) {
-        return fail('Installment plan not found.', 404)
+        return failRemit('Installment plan not found.', 404)
       }
-      if (plan.status !== 'ACTIVE') return fail('This installment plan is already complete.', 409)
+      if (plan.status !== 'ACTIVE') return failRemit('This installment plan is already complete.', 409)
       const { data: pendingRow } = await db
         .from('installment_remittances')
         .select('amount_ngn')
@@ -1709,32 +2531,50 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const remaining = plan.total_price_ngn - plan.amount_remitted_ngn - pendingTotal
       const unit = Number(plan.amount_per_period_ngn)
       if (remaining <= 0 || amountNgn <= 0 || amountNgn > remaining) {
-        return fail(`The next remittance amount is ₦${Math.max(0, remaining).toLocaleString('en-NG')}.`, 400)
+        return failRemit(`The next remittance amount is ₦${Math.max(0, remaining).toLocaleString('en-NG')}.`, 400)
       }
       if (isFiftyTwoWeekPlan(plan.frequency, plan.total_periods)) {
         const pendingPeriods = pendingTotal > 0
           ? countFiftyTwoWeekPayments(plan.total_price_ngn, plan.periods_paid, pendingTotal)
           : 0
         if (pendingPeriods === null) {
-          return fail('Pending payments do not match this plan’s weekly schedule.', 409)
+          return failRemit('Pending payments do not match this plan’s weekly schedule.', 409)
         }
         const nextPaymentIndex = plan.periods_paid + pendingPeriods
         if (countFiftyTwoWeekPayments(plan.total_price_ngn, nextPaymentIndex, amountNgn) === null) {
           const nextAmount = fiftyTwoWeekPaymentAmount(plan.total_price_ngn, nextPaymentIndex)
-          return fail(`Submit the next scheduled payment of ₦${nextAmount.toLocaleString('en-NG')}.`, 400)
+          return failRemit(`Submit the next scheduled payment of ₦${nextAmount.toLocaleString('en-NG')}.`, 400)
         }
       } else {
         // Pay-ahead: accept 1..N consecutive installment units (capped at the remaining balance).
         const maxUnits = Math.min(Math.floor(remaining / unit), plan.total_periods - plan.periods_paid)
         if (!(amountNgn % unit === 0) || amountNgn / unit > maxUnits) {
-          return fail(`Pay in whole installment units of ₦${unit.toLocaleString('en-NG')} (1–${maxUnits} payments, ₦${(maxUnits * unit).toLocaleString('en-NG')} max).`, 400)
+          return failRemit(`Pay in whole installment units of ₦${unit.toLocaleString('en-NG')} (1–${maxUnits} payments, ₦${(maxUnits * unit).toLocaleString('en-NG')} max).`, 400)
         }
       }
-      const filename = `${uuid()}${extension}`
+      const filename = `${uuid()}${remitType.ext}`
+      const storagePath = `receipts/${filename}`
       const { error: uploadError } = await db.storage
         .from('uploads')
-        .upload(`receipts/${filename}`, await file.arrayBuffer(), { contentType: file.type, upsert: false })
+        .upload(storagePath, remitBytes, { contentType: remitType.mime, upsert: false })
       if (uploadError) throw uploadError
+      try {
+        await recordMediaAsset(db, {
+          publicId: storagePath,
+          provider: 'supabase',
+          resourceType: 'upload',
+          format: remitType.ext.replace('.', ''),
+          bytes: remitBytes.byteLength,
+          ownerId: claims.userId,
+          kind: 'receipt',
+          storedPath: storagePath,
+          url: `/api/uploads/${filename}`,
+          originalName: sanitizeDisplayName(file.name),
+        })
+      } catch (assetError) {
+        try { await db.storage.from('uploads').remove([storagePath]) } catch { /* best effort */ }
+        throw assetError
+      }
       const remittance = {
         id: uuid(),
         installment_plan_id: plan.id,
@@ -1746,6 +2586,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const { error: remittanceError } = await db.from('installment_remittances').insert(remittance)
       if (remittanceError) throw remittanceError
+      await rateLimitReset(db, remitRateKey)
       return json({ remittance: mapRemittance(remittance) }, 201)
     }
 
@@ -1801,8 +2642,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/admin\/activations\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { decision?: string }
-      if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject.', 400)
+      const parsedDecision = decisionSchema.safeParse(await readJson(req))
+      if (!parsedDecision.success) return fail('Choose approve or reject.', 400)
+      const body = { decision: parsedDecision.data.decision as 'APPROVED' | 'REJECTED' }
       const id = path.split('/').pop()!
       const firstMonthlyDueAt = new Date()
       firstMonthlyDueAt.setMonth(firstMonthlyDueAt.getMonth() + 1)
@@ -1855,8 +2697,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/admin\/monthly-payments\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { decision?: string }
-      if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this monthly payment.', 400)
+      const parsedDecision = decisionSchema.safeParse(await readJson(req))
+      if (!parsedDecision.success) return fail('Choose approve or reject for this monthly payment.', 400)
+      const body = { decision: parsedDecision.data.decision as 'APPROVED' | 'REJECTED' }
       const id = path.split('/').pop()!
       let nextDueAt: string | null = null
       if (body.decision === 'APPROVED') {
@@ -1930,8 +2773,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/admin\/withdrawals\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { decision?: string }
-      if (!['RELEASED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose release or reject for this withdrawal request.', 400)
+      const parsedDecision = releaseDecisionSchema.safeParse(await readJson(req))
+      if (!parsedDecision.success) return fail('Choose release or reject for this withdrawal request.', 400)
+      const body = { decision: parsedDecision.data.decision as 'RELEASED' | 'REJECTED' }
       const id = path.split('/').pop()!
       // Idempotent claim: flip PENDING to the decision first; only the admin whose
       // update matches wins, so a double-submit can never release money twice.
@@ -2012,8 +2856,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/admin\/item-claims\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { status?: string }
-      if (!['CLAIMED', 'REJECTED'].includes(body.status ?? '')) return fail('Choose mark collected or reject for this claim.', 400)
+      const parsedClaimStatus = claimStatusSchema.safeParse(await readJson(req))
+      if (!parsedClaimStatus.success) return fail('Choose mark collected or reject for this claim.', 400)
+      const body = { status: parsedClaimStatus.data.status as 'CLAIMED' | 'REJECTED' }
       const id = path.split('/').pop()!
       const { data: claim, error: claimError } = await db
         .from('item_claims')
@@ -2031,11 +2876,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (path === '/agent/commission-payout' && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
       if (claims.role !== 'AGENT' && claims.role !== 'ADMIN') return fail('Only marketers can request a commission payout.', 403)
-      const body = await req.json() as { amountNgn?: number }
-      const amountNgn = Number(body.amountNgn ?? 0)
-      if (!Number.isInteger(amountNgn) || amountNgn <= 0 || amountNgn > 100_000_000) {
+      const parsedPayout = payoutSchema.safeParse(await readJson(req))
+      if (!parsedPayout.success) {
         return fail('Enter a valid payout amount.', 400)
       }
+      const amountNgn = parsedPayout.data.amountNgn
       const { data: agent } = await db
         .from('users')
         .select('commission_balance_ngn, activation_status, monthly_charge_due_at')
@@ -2103,8 +2948,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/admin\/token-purchases\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { decision?: string }
-      if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this token payment.', 400)
+      const parsedDecision = decisionSchema.safeParse(await readJson(req))
+      if (!parsedDecision.success) return fail('Choose approve or reject for this token payment.', 400)
+      const body = { decision: parsedDecision.data.decision as 'APPROVED' | 'REJECTED' }
       const id = path.split('/').pop()!
       // Idempotent claim: only the admin whose update flips PENDING credits the tokens.
       const { data: payment, error: claimError } = await db
@@ -2163,8 +3009,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/admin\/plan-requests\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { decision?: string }
-      if (!['APPROVED', 'REJECTED'].includes(body.decision ?? '')) return fail('Choose approve or reject for this plan request.', 400)
+      const parsedDecision = decisionSchema.safeParse(await readJson(req))
+      if (!parsedDecision.success) return fail('Choose approve or reject for this plan request.', 400)
+      const body = { decision: parsedDecision.data.decision as 'APPROVED' | 'REJECTED' }
       const id = path.split('/').pop()!
       const { data: request } = await db.from('plan_requests').select('*').eq('id', id).maybeSingle()
       if (!request || request.status !== 'PENDING') return fail('Pending plan request not found.', 404)
@@ -2284,8 +3131,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/admin/special-account-pins' && req.method === 'POST') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { userId?: string }
-      if (!body.userId) return fail('Select a user account for this PIN.', 400)
+      const parsedPinCreate = pinCreateSchema.safeParse(await readJson(req))
+      if (!parsedPinCreate.success) return fail('Select a user account for this PIN.', 400)
+      const body = { userId: parsedPinCreate.data.userId }
       const { data: member } = await db
         .from('users')
         .select('id, role')
@@ -2332,8 +3180,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/admin\/special-account-pins\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { action?: string; userId?: string }
-      if (!['ASSIGN', 'REVOKE'].includes(body.action ?? '')) return fail('Choose a user to assign the PIN or revoke it.', 400)
+      const parsedPinAssign = pinAssignSchema.safeParse(await readJson(req))
+      if (!parsedPinAssign.success) return fail('Choose a user to assign the PIN or revoke it.', 400)
+      const body = parsedPinAssign.data
       const id = path.split('/').pop()!
       const { data: existingPin } = await db
         .from('special_account_pins')
@@ -2382,11 +3231,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/admin/special-account/deduct' && req.method === 'POST') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { userId?: string; amountNgn?: number; reason?: string }
-      const reason = (body.reason ?? '').trim()
-      if (!body.userId || !Number.isInteger(body.amountNgn) || (body.amountNgn as number) <= 0 || (body.amountNgn as number) > 100_000_000) {
+      const parsedDeduct = specialDeductSchema.safeParse(await readJson(req))
+      if (!parsedDeduct.success) {
         return fail('Choose a member and enter a deduction amount in whole naira.', 400)
       }
+      const body = parsedDeduct.data
+      const reason = (body.reason ?? '').trim()
       if (reason.length > 200) return fail('Keep the reason under 200 characters.', 400)
       const { data: member } = await db
         .from('users')
@@ -2449,20 +3299,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (/^\/admin\/users\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { tokenBalance?: number; role?: string; activationStatus?: string }
+      const parsedUserPatch = adminUserPatchSchema.safeParse(await readJson(req))
+      if (!parsedUserPatch.success) {
+        return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
+      }
+      const body = parsedUserPatch.data
       const updates: Record<string, unknown> = {}
-      if (body.tokenBalance !== undefined) {
-        if (!Number.isInteger(body.tokenBalance) || body.tokenBalance < 0) return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
-        updates.token_balance = body.tokenBalance
-      }
-      if (body.role !== undefined) {
-        if (!['USER', 'CUSTOMER', 'AGENT', 'ADMIN'].includes(body.role)) return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
-        updates.role = body.role
-      }
-      if (body.activationStatus !== undefined) {
-        if (!['UNPAID', 'PENDING_APPROVAL', 'APPROVED'].includes(body.activationStatus)) return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
-        updates.activation_status = body.activationStatus
-      }
+      if (body.tokenBalance !== undefined) updates.token_balance = body.tokenBalance
+      if (body.role !== undefined) updates.role = body.role
+      if (body.activationStatus !== undefined) updates.activation_status = body.activationStatus
       if (Object.keys(updates).length === 0) return fail('Provide a valid role, activation status, or non-negative token balance.', 400)
       const userId = path.split('/').pop()!
       if (userId === claims.userId && updates.role && updates.role !== 'ADMIN') {
@@ -2694,10 +3539,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/admin/settings/christmas-marquee' && req.method === 'PUT') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { enabled?: unknown; message?: unknown }
-      if (typeof body.enabled !== 'boolean' || typeof body.message !== 'string') {
+      const parsedMarquee = marqueeSchema.safeParse(await readJson(req))
+      if (!parsedMarquee.success) {
         return fail('Provide a banner message and enabled status.', 400)
       }
+      const body = parsedMarquee.data
       const content = JSON.stringify({ enabled: body.enabled, message: body.message })
       const { error } = await db
         .from('app_settings')
@@ -2708,9 +3554,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/admin/settings/terms' && req.method === 'PUT') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { content?: string }
-      const content = (body.content ?? '').trim()
-      if (content.length < 10 || content.length > 20000) return fail('Terms and conditions must contain at least 10 characters.', 400)
+      const parsedTerms = termsSchema.safeParse(await readJson(req))
+      if (!parsedTerms.success) return fail('Terms and conditions must contain at least 10 characters.', 400)
+      const content = parsedTerms.data.content.trim()
       const { error } = await db
         .from('app_settings')
         .upsert({ key: 'TERMS_AND_CONDITIONS', content, updated_at: nowIso(), updated_by_admin_id: claims.userId }, { onConflict: 'key' })
@@ -2720,13 +3566,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/admin/settings/bank' && req.method === 'PUT') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { bankName?: string; accountName?: string; accountNumber?: string }
-      const bankName = (body.bankName ?? '').trim()
-      const accountName = (body.accountName ?? '').trim()
-      const accountNumber = (body.accountNumber ?? '').trim()
-      if (bankName.length < 2 || accountName.length < 2 || !/^\d{10}$/.test(accountNumber)) {
+      const parsedBank = bankSchema.safeParse(await readJson(req))
+      if (!parsedBank.success) {
         return fail('Provide a bank name, account name, and valid 10-digit account number.', 400)
       }
+      const bankName = parsedBank.data.bankName
+      const accountName = parsedBank.data.accountName
+      const accountNumber = parsedBank.data.accountNumber
       const content = JSON.stringify({ bankName, accountName, accountNumber })
       const { error } = await db
         .from('app_settings')
@@ -2738,7 +3584,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // ---------- catalog admin ----------
     if (path === '/admin/catalog' && req.method === 'POST') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const form = await req.formData()
+      const form = await readFormData(req, MAX_IMAGE_BYTES + 64 * 1024)
+      assertFormFields(form, ['category', 'brand', 'model', 'inchesOrSize', 'color', 'description', 'sizeOptions', 'imageUrl', 'condition', 'priceNgn', 'specs', 'inStock', 'image'])
       const getValue = (key: string) => String(form.get(key) ?? '').trim()
       const category = getValue('category')
       const brand = normalizeBrand(getValue('brand'))
@@ -2752,22 +3599,49 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const priceNgn = Number(form.get('priceNgn') ?? 0)
       const specs = getValue('specs')
       const inStock = form.get('inStock') === null ? true : String(form.get('inStock')) === 'true'
-      if (category.length < 2 || brand.length < 1 || model.length < 1 || inchesOrSize.length < 1 || !Number.isInteger(priceNgn) || priceNgn <= 0 || specs.length < 1) {
+      if (
+        category.length < 2 || category.length > 80 ||
+        brand.length < 1 || brand.length > 80 ||
+        model.length < 1 || model.length > 120 ||
+        inchesOrSize.length < 1 || inchesOrSize.length > 40 ||
+        color.length > 40 || description.length > 1000 || sizeOptions.length > 300 ||
+        condition.length > 40 ||
+        !Number.isInteger(priceNgn) || priceNgn <= 0 || priceNgn > 1_000_000_000 ||
+        specs.length < 1 || specs.length > 1000
+      ) {
         return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
       }
       let imageUrl: string | null = submittedImageUrl || null
-      if (imageUrl && !isCatalogImageUrl(imageUrl)) return fail('Provide a valid product image URL.', 400)
+      if (imageUrl && !(await isAllowedCatalogImageUrl(db, imageUrl))) {
+        return fail('Provide a valid product image URL.', 400, 'INVALID_MEDIA_URL')
+      }
       const file = form.get('image')
       if (file instanceof File && file.size > 0) {
-        if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
-        const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.type]
-        if (!extension) return fail('Catalog image must be a JPEG, PNG, or WebP image.', 400)
-        const filename = `${uuid()}${extension}`
-        const { error: uploadError } = await db.storage
-          .from('uploads')
-          .upload(`catalog/${filename}`, await file.arrayBuffer(), { contentType: file.type, upsert: false })
-        if (uploadError) throw uploadError
-        imageUrl = `/api/catalog/images/${filename}`
+        if (file.size > MAX_IMAGE_BYTES) return fail('Uploaded images must be 5 MB or smaller.', 400)
+        const imageBytes = new Uint8Array(await file.arrayBuffer())
+        const detected = detectFileType(imageBytes)
+        if (!detected || !['image/jpeg', 'image/png', 'image/webp'].includes(detected.mime) || file.type !== detected.mime) {
+          return fail('Catalog image must be a valid JPEG, PNG, or WebP image.', 400)
+        }
+        const uploaded = await uploadToCloudinary(imageBytes, detected, claims.userId, 'catalog')
+        try {
+          await recordMediaAsset(db, {
+            publicId: uploaded.publicId,
+            provider: 'cloudinary',
+            resourceType: uploaded.resourceType,
+            format: uploaded.format,
+            bytes: uploaded.bytes,
+            ownerId: claims.userId,
+            kind: 'catalog',
+            storedPath: null,
+            url: uploaded.url,
+            originalName: sanitizeDisplayName(file.name),
+          })
+        } catch (assetError) {
+          try { await deleteCloudinaryAsset(uploaded.publicId) } catch { /* best effort */ }
+          throw assetError
+        }
+        imageUrl = uploaded.url
       }
       const item = {
         id: uuid(),
@@ -2793,37 +3667,67 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (/^\/admin\/catalog\/[\da-f-]{36}$/.test(path) && req.method === 'PATCH') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
       const id = path.split('/').pop()!
-      const form = await req.formData()
+      const form = await readFormData(req, MAX_IMAGE_BYTES + 64 * 1024)
+      assertFormFields(form, ['category', 'brand', 'model', 'inchesOrSize', 'color', 'description', 'sizeOptions', 'imageUrl', 'condition', 'priceNgn', 'specs', 'inStock', 'image'])
+      const { data: currentItem } = await db.from('catalog_items').select('image_url').eq('id', id).maybeSingle()
+      if (!currentItem) return fail('Catalog item not found.', 404)
       const updates: Record<string, unknown> = {}
+      const fieldBounds: Record<string, [number, number]> = {
+        category: [2, 80], brand: [1, 80], model: [1, 120], inchesOrSize: [1, 40],
+        condition: [0, 40], specs: [1, 1000], color: [0, 40], description: [0, 1000], sizeOptions: [0, 300],
+      }
       const textFields = ['category', 'brand', 'model', 'inchesOrSize', 'condition', 'specs', 'color', 'description', 'sizeOptions'] as const
       for (const field of textFields) {
         const value = form.get(field)
         if (value === null) continue
+        const trimmed = field === 'brand' ? normalizeBrand(String(value).trim()) : String(value).trim()
+        const [min, max] = fieldBounds[field]
+        if (trimmed.length < min || trimmed.length > max) {
+          return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
+        }
         const columnName = field === 'inchesOrSize' ? 'inches_or_size' : field === 'sizeOptions' ? 'size_options' : field
-        updates[columnName] = field === 'brand' ? normalizeBrand(String(value).trim()) : String(value).trim()
+        updates[columnName] = trimmed
       }
       if (form.get('priceNgn') !== null) {
         const price = Number(form.get('priceNgn'))
-        if (!Number.isInteger(price) || price <= 0) return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
+        if (!Number.isInteger(price) || price <= 0 || price > 1_000_000_000) return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
         updates.price_ngn = price
       }
       if (form.get('inStock') !== null) updates.in_stock = String(form.get('inStock')) === 'true'
       if (form.get('imageUrl') !== null) {
         const imageUrl = String(form.get('imageUrl')).trim()
-        if (imageUrl && !isCatalogImageUrl(imageUrl)) return fail('Provide a valid product image URL.', 400)
+        if (imageUrl && !(await isAllowedCatalogImageUrl(db, imageUrl, currentItem.image_url))) {
+          return fail('Provide a valid product image URL.', 400, 'INVALID_MEDIA_URL')
+        }
         updates.image_url = imageUrl || null
       }
       const file = form.get('image')
       if (file instanceof File && file.size > 0) {
-        const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.type]
-        if (!extension) return fail('Catalog image must be a JPEG, PNG, or WebP image.', 400)
-        if (file.size > 5 * 1024 * 1024) return fail('Uploaded images must be 5 MB or smaller.', 400)
-        const filename = `${uuid()}${extension}`
-        const { error: uploadError } = await db.storage
-          .from('uploads')
-          .upload(`catalog/${filename}`, await file.arrayBuffer(), { contentType: file.type, upsert: false })
-        if (uploadError) throw uploadError
-        updates.image_url = `/api/catalog/images/${filename}`
+        if (file.size > MAX_IMAGE_BYTES) return fail('Uploaded images must be 5 MB or smaller.', 400)
+        const imageBytes = new Uint8Array(await file.arrayBuffer())
+        const detected = detectFileType(imageBytes)
+        if (!detected || !['image/jpeg', 'image/png', 'image/webp'].includes(detected.mime) || file.type !== detected.mime) {
+          return fail('Catalog image must be a valid JPEG, PNG, or WebP image.', 400)
+        }
+        const uploaded = await uploadToCloudinary(imageBytes, detected, claims.userId, 'catalog')
+        try {
+          await recordMediaAsset(db, {
+            publicId: uploaded.publicId,
+            provider: 'cloudinary',
+            resourceType: uploaded.resourceType,
+            format: uploaded.format,
+            bytes: uploaded.bytes,
+            ownerId: claims.userId,
+            kind: 'catalog',
+            storedPath: null,
+            url: uploaded.url,
+            originalName: sanitizeDisplayName(file.name),
+          })
+        } catch (assetError) {
+          try { await deleteCloudinaryAsset(uploaded.publicId) } catch { /* best effort */ }
+          throw assetError
+        }
+        updates.image_url = uploaded.url
       }
       if (Object.keys(updates).length === 0) return fail('Provide valid catalog fields to update.', 400)
       const { data: item, error: updateError } = await db
@@ -2898,9 +3802,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/notifications/read' && req.method === 'POST') {
       if (!claims) return fail('Authentication required.', 401)
-      const body = await req.json() as { ids?: string[] }
-      const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string') : []
-      if (!ids.length) return fail('Provide the notification ids to mark as read.', 400)
+      const parsedIds = notificationsReadSchema.safeParse(await readJson(req))
+      if (!parsedIds.success) return fail('Provide the notification ids to mark as read.', 400)
+      const ids = parsedIds.data.ids
       const { data: broadcasts } = await db
         .from('notifications')
         .select('id, title, body, created_by_admin_id, created_at')
@@ -2951,12 +3855,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (path === '/admin/notifications' && req.method === 'POST') {
       if (!isAdmin) return fail('Administrator access is required.', 403)
-      const body = await req.json() as { title?: string; body?: string }
-      const title = (body.title ?? '').trim()
-      const message = (body.body ?? '').trim()
-      if (title.length < 3 || message.length < 3) {
+      const parsedNotification = notificationCreateSchema.safeParse(await readJson(req))
+      if (!parsedNotification.success) {
         return fail('Enter a title and a message of at least 3 characters.', 400)
       }
+      const title = parsedNotification.data.title
+      const message = parsedNotification.data.body
       const { data: sent, error: insertError } = await db
         .from('notifications')
         .insert({
@@ -2973,14 +3877,71 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ notification: { id: sent.id, title: sent.title, body: sent.body, createdAt: sent.created_at } }, 201)
     }
 
-    console.warn(`Unmatched API route: ${req.method} ${path}`)
-    return json({
-      error: 'Not found.',
-      method: req.method,
-      pathname: path,
-    }, 404)
+    // ---------- payment webhook receiver (HMAC + timestamp + idempotency) ----------
+    if (path === '/webhooks/payments' && req.method === 'POST') {
+      const webhookSecret = (Deno.env.get('PAYMENT_WEBHOOK_SECRET') ?? '').trim()
+      if (!webhookSecret) return fail('Webhook processing is not configured.', 503)
+      const rawBody = await readWebhookRawBody(req)
+      const timestampHeader = (req.headers.get('x-webhook-timestamp') ?? '').trim()
+      const signatureHeader = (req.headers.get('x-webhook-signature') ?? '').trim().toLowerCase().replace(/^sha256=/, '')
+      const timestamp = Number(timestampHeader)
+      const nowSeconds = Math.floor(Date.now() / 1000)
+      if (!timestampHeader || !Number.isFinite(timestamp) || Math.abs(nowSeconds - timestamp) > 300) {
+        return fail('Invalid webhook timestamp.', 401, 'INVALID_SIGNATURE')
+      }
+      const bodyText = new TextDecoder().decode(rawBody)
+      const hmacKey = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(webhookSecret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+      )
+      const signatureBuffer = await crypto.subtle.sign(
+        'HMAC',
+        hmacKey,
+        new TextEncoder().encode(`${timestampHeader}.${bodyText}`),
+      )
+      const expectedSignature = Array.from(new Uint8Array(signatureBuffer))
+        .map((byte) => byte.toString(16).padStart(2, '0'))
+        .join('')
+      if (!timingSafeEqual(signatureHeader, expectedSignature)) {
+        return fail('Invalid webhook signature.', 401, 'INVALID_SIGNATURE')
+      }
+      let webhookPayload: unknown
+      try {
+        webhookPayload = JSON.parse(bodyText)
+      } catch {
+        return fail('Invalid webhook payload.', 400, 'INVALID_JSON')
+      }
+      const parsedWebhook = webhookSchema.safeParse(webhookPayload)
+      if (!parsedWebhook.success) return fail('Invalid webhook payload.', 400)
+      const payloadHash = await sha256Hex(rawBody)
+      const { error: webhookInsertError } = await db.from('webhook_events').insert({
+        provider: 'payments',
+        event_id: parsedWebhook.data.eventId,
+        payload_hash: payloadHash,
+        received_at: nowIso(),
+      })
+      if (webhookInsertError) {
+        if (webhookInsertError.code === '23505') {
+          return json({ received: true, duplicate: true, eventId: parsedWebhook.data.eventId }, 200)
+        }
+        throw webhookInsertError
+      }
+      return json({ received: true, eventId: parsedWebhook.data.eventId }, 202)
+    }
+
+    return fail('Not found.', 404)
   } catch (error) {
-    console.error(error)
-    return fail('An unexpected server error occurred. Please try again.', 500)
+    if (error instanceof HttpError) {
+      return json({ error: error.message, code: error.code ?? 'BAD_REQUEST' }, error.status)
+    }
+    logIssue(requestId, `${req.method} ${path}`, error)
+    return json({
+      error: 'An unexpected server error occurred. Please try again.',
+      code: 'INTERNAL_ERROR',
+      correlationId: requestId,
+    }, 500)
   }
 })

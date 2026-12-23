@@ -3618,7 +3618,7 @@ function ProfilePanel({
     setAvatarBusy(true)
     setAvatarError('')
     try {
-      const avatarUrl = await uploadCloudinaryImage(file)
+      const avatarUrl = await uploadCloudinaryImage(file, token, 'avatar')
       const result = await api<{ customerProfile: CustomerProfile; user: User }>('/auth/profile', token, {
         method: 'PATCH',
         body: JSON.stringify({ avatarUrl }),

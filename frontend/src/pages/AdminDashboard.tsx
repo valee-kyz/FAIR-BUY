@@ -722,7 +722,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     const preview = URL.createObjectURL(file)
     setCatalogImagePreview(preview)
     try {
-      const imageUrl = await uploadCloudinaryImage(file)
+      const imageUrl = await uploadCloudinaryImage(file, token, 'catalog')
       setCatalogDraft((current) => ({ ...current, imageUrl }))
       setCatalogImagePreview(imageUrl)
     } catch (issue) {

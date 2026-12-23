@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,7 +12,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { api } from '../lib/api'
+import { api, ApiError } from '../lib/api'
 import type { User } from '../lib/types'
 import { InstallAppButton } from '../components/InstallAppButton'
 import PasswordInput from '../components/PasswordInput'
@@ -101,11 +101,30 @@ export default function AuthPage({
   const [termsAccepted, setTermsAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null)
   const [forgotOpen, setForgotOpen] = useState(false)
   const [forgotEmail, setForgotEmail] = useState('')
   const [forgotBusy, setForgotBusy] = useState(false)
   const [forgotMessage, setForgotMessage] = useState('')
   const [forgotError, setForgotError] = useState('')
+
+  useEffect(() => {
+    if (!rateLimitUntil) return
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((rateLimitUntil - Date.now()) / 1000))
+      if (remaining <= 0) {
+        setRateLimitUntil(null)
+        setError('')
+        return
+      }
+      const minutes = Math.floor(remaining / 60)
+      const seconds = remaining % 60
+      setError(`Too many attempts. Please wait ${minutes > 0 ? `${minutes}m ` : ''}${seconds}s before trying again.`)
+    }
+    tick()
+    const timer = globalThis.setInterval(tick, 1000)
+    return () => globalThis.clearInterval(timer)
+  }, [rateLimitUntil])
 
   const isRegister = mode === 'register'
   const title =
@@ -176,7 +195,14 @@ export default function AuthPage({
     } catch (issue) {
       setPendingAuth(null)
       setTermsAccepted(false)
-      setError(issue instanceof Error ? issue.message : 'Sign in could not be completed.')
+      if (issue instanceof ApiError && issue.code === 'RATE_LIMITED') {
+        const seconds = issue.retryAfterSeconds && issue.retryAfterSeconds > 0
+          ? issue.retryAfterSeconds
+          : Math.max(1, Math.ceil((new Date(issue.lockedUntil ?? 0).getTime() - Date.now()) / 1000) || 60)
+        setRateLimitUntil(Date.now() + seconds * 1000)
+      } else {
+        setError(issue instanceof Error ? issue.message : 'Sign in could not be completed.')
+      }
     } finally {
       setBusy(false)
     }
@@ -184,6 +210,7 @@ export default function AuthPage({
 
   async function beginAuthentication(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (rateLimitUntil && rateLimitUntil > Date.now()) return
     setError('')
     if (
       isRegister &&
@@ -435,7 +462,7 @@ export default function AuthPage({
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || Boolean(rateLimitUntil && rateLimitUntil > Date.now())}
               onMouseMove={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect()
                 event.currentTarget.style.setProperty('--spot-x', `${event.clientX - rect.left}px`)

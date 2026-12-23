@@ -1,16 +1,12 @@
-interface CloudinaryUploadResponse {
-  secure_url?: unknown
-  error?: {
-    message?: unknown
-  }
-}
+import { api } from './api'
 
-export async function uploadCloudinaryImage(file: File): Promise<string> {
-  const cloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME ?? '').trim()
-  const uploadPreset = String(import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET ?? '').trim()
-
-  if (!cloudName || !uploadPreset) {
-    throw new Error('Cloudinary image uploads are not configured. Set the cloud name and upload preset.')
+export async function uploadCloudinaryImage(
+  file: File,
+  token?: string,
+  kind: 'catalog' | 'avatar' = 'catalog',
+): Promise<string> {
+  if (!token) {
+    throw new Error('Sign in again before uploading an image.')
   }
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     throw new Error('Product image must be a JPEG, PNG, or WebP file.')
@@ -20,32 +16,17 @@ export async function uploadCloudinaryImage(file: File): Promise<string> {
   }
 
   const formData = new FormData()
-  formData.append('file', file)
-  formData.append('upload_preset', uploadPreset)
+  formData.append('image', file)
+  formData.append('kind', kind)
 
-  let response: Response
-  try {
-    response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
-      method: 'POST',
-      body: formData,
-    })
-  } catch {
-    throw new Error('Could not connect to Cloudinary. Check your connection and try again.')
+  // Uploads are validated, renamed and stored by the server so the browser
+  // never touches Cloudinary credentials or supplies its own image URL.
+  const result = await api<{ imageUrl?: string }>('/uploads/image', token, {
+    method: 'POST',
+    body: formData,
+  })
+  if (typeof result.imageUrl !== 'string' || !result.imageUrl.startsWith('https://')) {
+    throw new Error('The uploaded image URL was not returned by the server.')
   }
-
-  const payload: unknown = await response.json().catch(() => null)
-  const result = payload && typeof payload === 'object'
-    ? payload as CloudinaryUploadResponse
-    : null
-  if (!response.ok) {
-    const message = typeof result?.error?.message === 'string'
-      ? result.error.message
-      : `Cloudinary image upload failed (HTTP ${response.status}).`
-    throw new Error(message)
-  }
-  if (typeof result?.secure_url !== 'string' || !result.secure_url.startsWith('https://')) {
-    throw new Error('Cloudinary did not return a secure image URL.')
-  }
-
-  return result.secure_url
+  return result.imageUrl
 }
