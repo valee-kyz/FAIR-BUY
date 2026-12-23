@@ -250,6 +250,18 @@ function containsDangerousMarkup(bytes: Uint8Array): boolean {
   return markers.some((marker) => lower.includes(marker))
 }
 
+function trimTrailingImagePadding(bytes: Uint8Array): number {
+  // Some phone cameras leave NUL bytes or whitespace padding after the image
+  // end marker. Ignore only that padding; any other trailing data is rejected.
+  let end = bytes.length
+  while (end > 0) {
+    const byte = bytes[end - 1]
+    if (byte === 0x20 || byte === 0x09 || byte === 0x0a || byte === 0x0d || byte === 0x00) end -= 1
+    else break
+  }
+  return end
+}
+
 function pdfEndsWithEofMarker(bytes: Uint8Array): boolean {
   const marker = '%%EOF'
   let end = bytes.length
@@ -292,17 +304,19 @@ export function detectFileType(bytes: Uint8Array): DetectedFile | null {
 
   let detected: DetectedFile | null = null
   if (matchesSignature(bytes, [0xff, 0xd8, 0xff])) {
-    // Require a proper JPEG end marker (no trailing polyglot payload).
-    if (!matchesSignature(bytes, [0xff, 0xd9], bytes.length - 2)) return null
+    // Require a proper JPEG end marker before any padding (no trailing polyglot payload).
+    const jpegEnd = trimTrailingImagePadding(bytes)
+    if (!matchesSignature(bytes, [0xff, 0xd9], jpegEnd - 2)) return null
     detected = { mime: IMAGE_MIMES.jpeg, ext: EXTENSIONS['image/jpeg'] }
   } else if (matchesSignature(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
-    // PNG must end with the IEND chunk; trailing bytes indicate appended data.
+    // PNG must end with the IEND chunk; other trailing bytes indicate appended data.
     const iend = [0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]
-    if (!matchesSignature(bytes, iend, bytes.length - iend.length)) return null
+    const pngEnd = trimTrailingImagePadding(bytes)
+    if (!matchesSignature(bytes, iend, pngEnd - iend.length)) return null
     detected = { mime: IMAGE_MIMES.png, ext: EXTENSIONS['image/png'] }
   } else if (bytesAt(bytes, 0, 4) === 'RIFF' && bytesAt(bytes, 8, 4) === 'WEBP') {
     const riffSize = bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24)
-    if (riffSize + 8 !== bytes.length) return null
+    if (riffSize + 8 !== trimTrailingImagePadding(bytes)) return null
     detected = { mime: IMAGE_MIMES.webp, ext: EXTENSIONS['image/webp'] }
   } else if (bytesAt(bytes, 0, 5) === '%PDF-') {
     // Require the file to end at a %%EOF marker (trailing whitespace is fine,
@@ -1912,9 +1926,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const detected = detectFileType(bytes)
       const allowedImageMimes = ['image/jpeg', 'image/png', 'image/webp']
+      const imageLabel = kind === 'avatar' ? 'Profile picture' : 'Product image'
       if (!detected || !allowedImageMimes.includes(detected.mime) || file.type !== detected.mime) {
         await rateLimitFailure(db, imageUploadRateKey)
-        return fail('Product image must be a valid JPEG, PNG, or WebP file.', 400)
+        return fail(`${imageLabel} must be a valid JPEG, PNG, or WebP file.`, 400)
       }
       const uploaded = await uploadToCloudinary(bytes, detected, claims.userId, kind)
       try {
