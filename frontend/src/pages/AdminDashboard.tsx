@@ -206,6 +206,15 @@ const blankCatalog: CatalogDraft = {
   inStock: true,
 }
 
+function normalizeCatalogPriceInput(value: string): string {
+  const cleaned = value.trim().replace(/^(?:₦|NGN|N)\s*/i, '').replace(/[\s,]/g, '')
+  if (!cleaned) return ''
+  const parsed = Number(cleaned)
+  if (!Number.isFinite(parsed)) return ''
+  const rounded = Math.round(parsed)
+  return rounded > 0 ? String(rounded) : ''
+}
+
 function catalogText(value: unknown, fallback = '—'): string {
   if (typeof value === 'string') return value || fallback
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
@@ -740,18 +749,19 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
     setBusy(true)
     setError('')
     const body = new FormData()
-    body.set('category', catalogDraft.category)
-    body.set('brand', catalogDraft.brand)
-    body.set('model', catalogDraft.model)
-    body.set('inchesOrSize', catalogDraft.inchesOrSize)
-    body.set('condition', catalogDraft.condition)
-    body.set('priceNgn', catalogDraft.priceNgn)
-    body.set('specs', catalogDraft.specs)
-    body.set('color', catalogDraft.color)
-    body.set('description', catalogDraft.description)
-    body.set('sizeOptions', catalogDraft.sizeOptions)
+    body.set('category', catalogDraft.category.trim())
+    body.set('brand', catalogDraft.brand.trim())
+    body.set('model', catalogDraft.model.trim())
+    body.set('inchesOrSize', catalogDraft.inchesOrSize.trim())
+    body.set('condition', catalogDraft.condition.trim())
+    body.set('priceNgn', normalizeCatalogPriceInput(catalogDraft.priceNgn))
+    body.set('specs', catalogDraft.specs.trim())
+    body.set('color', catalogDraft.color.trim())
+    body.set('description', catalogDraft.description.trim())
+    body.set('sizeOptions', catalogDraft.sizeOptions.trim())
     body.set('inStock', String(catalogDraft.inStock))
-    if (catalogDraft.imageUrl) body.set('imageUrl', catalogDraft.imageUrl)
+    const imageUrl = catalogDraft.imageUrl?.trim()
+    if (imageUrl) body.set('imageUrl', imageUrl)
     try {
       const result = await api<{ item?: CatalogItem }>(
         editingItem ? `/admin/catalog/${editingItem}` : '/admin/catalog',
@@ -1549,7 +1559,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                       <span className="mt-1 block text-[10px] font-normal text-slate-400">Comma-separated options customers can pick from, e.g. TV inches or mattress sizes. Leave empty for a single-size product.</span>
                     </label>
                     <DraftField label="Condition" value={catalogDraft.condition} onChange={(value) => setCatalogDraft({ ...catalogDraft, condition: value })} placeholder="New / refurbished" />
-                    <DraftField label="Price (₦)" type="number" value={catalogDraft.priceNgn} onChange={(value) => setCatalogDraft({ ...catalogDraft, priceNgn: value })} placeholder="785000" />
+                    <DraftField label="Price (₦)" type="text" inputMode="decimal" value={catalogDraft.priceNgn} onChange={(value) => setCatalogDraft({ ...catalogDraft, priceNgn: value })} placeholder="785000" />
                     <label className="block text-xs font-semibold text-slate-600">
                       Product image
                       <input
@@ -2609,17 +2619,19 @@ function DraftField({
   onChange,
   placeholder,
   type = 'text',
+  inputMode,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
   placeholder?: string
   type?: string
+  inputMode?: 'text' | 'decimal' | 'numeric'
 }) {
   return (
     <label className="block text-xs font-semibold text-slate-600">
       {label}
-      <input required type={type} min={type === 'number' ? '1' : undefined} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="form-control mt-2" />
+      <input required type={type} inputMode={inputMode} min={type === 'number' ? '1' : undefined} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="form-control mt-2" />
     </label>
   )
 }

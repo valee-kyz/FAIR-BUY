@@ -523,6 +523,48 @@ function normalizeBrand(value: string): string {
     .join(' ')
 }
 
+const catalogTextFieldRules = {
+  category: { min: 2, max: 80, label: 'Category' },
+  brand: { min: 1, max: 80, label: 'Brand' },
+  model: { min: 1, max: 120, label: 'Model' },
+  inchesOrSize: { min: 1, max: 40, label: 'Size' },
+  condition: { min: 0, max: 40, label: 'Condition' },
+  specs: { min: 1, max: 1000, label: 'Specifications' },
+  color: { min: 0, max: 40, label: 'Color / variant' },
+  description: { min: 0, max: 2000, label: 'Description' },
+  sizeOptions: { min: 0, max: 300, label: 'Size options' },
+} as const
+
+type CatalogTextField = keyof typeof catalogTextFieldRules
+
+function catalogTextFieldError(field: CatalogTextField, value: string): string | null {
+  const { min, max, label } = catalogTextFieldRules[field]
+  if (value.length < min) {
+    return min <= 1 ? `${label} is required.` : `${label} must be at least ${min} characters.`
+  }
+  if (value.length > max) return `${label} must be ${max} characters or fewer.`
+  return null
+}
+
+// price_ngn is an integer column. Accept plain numbers and formatted strings
+// such as "₦785,000" or "785000.00", then round to the nearest naira.
+function parseCatalogPriceNgn(raw: unknown): number | null {
+  let parsed: number
+  if (typeof raw === 'number') {
+    parsed = raw
+  } else if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/^(?:₦|NGN|N)\s*/i, '').replace(/[\s,]/g, '')
+    if (!cleaned) return null
+    parsed = Number(cleaned)
+  } else {
+    return null
+  }
+  if (!Number.isFinite(parsed)) return null
+  const rounded = Math.round(parsed)
+  if (rounded < 1 || rounded > 1_000_000_000) return null
+  return rounded
+}
+
 async function sendWelcomeEmail(db: SupabaseClient, userId: string): Promise<void> {
   try {
     const apiKey = Deno.env.get('RESEND_API_KEY')
@@ -1007,21 +1049,26 @@ async function uploadToCloudinary(
   bytes: Uint8Array,
   detected: DetectedFile,
   ownerId: string,
-  kind: 'catalog' | 'avatar',
+  kind: 'catalog' | 'avatar' | 'receipt',
 ): Promise<UploadedMedia> {
   const { cloudName, apiKey, apiSecret } = cloudinaryConfig()
-  const label = kind === 'avatar' ? 'Profile picture' : 'Product image'
+  const label = kind === 'avatar' ? 'Profile picture' : kind === 'receipt' ? 'Receipt' : 'Product image'
   const timestamp = Math.floor(Date.now() / 1000).toString()
   const folder = `fairbuy/${kind}`
   const publicId = crypto.randomUUID()
+  const isPdf = detected.mime === 'application/pdf'
   const params: Record<string, string> = {
     folder,
     public_id: publicId,
     timestamp,
     overwrite: 'false',
     discard_original_filename: 'true',
-    flags: 'strip_profile',
-    transformation: 'c_limit,w_1600,q_auto',
+  }
+  // Do not send a separate 'flags' field here: Cloudinary leaves it out of its
+  // string-to-sign, so signing it makes every upload fail with 401 Invalid Signature.
+  // PDF receipts do not use image transformations.
+  if (!isPdf) {
+    params.transformation = 'c_limit,w_1600,q_auto,fl_strip_profile'
   }
   // Sign the exact same sorted key=value pairs that are sent in the form, so the
   // signature can never drift from the payload.
@@ -1062,7 +1109,11 @@ async function uploadToCloudinary(
     )
     const failureStatus = providerCode ?? response.status
     if (failureStatus === 400 || failureStatus === 422) {
-      throw new HttpError(`${label} could not be accepted as a valid image.`, 400, 'INVALID_IMAGE')
+      throw new HttpError(
+        kind === 'receipt' ? 'Receipt could not be accepted as a valid file.' : `${label} could not be accepted as a valid image.`,
+        400,
+        'INVALID_IMAGE',
+      )
     }
     if (failureStatus === 401 || failureStatus === 403) {
       throw new HttpError('Image storage is not configured correctly. Please contact support.', 503, 'UPLOAD_UNAVAILABLE')
@@ -1083,7 +1134,9 @@ async function uploadToCloudinary(
   const storedPublicId = typeof payload.public_id === 'string' ? payload.public_id : `${folder}/${publicId}`
   const format = typeof payload.format === 'string' && payload.format ? payload.format : detected.ext.replace('.', '')
   const storedBytes = typeof payload.bytes === 'number' && payload.bytes > 0 ? payload.bytes : bytes.byteLength
-  const deliveredUrl = `https://res.cloudinary.com/${cloudName}/image/upload/f_auto,q_auto/${storedPublicId}.${format}`
+  const deliveredUrl = isPdf
+    ? `https://res.cloudinary.com/${cloudName}/image/upload/${storedPublicId}.${format}`
+    : `https://res.cloudinary.com/${cloudName}/image/upload/f_auto,q_auto/${storedPublicId}.${format}`
   return {
     publicId: storedPublicId,
     provider: 'cloudinary',
@@ -2060,28 +2113,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
         await rateLimitFailure(db, uploadRateKey)
         return fail('Receipt must be a JPEG, PNG, WebP image, or PDF.', 400)
       }
-      const filename = `${uuid()}${receiptType.ext}`
-      const storagePath = `receipts/${filename}`
-      const { error: uploadError } = await db.storage
-        .from('uploads')
-        .upload(storagePath, receiptBytes, { contentType: receiptType.mime, upsert: false })
-      if (uploadError) throw uploadError
-      const receiptUrl = `/api/uploads/${filename}`
+      const uploaded = await uploadToCloudinary(receiptBytes, receiptType, claims.userId, 'receipt')
+      const receiptUrl = uploaded.url
       try {
         await recordMediaAsset(db, {
-          publicId: storagePath,
-          provider: 'supabase',
-          resourceType: 'upload',
-          format: receiptType.ext.replace('.', ''),
-          bytes: receiptBytes.byteLength,
+          publicId: uploaded.publicId,
+          provider: 'cloudinary',
+          resourceType: uploaded.resourceType,
+          format: uploaded.format,
+          bytes: uploaded.bytes,
           ownerId: claims.userId,
           kind: 'receipt',
-          storedPath: storagePath,
+          storedPath: null,
           url: receiptUrl,
           originalName: sanitizeDisplayName(file.name),
         })
       } catch (assetError) {
-        try { await db.storage.from('uploads').remove([storagePath]) } catch { /* best effort */ }
+        try { await deleteCloudinaryAsset(uploaded.publicId) } catch { /* best effort */ }
         throw assetError
       }
 
@@ -2640,34 +2688,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
           return failRemit(`Pay in whole installment units of ₦${unit.toLocaleString('en-NG')} (1–${maxUnits} payments, ₦${(maxUnits * unit).toLocaleString('en-NG')} max).`, 400)
         }
       }
-      const filename = `${uuid()}${remitType.ext}`
-      const storagePath = `receipts/${filename}`
-      const { error: uploadError } = await db.storage
-        .from('uploads')
-        .upload(storagePath, remitBytes, { contentType: remitType.mime, upsert: false })
-      if (uploadError) throw uploadError
+      const uploaded = await uploadToCloudinary(remitBytes, remitType, claims.userId, 'receipt')
       try {
         await recordMediaAsset(db, {
-          publicId: storagePath,
-          provider: 'supabase',
-          resourceType: 'upload',
-          format: remitType.ext.replace('.', ''),
-          bytes: remitBytes.byteLength,
+          publicId: uploaded.publicId,
+          provider: 'cloudinary',
+          resourceType: uploaded.resourceType,
+          format: uploaded.format,
+          bytes: uploaded.bytes,
           ownerId: claims.userId,
           kind: 'receipt',
-          storedPath: storagePath,
-          url: `/api/uploads/${filename}`,
+          storedPath: null,
+          url: uploaded.url,
           originalName: sanitizeDisplayName(file.name),
         })
       } catch (assetError) {
-        try { await db.storage.from('uploads').remove([storagePath]) } catch { /* best effort */ }
+        try { await deleteCloudinaryAsset(uploaded.publicId) } catch { /* best effort */ }
         throw assetError
       }
       const remittance = {
         id: uuid(),
         installment_plan_id: plan.id,
         amount_ngn: amountNgn,
-        receipt_url: `/api/uploads/${filename}`,
+        receipt_url: uploaded.url,
         status: 'PENDING',
         token_requested: tokenRequested,
         created_at: nowIso(),
@@ -3684,20 +3727,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const sizeOptions = getValue('sizeOptions')
       const submittedImageUrl = getValue('imageUrl')
       const condition = getValue('condition') || 'NEW'
-      const priceNgn = Number(form.get('priceNgn') ?? 0)
+      const priceNgn = parseCatalogPriceNgn(form.get('priceNgn'))
       const specs = getValue('specs')
       const inStock = form.get('inStock') === null ? true : String(form.get('inStock')) === 'true'
-      if (
-        category.length < 2 || category.length > 80 ||
-        brand.length < 1 || brand.length > 80 ||
-        model.length < 1 || model.length > 120 ||
-        inchesOrSize.length < 1 || inchesOrSize.length > 40 ||
-        color.length > 40 || description.length > 1000 || sizeOptions.length > 300 ||
-        condition.length > 40 ||
-        !Number.isInteger(priceNgn) || priceNgn <= 0 || priceNgn > 1_000_000_000 ||
-        specs.length < 1 || specs.length > 1000
-      ) {
-        return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
+      const textValues: Record<CatalogTextField, string> = {
+        category, brand, model, inchesOrSize, condition, specs, color, description, sizeOptions,
+      }
+      for (const field of Object.keys(textValues) as CatalogTextField[]) {
+        const fieldError = catalogTextFieldError(field, textValues[field])
+        if (fieldError) return fail(fieldError, 400, 'INVALID_CATALOG_FIELD')
+      }
+      if (priceNgn === null) {
+        return fail('Price must be a whole number between 1 and 1,000,000,000 naira.', 400, 'INVALID_CATALOG_PRICE')
       }
       let imageUrl: string | null = submittedImageUrl || null
       if (imageUrl && !(await isAllowedCatalogImageUrl(db, imageUrl))) {
@@ -3760,25 +3801,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { data: currentItem } = await db.from('catalog_items').select('image_url').eq('id', id).maybeSingle()
       if (!currentItem) return fail('Catalog item not found.', 404)
       const updates: Record<string, unknown> = {}
-      const fieldBounds: Record<string, [number, number]> = {
-        category: [2, 80], brand: [1, 80], model: [1, 120], inchesOrSize: [1, 40],
-        condition: [0, 40], specs: [1, 1000], color: [0, 40], description: [0, 1000], sizeOptions: [0, 300],
-      }
-      const textFields = ['category', 'brand', 'model', 'inchesOrSize', 'condition', 'specs', 'color', 'description', 'sizeOptions'] as const
+      const textFields: CatalogTextField[] = ['category', 'brand', 'model', 'inchesOrSize', 'condition', 'specs', 'color', 'description', 'sizeOptions']
       for (const field of textFields) {
         const value = form.get(field)
         if (value === null) continue
         const trimmed = field === 'brand' ? normalizeBrand(String(value).trim()) : String(value).trim()
-        const [min, max] = fieldBounds[field]
-        if (trimmed.length < min || trimmed.length > max) {
-          return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
-        }
+        const fieldError = catalogTextFieldError(field, trimmed)
+        if (fieldError) return fail(fieldError, 400, 'INVALID_CATALOG_FIELD')
         const columnName = field === 'inchesOrSize' ? 'inches_or_size' : field === 'sizeOptions' ? 'size_options' : field
         updates[columnName] = trimmed
       }
       if (form.get('priceNgn') !== null) {
-        const price = Number(form.get('priceNgn'))
-        if (!Number.isInteger(price) || price <= 0 || price > 1_000_000_000) return fail('Enter a valid category, brand, model, size, price, and specifications.', 400)
+        const price = parseCatalogPriceNgn(form.get('priceNgn'))
+        if (price === null) {
+          return fail('Price must be a whole number between 1 and 1,000,000,000 naira.', 400, 'INVALID_CATALOG_PRICE')
+        }
         updates.price_ngn = price
       }
       if (form.get('inStock') !== null) updates.in_stock = String(form.get('inStock')) === 'true'
