@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -1598,27 +1599,48 @@ export default function Dashboard({
         </p>
         <nav className="space-y-1">
           {navItems.map(({ name, icon: Icon }) => (
-            <button
-              key={name}
-              onClick={() => {
-                openTab(name)
-                setMobileMenu(false)
-                dismissNotices()
-              }}
-              className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
-                tab === name
-                  ? 'bg-[#F5EBCC] text-[#A67C00]'
-                  : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
-              }`}
-            >
-              <Icon size={18} strokeWidth={1.9} />
-              {name}
-              {name === 'Installments' && activePlans.length > 0 && (
-                <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-[10px] text-slate-500">
-                  {activePlans.length}
-                </span>
+            <Fragment key={name}>
+              <button
+                onClick={() => {
+                  openTab(name)
+                  setMobileMenu(false)
+                  dismissNotices()
+                }}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
+                  tab === name
+                    ? 'bg-[#F5EBCC] text-[#A67C00]'
+                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+                }`}
+              >
+                <Icon size={18} strokeWidth={1.9} />
+                {name}
+                {name === 'Installments' && activePlans.length > 0 && (
+                  <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-[10px] text-slate-500">
+                    {activePlans.length}
+                  </span>
+                )}
+              </button>
+              {approved && name === 'Special Account' && (
+                <div className="mb-2 space-y-2 px-1 pt-1">
+                  <SummaryCard
+                    icon={CreditCard}
+                    label="Active plans"
+                    value={String(activePlans.length).padStart(2, '0')}
+                    footnote={activePlans.length ? 'Keep your progress moving' : 'Your next big thing starts here'}
+                    tone="blue"
+                    compact
+                  />
+                  <SummaryCard
+                    icon={Wallet}
+                    label={user.role === 'AGENT' ? 'Commission balance' : 'Total remitted'}
+                    value={formatNaira(user.role === 'AGENT' ? (user.commissionBalanceNgn ?? 0) : plans.reduce((sum, plan) => sum + plan.amountRemittedNgn, 0))}
+                    footnote={user.role === 'AGENT' ? `Your agent code: ${user.agentCode ?? '—'}` : 'Across all installment plans'}
+                    tone="amber"
+                    compact
+                  />
+                </div>
               )}
-            </button>
+            </Fragment>
           ))}
         </nav>
 
@@ -1896,25 +1918,6 @@ export default function Dashboard({
 
           {approved && (
             <>
-
-              {(tab === 'Overview' || tab === 'Wallet') && (
-                <section className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  <SummaryCard
-                    icon={CreditCard}
-                    label="Active plans"
-                    value={String(activePlans.length).padStart(2, '0')}
-                    footnote={activePlans.length ? 'Keep your progress moving' : 'Your next big thing starts here'}
-                    tone="blue"
-                  />
-                  <SummaryCard
-                    icon={Wallet}
-                    label={user.role === 'AGENT' ? 'Commission balance' : 'Total remitted'}
-                    value={formatNaira(user.role === 'AGENT' ? (user.commissionBalanceNgn ?? 0) : plans.reduce((sum, plan) => sum + plan.amountRemittedNgn, 0))}
-                    footnote={user.role === 'AGENT' ? `Your agent code: ${user.agentCode ?? '—'}` : 'Across all installment plans'}
-                    tone="amber"
-                  />
-                </section>
-              )}
 
               {(tab === 'Overview' || tab === 'Wallet') && tokenRequests.length > 0 && (
                 <section className="mb-7 rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
@@ -4041,12 +4044,14 @@ function SummaryCard({
   value,
   footnote,
   tone,
+  compact = false,
 }: {
   icon: typeof Wallet
   label: string
   value: string
   footnote: string
   tone: 'green' | 'blue' | 'amber'
+  compact?: boolean
 }) {
   const tones = {
     green: 'bg-[#F5EBCC] text-[#A67C00]',
@@ -4054,15 +4059,15 @@ function SummaryCard({
     amber: 'bg-amber-50 text-amber-600',
   }
   return (
-    <div className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6">
-      <div className="flex items-center justify-between">
-        <p className="text-xs font-semibold text-slate-500">{label}</p>
-        <span className={`grid h-9 w-9 place-items-center rounded-xl ${tones[tone]}`}>
-          <Icon size={17} />
+    <div className={`min-w-0 rounded-2xl border border-slate-100 bg-white ${compact ? 'p-3' : 'p-5 sm:p-6'}`}>
+      <div className="flex items-center justify-between gap-2">
+        <p className={`min-w-0 truncate font-semibold text-slate-500 ${compact ? 'text-[11px]' : 'text-xs'}`}>{label}</p>
+        <span className={`grid shrink-0 place-items-center rounded-xl ${tones[tone]} ${compact ? 'h-7 w-7' : 'h-9 w-9'}`}>
+          <Icon size={compact ? 14 : 17} />
         </span>
       </div>
-      <p className="mt-4 text-2xl font-semibold tracking-tight text-slate-950">{value}</p>
-      <p className="mt-1.5 text-xs text-slate-400">{footnote}</p>
+      <p className={`font-semibold tracking-tight text-slate-950 ${compact ? 'mt-2 text-lg break-words' : 'mt-4 text-2xl'}`}>{value}</p>
+      <p className={`text-slate-400 ${compact ? 'mt-1 text-[10px] leading-4 break-words' : 'mt-1.5 text-xs'}`}>{footnote}</p>
     </div>
   )
 }
