@@ -16,6 +16,8 @@ const SPECIAL_ACCOUNT_CODE = (Deno.env.get('SPECIAL_ACCOUNT_CODE') ?? '').trim()
 
 // ---------- CORS allowlist ----------
 const DEFAULT_ALLOWED_ORIGINS = [
+  'https://fairbuystore.com',
+  'https://www.fairbuystore.com',
   'https://fair-buy.netlify.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
@@ -29,12 +31,13 @@ const allowedOrigins = new Set(
 )
 
 function corsHeadersFor(req: Request): Record<string, string> {
-  const origin = req.headers.get('origin')?.replace(/\/+$/, '')
+  const origin = req.headers.get('origin')?.trim().replace(/\/+$/, '')
   const allowOrigin = origin && allowedOrigins.has(origin) ? origin : null
   return {
-    ...(allowOrigin ? { 'Access-Control-Allow-Origin': allowOrigin, 'Vary': 'Origin' } : {}),
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey',
+    ...(allowOrigin ? { 'Access-Control-Allow-Origin': allowOrigin } : {}),
+    'Vary': 'Origin',
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-idempotency-key',
   }
 }
 
@@ -165,21 +168,40 @@ function rateLimitKey(scope: string, req: Request, identifier?: string, userId?:
   return parts.join('|')
 }
 
+function rateLimitUnavailable(context: string, issue: unknown): RateLimitState {
+  const detail = issue instanceof Error ? issue.message : String(issue)
+  console.error(`Rate limit ${context} failed; continuing without lockout: ${detail.slice(0, 200)}`)
+  return { blocked: false, stage: 0, retryAfterSeconds: 1, lockedUntil: null }
+}
+
 async function rateLimitCheck(db: SupabaseClient, key: string): Promise<RateLimitState> {
-  const { data, error } = await db.rpc('rate_limit_check', { p_key: key })
-  if (error) throw error
-  return normalizeRateLimitRow(data)
+  try {
+    const { data, error } = await db.rpc('rate_limit_check', { p_key: key })
+    if (error) return rateLimitUnavailable('check', error)
+    return normalizeRateLimitRow(data)
+  } catch (issue) {
+    return rateLimitUnavailable('check', issue)
+  }
 }
 
 async function rateLimitFailure(db: SupabaseClient, key: string): Promise<RateLimitState> {
-  const { data, error } = await db.rpc('rate_limit_record_failure', { p_key: key })
-  if (error) throw error
-  return normalizeRateLimitRow(data)
+  try {
+    const { data, error } = await db.rpc('rate_limit_record_failure', { p_key: key })
+    if (error) return rateLimitUnavailable('failure', error)
+    return normalizeRateLimitRow(data)
+  } catch (issue) {
+    return rateLimitUnavailable('failure', issue)
+  }
 }
 
 async function rateLimitReset(db: SupabaseClient, key: string): Promise<void> {
-  const { error } = await db.rpc('rate_limit_reset', { p_key: key })
-  if (error) throw error
+  try {
+    const { error } = await db.rpc('rate_limit_reset', { p_key: key })
+    if (error) console.error(`Rate limit reset failed: ${error.message.slice(0, 200)}`)
+  } catch (issue) {
+    const detail = issue instanceof Error ? issue.message : String(issue)
+    console.error(`Rate limit reset failed: ${detail.slice(0, 200)}`)
+  }
 }
 
 // ---------- file content inspection (magic numbers, not extensions) ----------
@@ -228,6 +250,22 @@ function containsDangerousMarkup(bytes: Uint8Array): boolean {
   return markers.some((marker) => lower.includes(marker))
 }
 
+function pdfEndsWithEofMarker(bytes: Uint8Array): boolean {
+  const marker = '%%EOF'
+  let end = bytes.length
+  // Ignore trailing whitespace or zero padding that some generators leave after EOF.
+  while (end > 0) {
+    const byte = bytes[end - 1]
+    if (byte === 0x20 || byte === 0x09 || byte === 0x0a || byte === 0x0d || byte === 0x00) end -= 1
+    else break
+  }
+  if (end < marker.length) return false
+  for (let i = 0; i < marker.length; i += 1) {
+    if (bytes[end - marker.length + i] !== marker.charCodeAt(i)) return false
+  }
+  return true
+}
+
 export function detectFileType(bytes: Uint8Array): DetectedFile | null {
   if (bytes.length < 8) return null
 
@@ -267,6 +305,10 @@ export function detectFileType(bytes: Uint8Array): DetectedFile | null {
     if (riffSize + 8 !== bytes.length) return null
     detected = { mime: IMAGE_MIMES.webp, ext: EXTENSIONS['image/webp'] }
   } else if (bytesAt(bytes, 0, 5) === '%PDF-') {
+    // Require the file to end at a %%EOF marker (trailing whitespace is fine,
+    // trailing data is not). Multi-page and incrementally updated PDFs still
+    // end with their last %%EOF marker, so they keep working.
+    if (!pdfEndsWithEofMarker(bytes)) return null
     detected = { mime: IMAGE_MIMES.pdf, ext: EXTENSIONS['application/pdf'] }
   }
 
@@ -1089,13 +1131,12 @@ function normalizeRequestPath(pathname: string): string {
 Deno.serve(async (req: Request): Promise<Response> => {
   const cors = corsHeadersFor(req)
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 200, headers: { ...cors, ...securityHeaders } })
+    return new Response(null, { status: 204, headers: { ...cors, ...securityHeaders } })
   }
 
   const requestId = crypto.randomUUID()
   const url = new URL(req.url)
   const path = normalizeRequestPath(url.pathname)
-  const db = adminDb()
   const json = (
     body: unknown,
     status = 200,
@@ -1119,6 +1160,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
+    const db = adminDb()
+
     // ---------- health ----------
     if (path === '/health' && req.method === 'GET') {
       return json({ status: 'ok' })

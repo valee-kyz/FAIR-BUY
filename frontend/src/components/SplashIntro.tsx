@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 
-const SEEN_KEY = 'fairbuy_splash_intro_seen'
+const SEEN_KEY = 'fairbuy_splash_intro_v2_seen'
 const LOGO_SRC = '/gst-logo.jpeg'
 const ANIMATED_DURATION_MS = 2600
-const REDUCED_DURATION_MS = 1200
+const REDUCED_DURATION_MS = 1500
 
 function hasPlayedThisSession(): boolean {
   try {
@@ -35,15 +35,14 @@ export default function SplashIntro() {
 
   useEffect(() => {
     if (!visible) return
-    try {
-      window.sessionStorage.setItem(SEEN_KEY, '1')
-    } catch {
-      /* storage unavailable; the overlay simply stops for this mount */
-    }
-    const timer = window.setTimeout(
-      () => setVisible(false),
-      reduced ? REDUCED_DURATION_MS : ANIMATED_DURATION_MS,
-    )
+    const timer = window.setTimeout(() => {
+      try {
+        window.sessionStorage.setItem(SEEN_KEY, '1')
+      } catch {
+        /* storage unavailable; the overlay simply stops for this mount */
+      }
+      setVisible(false)
+    }, reduced ? REDUCED_DURATION_MS : ANIMATED_DURATION_MS)
     return () => window.clearTimeout(timer)
   }, [visible, reduced])
 
@@ -91,18 +90,30 @@ export default function SplashIntro() {
         .fb-splash-text {
           animation: fb-splash-text 700ms cubic-bezier(.22,.9,.28,1) 1150ms both;
         }
+        @keyframes fb-splash-left-soft {
+          0% { opacity: 0; transform: translateX(0); }
+          15% { opacity: 1; }
+          45% { transform: translateX(-16%); }
+          75%, 100% { transform: translateX(0); }
+        }
+        @keyframes fb-splash-right-soft {
+          0% { opacity: 0; transform: translateX(0); }
+          15% { opacity: 1; }
+          45% { transform: translateX(16%); }
+          75%, 100% { transform: translateX(0); }
+        }
         @media (prefers-reduced-motion: reduce) {
-          .fb-splash,
-          .fb-splash-left,
-          .fb-splash-right,
-          .fb-splash-text {
-            animation: none !important;
+          .fb-splash {
+            animation: fb-splash-exit 300ms ease 1150ms both;
           }
-          .fb-splash-left,
-          .fb-splash-right,
+          .fb-splash-left {
+            animation: fb-splash-left-soft 1100ms cubic-bezier(.22,.9,.28,1) both;
+          }
+          .fb-splash-right {
+            animation: fb-splash-right-soft 1100ms cubic-bezier(.22,.9,.28,1) both;
+          }
           .fb-splash-text {
-            opacity: 1 !important;
-            transform: none !important;
+            animation: fb-splash-text 500ms cubic-bezier(.22,.9,.28,1) 650ms both;
           }
         }
       `}</style>

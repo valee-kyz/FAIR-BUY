@@ -115,16 +115,35 @@ function apiUrl(path: string): string {
   return `${base}${normalizeApiPath(path)}`
 }
 
+export interface ApiErrorMeta {
+  code?: string
+  stage?: number
+  retryAfterSeconds?: number
+  lockedUntil?: string | null
+  correlationId?: string
+}
+
 export class ApiError extends Error {
   readonly status: number
+  readonly code?: string
+  readonly stage?: number
+  readonly retryAfterSeconds?: number
+  readonly lockedUntil?: string | null
+  readonly correlationId?: string
 
   constructor(
     message: string,
     status: number,
+    meta: ApiErrorMeta = {},
   ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = meta.code
+    this.stage = meta.stage
+    this.retryAfterSeconds = meta.retryAfterSeconds
+    this.lockedUntil = meta.lockedUntil
+    this.correlationId = meta.correlationId
   }
 }
 
@@ -203,7 +222,16 @@ export async function api<T>(
     const message = response.status === 404
       ? `${serverMessage || fallback} (HTTP 404)`
       : serverMessage || fallback
-    throw new ApiError(message, response.status)
+    const meta: ApiErrorMeta = {}
+    if (typeof payload === 'object' && payload !== null) {
+      const record = payload as Record<string, unknown>
+      if (typeof record.code === 'string') meta.code = record.code
+      if (typeof record.stage === 'number') meta.stage = record.stage
+      if (typeof record.retryAfterSeconds === 'number') meta.retryAfterSeconds = record.retryAfterSeconds
+      if (typeof record.lockedUntil === 'string' || record.lockedUntil === null) meta.lockedUntil = record.lockedUntil as string | null
+      if (typeof record.correlationId === 'string') meta.correlationId = record.correlationId
+    }
+    throw new ApiError(message, response.status, meta)
   }
   return payload as T
 }

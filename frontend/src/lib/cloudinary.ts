@@ -8,11 +8,12 @@ export async function uploadCloudinaryImage(
   if (!token) {
     throw new Error('Sign in again before uploading an image.')
   }
+  const label = kind === 'avatar' ? 'Profile picture' : 'Product image'
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-    throw new Error('Product image must be a JPEG, PNG, or WebP file.')
+    throw new Error(`${label} must be a JPEG, PNG, or WebP file.`)
   }
   if (file.size > 5 * 1024 * 1024) {
-    throw new Error('Product images must be 5 MB or smaller.')
+    throw new Error(`${label} must be 5 MB or smaller.`)
   }
 
   const formData = new FormData()

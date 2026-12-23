@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
 import AdminDashboard from './pages/AdminDashboard'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import SplashIntro from './components/SplashIntro'
 import AuthPage, { PasswordRecoveryPage } from './pages/AuthPage'
 import Dashboard from './pages/Dashboard'
 import { api } from './lib/api'
@@ -144,26 +145,6 @@ export default function App() {
     setPath(destination)
   }
 
-  if (loading) {
-    return (
-      <main className="grid min-h-screen place-items-center bg-[#f7f8fa]">
-        <div className="flex items-center gap-3 text-sm font-semibold text-slate-500">
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#E5D9A8] border-t-[#C9A227]" />
-          Loading your Fair Buy account…
-        </div>
-      </main>
-    )
-  }
-
-  if (recoveryToken) {
-    return (
-      <PasswordRecoveryPage
-        accessToken={recoveryToken}
-        onDone={finishRecovery}
-      />
-    )
-  }
-
   const exitDialog = showExitPrompt ? (
     <div
       className="fixed inset-0 z-[100] grid place-items-center bg-[#0B2545]/70 px-4 backdrop-blur-sm"
@@ -201,35 +182,54 @@ export default function App() {
     </div>
   ) : null
 
-  if (token && user) {
-    return (
-      <>
-        <ErrorBoundary>
-          {user.role === 'ADMIN' ? (
-            <AdminDashboard token={token} onLogout={signOut} />
-          ) : (
-            <Dashboard
-              token={token}
-              initialUser={user}
-              loginTimestamp={loginTimestamp}
-              onUserUpdate={handleUserUpdate}
-              onLogout={signOut}
-            />
-          )}
-        </ErrorBoundary>
-        {exitDialog}
-      </>
+  let screen: ReactNode
+  if (loading) {
+    screen = (
+      <main className="grid min-h-screen place-items-center bg-[#f7f8fa]">
+        <div className="flex items-center gap-3 text-sm font-semibold text-slate-500">
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#E5D9A8] border-t-[#C9A227]" />
+          Loading your Fair Buy account…
+        </div>
+      </main>
     )
-  }
-
-  return (
-    <>
+  } else if (recoveryToken) {
+    screen = (
+      <PasswordRecoveryPage
+        accessToken={recoveryToken}
+        onDone={finishRecovery}
+      />
+    )
+  } else if (token && user) {
+    screen = (
+      <ErrorBoundary>
+        {user.role === 'ADMIN' ? (
+          <AdminDashboard token={token} onLogout={signOut} />
+        ) : (
+          <Dashboard
+            token={token}
+            initialUser={user}
+            loginTimestamp={loginTimestamp}
+            onUserUpdate={handleUserUpdate}
+            onLogout={signOut}
+          />
+        )}
+      </ErrorBoundary>
+    )
+  } else {
+    screen = (
       <AuthPage
         key={path.startsWith('/admin') ? 'admin-auth' : 'member-auth'}
         startAdmin={path.startsWith('/admin')}
         onAuthenticated={signIn}
       />
+    )
+  }
+
+  return (
+    <>
+      {screen}
       {exitDialog}
+      <SplashIntro />
     </>
   )
 }
