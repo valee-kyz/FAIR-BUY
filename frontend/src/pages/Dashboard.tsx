@@ -491,6 +491,7 @@ function InstallmentSchedule({
 const TOKEN_ACTIVITY_PAGE_SIZE = 4
 const INSTALLMENT_PAGE_SIZE = 2
 const PRODUCT_PAGE_SIZE = 12
+const OVERVIEW_PRODUCT_PAGE_SIZE = 50
 
 const navigation: { name: DashboardTab; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
@@ -506,33 +507,35 @@ function PaginationControls({
   page,
   pageCount,
   onPageChange,
+  compact = false,
 }: {
   page: number
   pageCount: number
   onPageChange: (page: number) => void
+  compact?: boolean
 }) {
   if (pageCount <= 1) return null
 
   return (
-    <nav aria-label="Pagination" className="mt-4 flex items-center justify-end gap-3">
+    <nav aria-label="Pagination" className={compact ? 'mt-3 flex flex-wrap items-center justify-between gap-2' : 'mt-4 flex items-center justify-end gap-3'}>
       <button
         type="button"
         disabled={page <= 1}
         onClick={() => onPageChange(page - 1)}
         aria-label="Previous page"
-        className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+        className={`grid place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 ${compact ? 'h-7 w-7' : 'h-8 w-8'}`}
       >
-        <ChevronLeft size={15} />
+        <ChevronLeft size={14} />
       </button>
-      <span className="text-xs text-slate-500">Page {page} of {pageCount}</span>
+      <span className={`${compact ? 'text-[10px]' : 'text-xs'} text-slate-500`}>Page {page} of {pageCount}</span>
       <button
         type="button"
         disabled={page >= pageCount}
         onClick={() => onPageChange(page + 1)}
         aria-label="Next page"
-        className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+        className={`grid place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 ${compact ? 'h-7 w-7' : 'h-8 w-8'}`}
       >
-        <ChevronRight size={15} />
+        <ChevronRight size={14} />
       </button>
     </nav>
   )
@@ -865,7 +868,7 @@ export default function Dashboard({
     ? marketItems
     : category
       ? visibleItems.filter((item) => item.inStock)
-      : visibleItems.slice(0, 3)
+      : visibleItems
   const showcaseItems = useMemo(
     () => items
       .filter((item) => item.inStock)
@@ -876,11 +879,12 @@ export default function Dashboard({
   const showcaseCopies = showcaseItems.length
     ? Math.max(2, Math.ceil(1600 / (156 * showcaseItems.length)) + 1)
     : 0
-  const productPageCount = Math.max(1, Math.ceil(productItems.length / PRODUCT_PAGE_SIZE))
+  const productPageSize = tab === 'Overview' && !categorySearch.trim() ? OVERVIEW_PRODUCT_PAGE_SIZE : PRODUCT_PAGE_SIZE
+  const productPageCount = Math.max(1, Math.ceil(productItems.length / productPageSize))
   const currentProductPage = Math.min(productPage, productPageCount)
   const paginatedProductItems = productItems.slice(
-    (currentProductPage - 1) * PRODUCT_PAGE_SIZE,
-    currentProductPage * PRODUCT_PAGE_SIZE,
+    (currentProductPage - 1) * productPageSize,
+    currentProductPage * productPageSize,
   )
   function selectCategory(nextCategory: string) {
     setCategory(nextCategory)
@@ -1581,7 +1585,7 @@ export default function Dashboard({
       )}
       <aside
         id="customer-navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 transition-transform lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col overflow-x-hidden overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 transition-transform lg:translate-x-0 ${
           mobileMenu ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -1621,7 +1625,7 @@ export default function Dashboard({
                 )}
               </button>
               {approved && name === 'Special Account' && (
-                <div className="mb-2 space-y-2 px-1 pt-1">
+                <div className="mb-2 min-w-0 space-y-2 px-1 pt-1">
                   <SummaryCard
                     icon={CreditCard}
                     label="Active plans"
@@ -1638,6 +1642,116 @@ export default function Dashboard({
                     tone="amber"
                     compact
                   />
+                  {tab === 'Overview' && (
+                    <>
+                      <section className="min-w-0 rounded-2xl border border-slate-100 bg-white p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h2 className="text-xs font-semibold tracking-tight text-slate-900">Your active plans</h2>
+                            <p className="mt-0.5 text-[10px] leading-4 text-slate-500">Every remittance brings you closer to owning it.</p>
+                          </div>
+                          <button
+                            onClick={() => setTab('Installments')}
+                            className="shrink-0 text-[10px] font-bold text-[#A67C00]"
+                          >
+                            See all
+                          </button>
+                        </div>
+                        <div className="mt-3 min-w-0">
+                          {installmentRows.length ? (
+                            <div className="min-w-0 space-y-2">
+                              {visibleInstallments.map((plan) => (
+                                <InstallmentCard
+                                  key={plan.id}
+                                  plan={plan}
+                                  compact
+                                  claimStatus={plan.status === 'COMPLETED' ? itemClaims.find((claim) => claim.planId === plan.id)?.status : undefined}
+                                  onRemit={() => {
+                                    if (requireActivation()) setRemittancePlan(plan)
+                                  }}
+                                  onOpen={() => setBreakdownPlan(plan)}
+                                />
+                              ))}
+                            </div>
+                          ) : (
+                            <EmptyState
+                              compact
+                              icon={CreditCard}
+                              title="Your next big thing starts here"
+                              text={isAgent
+                                ? 'Agent and marketer accounts cannot purchase items. Your dashboard focuses on referrals and earnings.'
+                                : 'Choose an item from the catalog to set up a weekly or monthly payment plan.'
+                              }
+                              action={isAgent ? undefined : 'Explore the catalog'}
+                              onAction={isAgent ? undefined : () => setTab('Shop')}
+                            />
+                          )}
+                          {installmentRows.length > 0 && (
+                            <PaginationControls
+                              compact
+                              page={visibleInstallmentPage}
+                              pageCount={installmentPageCount}
+                              onPageChange={setInstallmentPage}
+                            />
+                          )}
+                        </div>
+                      </section>
+                      <section className="min-w-0 rounded-2xl border border-slate-100 bg-white p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h2 className="text-xs font-semibold tracking-tight text-slate-900">Recent token activity</h2>
+                            <p className="mt-0.5 text-[10px] leading-4 text-slate-500">A clear view of your wallet top-ups.</p>
+                          </div>
+                          <button onClick={() => setTab('Wallet')} className="shrink-0 text-[10px] font-bold text-[#A67C00]">
+                            Wallet details
+                          </button>
+                        </div>
+                        <div className="mt-3 min-w-0">
+                          {transactions.length ? (
+                            <div className="min-w-0 overflow-hidden rounded-xl border border-slate-100">
+                              {visibleTransactions.map((transaction, index) => (
+                                <div
+                                  key={transaction.id}
+                                  className={`flex min-w-0 items-start gap-2 px-2 py-2.5 ${
+                                    index ? 'border-t border-slate-100' : ''
+                                  }`}
+                                >
+                                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#F5EBCC] text-[#A67C00]">
+                                    <ArrowDownLeft size={14} />
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-[11px] font-semibold text-slate-800">{transaction.planName} pack</p>
+                                    <p className="mt-0.5 text-[10px] text-slate-400">{formatDate(transaction.createdAt)}</p>
+                                  </div>
+                                  <span className="shrink-0 text-right">
+                                    <span className="block text-[11px] font-bold text-slate-800">
+                                      +{transaction.tokensPurchased} tokens
+                                    </span>
+                                    <span className="text-[10px] text-slate-400">{formatNaira(transaction.amountNgn)}</span>
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <EmptyState
+                              compact
+                              icon={Wallet}
+                              title="Your wallet is ready"
+                              text="Your token balance and approved wallet activity will appear here."
+                            />
+                          )}
+                          {transactions.length > 0 && (
+                            <PaginationControls
+                              compact
+                              page={visibleActivityPage}
+                              pageCount={activityPageCount}
+                              onPageChange={setActivityPage}
+                            />
+                          )}
+                        </div>
+                      </section>
+                    </>
+                  )}
                 </div>
               )}
             </Fragment>
@@ -2263,7 +2377,7 @@ export default function Dashboard({
                       )}
                     </div>
                   )}
-                  {productItems.length > PRODUCT_PAGE_SIZE && (
+                  {productItems.length > productPageSize && (
                     <div className="mt-5 flex items-center justify-between gap-3 px-2.5">
                       <button
                         type="button"
@@ -2289,7 +2403,7 @@ export default function Dashboard({
 
           {approved && (
             <>
-              {(tab === 'Overview' || tab === 'Installments') && (
+              {tab === 'Installments' && (
                 <section className="mb-8">
                   {tab === 'Installments' && planRequests.length > 0 && (
                     <div className="mb-6 rounded-2xl border border-slate-100 bg-white p-5">
@@ -2310,20 +2424,12 @@ export default function Dashboard({
                   <div className="mb-4 flex items-end justify-between gap-3">
                     <div>
                       <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-                        {tab === 'Overview' ? 'Your active plans' : 'All installment plans'}
+                        All installment plans
                       </h2>
                       <p className="mt-1 text-xs text-slate-500">
                         Every remittance brings you closer to owning it.
                       </p>
                     </div>
-                    {tab === 'Overview' && (
-                      <button
-                        onClick={() => setTab('Installments')}
-                        className="text-xs font-bold text-[#A67C00]"
-                      >
-                        See all
-                      </button>
-                    )}
                   </div>
                   {installmentRows.length ? (
                     <div className="grid gap-4 xl:grid-cols-2">
@@ -2364,7 +2470,7 @@ export default function Dashboard({
                 </section>
               )}
 
-              {(tab === 'Overview' || tab === 'Wallet') && (
+              {tab === 'Wallet' && (
                 <section className="mb-8">
                   <div className="mb-4 flex items-end justify-between">
                     <div>
@@ -2373,11 +2479,6 @@ export default function Dashboard({
                       </h2>
                       <p className="mt-1 text-xs text-slate-500">A clear view of your wallet top-ups.</p>
                     </div>
-                    {tab === 'Overview' && (
-                      <button onClick={() => setTab('Wallet')} className="text-xs font-bold text-[#A67C00]">
-                        Wallet details
-                      </button>
-                    )}
                     {tab === 'Wallet' && (
                       <button
                         type="button"
@@ -4118,7 +4219,7 @@ function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem;
   )
 }
 
-function InstallmentCard({ plan, claimStatus, onRemit, onOpen }: { plan: InstallmentPlan; claimStatus?: ItemClaim['status']; onRemit: () => void; onOpen: () => void }) {
+function InstallmentCard({ plan, claimStatus, onRemit, onOpen, compact = false }: { plan: InstallmentPlan; claimStatus?: ItemClaim['status']; onRemit: () => void; onOpen: () => void; compact?: boolean }) {
   const percent = Math.min(100, Math.round((plan.amountRemittedNgn / plan.totalPriceNgn) * 100))
   const pending = plan.remittances
     .filter((entry) => entry.status === 'PENDING')
@@ -4130,23 +4231,23 @@ function InstallmentCard({ plan, claimStatus, onRemit, onOpen }: { plan: Install
     <article
       onClick={onOpen}
       title="Tap for full breakdown"
-      className="cursor-pointer rounded-2xl border border-slate-100 bg-white p-5 transition hover:border-[#C9A227] hover:shadow-md sm:p-6"
+      className={`min-w-0 cursor-pointer border border-slate-100 bg-white transition hover:border-[#C9A227] hover:shadow-md ${compact ? 'rounded-xl p-3' : 'rounded-2xl p-5 sm:p-6'}`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00]">
-            <Package size={20} />
+      <div className={`flex items-start justify-between ${compact ? 'flex-wrap gap-2' : 'gap-3'}`}>
+        <div className={compact ? 'flex min-w-0 items-center gap-2' : 'flex items-center gap-3'}>
+          <span className={`grid shrink-0 place-items-center rounded-xl bg-[#F5EBCC] text-[#A67C00] ${compact ? 'h-8 w-8' : 'h-11 w-11'}`}>
+            <Package size={compact ? 16 : 20} />
           </span>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">{plan.item ? `${plan.item.brand} ${plan.item.model}` : 'Installment plan'}</h3>
-            <p className="mt-1 text-xs text-slate-400">{plan.item ? `${plan.item.category} · ` : ''}{plan.frequency.toLowerCase()} plan</p>
+          <div className="min-w-0">
+            <h3 className={`break-words font-bold text-slate-900 ${compact ? 'text-xs' : 'text-sm'}`}>{plan.item ? `${plan.item.brand} ${plan.item.model}` : 'Installment plan'}</h3>
+            <p className={`text-slate-400 ${compact ? 'mt-0.5 text-[10px]' : 'mt-1 text-xs'}`}>{plan.item ? `${plan.item.category} · ` : ''}{plan.frequency.toLowerCase()} plan</p>
           </div>
         </div>
-        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${plan.status === 'ACTIVE' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>
+        <span className={`shrink-0 rounded-full font-bold ${compact ? 'px-2 py-0.5 text-[9px]' : 'px-2.5 py-1 text-[10px]'} ${plan.status === 'ACTIVE' ? 'bg-[#F5EBCC] text-[#A67C00]' : 'bg-slate-100 text-slate-500'}`}>
           {plan.status === 'ACTIVE' ? 'In progress' : 'Completed'}
         </span>
         {plan.status === 'COMPLETED' && claimStatus && (
-          <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+          <span className={`shrink-0 rounded-full font-bold ${compact ? 'px-2 py-0.5 text-[9px]' : 'px-2.5 py-1 text-[10px]'} ${
             claimStatus === 'CLAIMED' ? 'bg-emerald-50 text-emerald-700'
               : claimStatus === 'CLAIM_REQUESTED' ? 'bg-amber-50 text-amber-700'
               : claimStatus === 'REJECTED' ? 'bg-rose-50 text-rose-700'
@@ -4158,30 +4259,30 @@ function InstallmentCard({ plan, claimStatus, onRemit, onOpen }: { plan: Install
           </span>
         )}
       </div>
-      <div className="mt-6">
-        <div className="mb-2 flex items-center justify-between text-xs">
-          <span className="font-semibold text-slate-700">{formatNaira(plan.amountRemittedNgn)} <span className="font-normal text-slate-400">remitted</span></span>
-          <span className="text-slate-500">{percent}%</span>
+      <div className={compact ? 'mt-3' : 'mt-6'}>
+        <div className={`mb-2 flex items-center justify-between gap-2 ${compact ? 'text-[10px]' : 'text-xs'}`}>
+          <span className="min-w-0 break-words font-semibold text-slate-700">{formatNaira(plan.amountRemittedNgn)} <span className="font-normal text-slate-400">remitted</span></span>
+          <span className="shrink-0 text-slate-500">{percent}%</span>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+        <div className={`${compact ? 'h-1.5' : 'h-2'} overflow-hidden rounded-full bg-slate-100`}>
           <div className="h-full rounded-full bg-[#0B2545] transition-all" style={{ width: `${percent}%` }} />
         </div>
-        <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+        <div className={`mt-2 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400`}>
           <span>of {formatNaira(plan.totalPriceNgn)}</span>
           <span>{Math.max(0, plan.totalPeriods - plan.periodsPaid)} {plan.frequency === 'DAILY' ? 'days' : plan.frequency === 'WEEKLY' ? 'weeks' : 'months'} remaining</span>
         </div>
       </div>
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-        <div>
+      <div className={`flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 ${compact ? 'mt-3 pt-3' : 'mt-5 gap-3 pt-4'}`}>
+        <div className="min-w-0">
           <p className="text-[10px] text-slate-400">Next remittance</p>
-          <p className="mt-0.5 text-sm font-bold text-slate-800">
+          <p className={`mt-0.5 font-bold text-slate-800 ${compact ? 'break-words text-xs' : 'text-sm'}`}>
             {plan.status === 'ACTIVE' ? (pending ? 'Under review' : formatNaira(nextPayment)) : 'All paid'}
           </p>
         </div>
         {plan.status === 'ACTIVE' && (
           pending ? (
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
-              <Clock3 size={13} /> Receipt pending
+            <span className={`inline-flex items-center gap-1.5 rounded-lg bg-amber-50 font-semibold text-amber-700 ${compact ? 'px-2 py-1.5 text-[10px]' : 'px-3 py-2 text-xs'}`}>
+              <Clock3 size={compact ? 11 : 13} /> Receipt pending
             </span>
           ) : (
             <button
@@ -4189,9 +4290,9 @@ function InstallmentCard({ plan, claimStatus, onRemit, onOpen }: { plan: Install
                 event.stopPropagation()
                 onRemit()
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B2545] px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-[#12335c]"
+              className={`inline-flex items-center gap-1.5 rounded-lg bg-[#0B2545] font-bold text-white transition hover:bg-[#12335c] ${compact ? 'px-2.5 py-1.5 text-[10px]' : 'px-3.5 py-2.5 text-xs'}`}
             >
-              Log payment <ArrowRight size={14} />
+              Log payment <ArrowRight size={compact ? 12 : 14} />
             </button>
           )
         )}
@@ -4240,23 +4341,25 @@ function EmptyState({
   text,
   action,
   onAction,
+  compact = false,
 }: {
   icon: typeof Wallet
   title: string
   text: string
   action?: string
   onAction?: () => void
+  compact?: boolean
 }) {
   return (
-    <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-10 text-center">
-      <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-[#F5EBCC] text-[#A67C00]">
-        <Icon size={21} />
+    <div className={`min-w-0 rounded-2xl border border-dashed border-slate-200 bg-white text-center ${compact ? 'px-3 py-6' : 'px-6 py-10'}`}>
+      <span className={`mx-auto grid place-items-center rounded-2xl bg-[#F5EBCC] text-[#A67C00] ${compact ? 'h-9 w-9' : 'h-12 w-12'}`}>
+        <Icon size={compact ? 17 : 21} />
       </span>
-      <h3 className="mt-4 text-sm font-bold text-slate-800">{title}</h3>
-      <p className="mx-auto mt-1.5 max-w-sm text-xs leading-5 text-slate-500">{text}</p>
+      <h3 className={`font-bold text-slate-800 ${compact ? 'mt-3 text-xs' : 'mt-4 text-sm'}`}>{title}</h3>
+      <p className={`mx-auto max-w-sm text-slate-500 ${compact ? 'mt-1 break-words text-[10px] leading-4' : 'mt-1.5 text-xs leading-5'}`}>{text}</p>
       {action && onAction && (
-        <button onClick={onAction} className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#A67C00]">
-          {action} <ArrowRight size={14} />
+        <button onClick={onAction} className={`inline-flex items-center gap-1 font-bold text-[#A67C00] ${compact ? 'mt-3 text-[10px]' : 'mt-4 text-xs'}`}>
+          {action} <ArrowRight size={compact ? 12 : 14} />
         </button>
       )}
     </div>
