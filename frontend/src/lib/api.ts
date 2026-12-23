@@ -237,6 +237,8 @@ export async function api<T>(
 }
 
 export async function fetchReceipt(path: string, token: string): Promise<string> {
+  // Cloudinary image URLs are public and can be used directly by the browser.
+  if (/^https:\/\/res\.cloudinary\.com\//i.test(path)) return path
   const headers = new Headers()
   if (SUPABASE_ANON_KEY) headers.set('apikey', SUPABASE_ANON_KEY)
   headers.set('Authorization', `Bearer ${token}`)
