@@ -1689,7 +1689,7 @@ const catalogSchema = z.object({
   inchesOrSize: z.string().trim().min(1).max(60),
   condition: z.string().trim().min(2).max(60).default('NEW'),
   priceNgn: z.coerce.number().int().positive(),
-  specs: z.string().trim().min(1).max(1000),
+  specs: z.string().trim().min(1).max(5000),
   imageUrl: z
     .string()
     .trim()

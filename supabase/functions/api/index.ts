@@ -529,7 +529,7 @@ const catalogTextFieldRules = {
   model: { min: 1, max: 120, label: 'Model' },
   inchesOrSize: { min: 1, max: 40, label: 'Size' },
   condition: { min: 0, max: 40, label: 'Condition' },
-  specs: { min: 1, max: 1000, label: 'Specifications' },
+  specs: { min: 1, max: 5000, label: 'Specifications' },
   color: { min: 0, max: 40, label: 'Color / variant' },
   description: { min: 0, max: 2000, label: 'Description' },
   sizeOptions: { min: 0, max: 300, label: 'Size options' },

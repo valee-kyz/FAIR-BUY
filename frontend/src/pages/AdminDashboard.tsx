@@ -1599,7 +1599,7 @@ export default function AdminDashboard({ token, onLogout }: AdminDashboardProps)
                     </label>
                     <label className="block text-xs font-semibold text-slate-600 sm:col-span-2 xl:col-span-3">
                       Specifications and other information
-                      <textarea required minLength={1} maxLength={1000} rows={3} value={catalogDraft.specs} onChange={(event) => setCatalogDraft({ ...catalogDraft, specs: event.target.value })} className="form-control mt-2 resize-y" placeholder="Technical specifications and any other relevant information…" />
+                      <textarea required minLength={1} maxLength={5000} rows={3} value={catalogDraft.specs} onChange={(event) => setCatalogDraft({ ...catalogDraft, specs: event.target.value })} className="form-control mt-2 resize-y" placeholder="Technical specifications and any other relevant information…" />
                     </label>
                     <div className="flex gap-3 sm:col-span-2 xl:col-span-3">
                       <button disabled={busy || catalogImageUploading} className="primary-button"><Save size={15} /> {busy ? 'Saving…' : editingItem ? 'Save changes' : 'Add item'}</button>
