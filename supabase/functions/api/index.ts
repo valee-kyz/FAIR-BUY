@@ -304,9 +304,9 @@ export function detectFileType(bytes: Uint8Array): DetectedFile | null {
 
   let detected: DetectedFile | null = null
   if (matchesSignature(bytes, [0xff, 0xd8, 0xff])) {
-    // Require a proper JPEG end marker before any padding (no trailing polyglot payload).
-    const jpegEnd = trimTrailingImagePadding(bytes)
-    if (!matchesSignature(bytes, [0xff, 0xd9], jpegEnd - 2)) return null
+    // JPEG: verify the header magic only. Camera photos can carry trailing
+    // metadata or padding after the end marker, so do not require FF D9 at EOF.
+    // Embedded script/HTML markup is still rejected by containsDangerousMarkup.
     detected = { mime: IMAGE_MIMES.jpeg, ext: EXTENSIONS['image/jpeg'] }
   } else if (matchesSignature(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
     // PNG must end with the IEND chunk; other trailing bytes indicate appended data.
