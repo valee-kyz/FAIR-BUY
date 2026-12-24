@@ -601,6 +601,8 @@ export default function Dashboard({
   const [senderName, setSenderName] = useState('')
   const [reference, setReference] = useState('')
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
+  const [productModalReady, setProductModalReady] = useState(false)
+  const productGateTimerRef = useRef<number | null>(null)
   const [selectedSize, setSelectedSize] = useState('')
   const [cartEntries, setCartEntries] = useState<CartEntry[]>([])
   const [cartOwnerId, setCartOwnerId] = useState<string | null>(null)
@@ -651,6 +653,8 @@ export default function Dashboard({
 
   const userCartEntries = cartOwnerId === user.id ? cartEntries : []
   const cartCount = userCartEntries.reduce((sum, entry) => sum + entry.quantity, 0)
+
+  useEffect(() => () => clearProductGateTimer(), [])
 
   useEffect(() => {
     let storedEntries: CartEntry[] = []
@@ -1261,7 +1265,27 @@ export default function Dashboard({
     }
   }
 
+  function clearProductGateTimer() {
+    if (productGateTimerRef.current !== null) {
+      window.clearTimeout(productGateTimerRef.current)
+      productGateTimerRef.current = null
+    }
+  }
+
+  function openProductDetails(item: CatalogItem) {
+    clearProductGateTimer()
+    setSelectedSize('')
+    setSelectedItem(item)
+    setProductModalReady(false)
+    productGateTimerRef.current = window.setTimeout(() => {
+      productGateTimerRef.current = null
+      setProductModalReady(true)
+    }, 2000)
+  }
+
   function closeProductDetails() {
+    clearProductGateTimer()
+    setProductModalReady(false)
     setError('')
     setSelectedItem(null)
     setSelectedSize('')
@@ -2218,8 +2242,7 @@ export default function Dashboard({
                                     tabIndex={copyIndex === 0 ? undefined : -1}
                                     onClick={() => {
                                       if (!requireActivation()) return
-                                      setSelectedSize('')
-                                      setSelectedItem(item)
+                                      openProductDetails(item)
                                     }}
                                     aria-label={`View details for ${item.brand} ${item.model}`}
                                     className="w-36 shrink-0 overflow-hidden rounded-xl border border-[#E5C55A]/35 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#E5C55A] hover:shadow-md"
@@ -2374,14 +2397,12 @@ export default function Dashboard({
                         token={token}
                         onSelect={() => {
                           if (!requireActivation()) return
-                          setSelectedSize('')
-                          setSelectedItem(item)
+                          openProductDetails(item)
                         }}
                         onAddToCart={(cartItem) => {
                           if (!requireCartActivation()) return
                           if (cartItem.sizeOptions.length > 0) {
-                            setSelectedSize('')
-                            setSelectedItem(cartItem)
+                            openProductDetails(cartItem)
                             return
                           }
                           addToCart(cartItem)
@@ -3109,7 +3130,11 @@ export default function Dashboard({
         </Modal>
       )}
 
-      {selectedItem && (
+      {selectedItem && !productModalReady && (
+        <ProductPreviewLoading item={selectedItem} token={token} onCancel={closeProductDetails} />
+      )}
+
+      {selectedItem && productModalReady && (
         <Modal title="Product details" onClose={closeProductDetails}>
           <div className="mb-5 aspect-[4/3] overflow-hidden rounded-xl bg-slate-50">
             {selectedItem.imageUrl ? (
@@ -4295,14 +4320,6 @@ function HoldPreview({ className = '', children }: { className?: string; childre
     >
       <div className="hold-preview-stage">{children}</div>
       <span className="hold-preview-sheen" aria-hidden="true" />
-      <span
-        aria-hidden="true"
-        className={`pointer-events-none absolute bottom-1.5 left-1.5 z-10 rounded-full px-2 py-0.5 text-[9px] font-bold shadow-sm backdrop-blur transition-colors duration-150 motion-reduce:transition-none ${
-          active ? 'bg-[#0B2545]/90 text-[#F5D061]' : 'bg-white/80 text-slate-600'
-        }`}
-      >
-        {active ? 'Previewing' : 'Hold to preview'}
-      </span>
     </div>
   )
 }
@@ -4498,6 +4515,67 @@ function EmptyState({
           {action} <ArrowRight size={compact ? 12 : 14} />
         </button>
       )}
+    </div>
+  )
+}
+
+function ProductPreviewLoading({
+  item,
+  token,
+  onCancel,
+}: {
+  item: CatalogItem
+  token: string
+  onCancel: () => void
+}) {
+  useBodyScrollLock(true)
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') onCancel()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onCancel])
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Loading details for ${item.brand} ${item.model}`}
+      onClick={onCancel}
+      className="overlay-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]"
+    >
+      <section
+        onClick={(event) => event.stopPropagation()}
+        className="overlay-panel max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl sm:p-7"
+      >
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <h2 className="text-lg font-semibold tracking-tight text-slate-950">Preparing product…</h2>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Cancel loading product details"
+            className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+          >
+            <X size={19} />
+          </button>
+        </div>
+        <div className="mb-5 aspect-[4/3] overflow-hidden rounded-xl bg-slate-50">
+          {item.imageUrl ? (
+            <CatalogImage
+              path={item.imageUrl}
+              token={token}
+              alt={`${item.brand} ${item.model}`}
+              className="h-full w-full object-contain"
+              loadingSkeleton
+            />
+          ) : (
+            <div className="h-full w-full animate-pulse bg-slate-200/70 motion-reduce:animate-none" />
+          )}
+        </div>
+        <OverlaySkeleton rows={4} />
+      </section>
     </div>
   )
 }
