@@ -235,7 +235,167 @@ button:disabled {
   opacity: 1;
 }
 
+@keyframes overlay-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes overlay-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes overlay-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.overlay-backdrop {
+  animation: overlay-fade-in 160ms ease-out both;
+}
+
+.overlay-panel {
+  animation: overlay-panel-in 160ms cubic-bezier(0.22, 0.8, 0.28, 1) both;
+  will-change: transform, opacity;
+}
+
+.overlay-popover {
+  animation: overlay-popover-in 160ms cubic-bezier(0.22, 0.8, 0.28, 1) both;
+  will-change: transform, opacity;
+}
+
+.hold-preview {
+  position: relative;
+  overflow: hidden;
+  perspective: 900px;
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.hold-preview img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.hold-preview-stage {
+  position: absolute;
+  inset: 0;
+  transform-origin: center;
+  backface-visibility: hidden;
+  transition:
+    transform 220ms cubic-bezier(0.22, 0.8, 0.28, 1),
+    filter 220ms ease-out;
+  will-change: transform;
+}
+
+.hold-preview.is-active .hold-preview-stage {
+  animation: hold-preview-turntable 2.4s ease-in-out infinite;
+  filter: drop-shadow(0 12px 18px rgba(11, 37, 69, 0.22));
+}
+
+.hold-preview-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 25%,
+    rgba(255, 255, 255, 0.55) 46%,
+    rgba(255, 255, 255, 0.2) 54%,
+    transparent 72%
+  );
+  transform: translateX(-120%);
+  transition: opacity 180ms ease;
+  will-change: transform, opacity;
+}
+
+.hold-preview.is-active .hold-preview-sheen {
+  opacity: 1;
+  animation: hold-preview-sheen 1.2s ease-in-out infinite;
+}
+
+@keyframes hold-preview-turntable {
+  0% {
+    transform: rotateY(0deg) scale(1);
+  }
+  20% {
+    transform: rotateY(6deg) scale(1.035);
+  }
+  50% {
+    transform: rotateY(0deg) scale(1.015);
+  }
+  80% {
+    transform: rotateY(-6deg) scale(1.035);
+  }
+  100% {
+    transform: rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes hold-preview-sheen {
+  0% {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(120%);
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .overlay-backdrop,
+  .overlay-panel,
+  .overlay-popover {
+    animation: none;
+  }
+
+  .overlay-panel,
+  .overlay-popover {
+    will-change: auto;
+  }
+
+  .hold-preview-stage,
+  .hold-preview-sheen {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .hold-preview.is-active .hold-preview-stage {
+    transform: none;
+    filter: none;
+  }
+
+  .hold-preview.is-active .hold-preview-sheen {
+    opacity: 0;
+  }
+
   .dot-grid-button:hover:not(:disabled) .dot-grid-overlay {
     animation: none;
   }

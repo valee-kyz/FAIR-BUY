@@ -6,6 +6,8 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
 import {
@@ -50,6 +52,11 @@ import SpecialAccountSection from '../components/SpecialAccountSection'
 import CartCheckout, { type CartCheckoutDetails } from '../components/CartCheckout'
 import ReceiptInput from '../components/ReceiptInput'
 import CatalogImage from '../components/CatalogImage'
+import {
+  OverlaySkeleton,
+  useBodyScrollLock,
+  useDelayedPending,
+} from '../components/OverlayFeedback'
 import { InstallAppButton } from '../components/InstallAppButton'
 import { uploadCloudinaryImage } from '../lib/cloudinary'
 import {
@@ -553,6 +560,7 @@ export default function Dashboard({
   const [now] = useState(() => new Date())
   const [bank, setBank] = useState<BankDetails | null>(null)
   const [customerServiceContact, setCustomerServiceContact] = useState<CustomerServiceContact | null>(null)
+  const [dashboardPending, setDashboardPending] = useState(true)
   const [agentSummary, setAgentSummary] = useState<AgentSummary | null>(null)
   const [items, setItems] = useState<CatalogItem[]>([])
   const [plans, setPlans] = useState<InstallmentPlan[]>([])
@@ -630,6 +638,7 @@ export default function Dashboard({
     }
   })
   const [notifOpen, setNotifOpen] = useState(false)
+  const [notificationsPending, setNotificationsPending] = useState(true)
   const [tokenRequestsOpen, setTokenRequestsOpen] = useState(false)
   const [selectedWithdrawal, setSelectedWithdrawal] = useState<WithdrawalRequest | null>(null)
   const [submittedSearch, setSubmittedSearch] = useState('')
@@ -674,6 +683,14 @@ export default function Dashboard({
   }, [cartEntries, cartOwnerId, user.id])
 
   const unreadCount = notifications.filter((item) => !item.readAt).length
+  const showSidebarSkeleton = useDelayedPending(dashboardPending)
+  const showNotificationSkeleton = useDelayedPending(
+    notifOpen && notificationsPending && notifications.length === 0,
+  )
+  const showSupportSkeleton = useDelayedPending(
+    customerServiceOpen && dashboardPending && !customerServiceContact,
+  )
+  useBodyScrollLock(mobileMenu || notifOpen)
 
   useEffect(() => {
     let active = true
@@ -713,6 +730,7 @@ export default function Dashboard({
 
   useEffect(() => {
     let active = true
+    setDashboardPending(true)
     async function load() {
       try {
         const [bankData, contactData, catalog, installmentData, planRequestData, walletData, transactionData, tokenPurchaseData, monthlyData, withdrawalData, claimData, agentSummary] =
@@ -753,6 +771,8 @@ export default function Dashboard({
         setItemClaims(claimData.claims)
       } catch (issue) {
         if (active) setError(issue instanceof Error ? issue.message : 'Your dashboard could not be loaded.')
+      } finally {
+        if (active) setDashboardPending(false)
       }
     }
     void load()
@@ -1004,6 +1024,7 @@ export default function Dashboard({
   }, [approved])
 
   async function fetchNotifications() {
+    setNotificationsPending(true)
     try {
       const data = await api<{
         notifications: (AppNotification & { updatedAt?: string | null })[]
@@ -1033,6 +1054,8 @@ export default function Dashboard({
       )))
     } catch {
       /* the bell simply shows nothing when messages cannot load */
+    } finally {
+      setNotificationsPending(false)
     }
   }
 
@@ -1579,13 +1602,13 @@ export default function Dashboard({
       {mobileMenu && (
         <button
           aria-label="Close navigation"
-          className="fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
+          className="overlay-backdrop fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
           onClick={() => setMobileMenu(false)}
         />
       )}
       <aside
         id="customer-navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col overflow-x-hidden overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 transition-transform lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col overflow-x-hidden overflow-y-auto border-r border-slate-100 bg-white px-5 py-6 transition-transform duration-150 ease-out will-change-transform motion-reduce:transition-none lg:translate-x-0 ${
           mobileMenu ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -1658,7 +1681,13 @@ export default function Dashboard({
                           </button>
                         </div>
                         <div className="mt-3 min-w-0">
-                          {installmentRows.length ? (
+                          {dashboardPending && !installmentRows.length ? (
+                            showSidebarSkeleton ? (
+                              <OverlaySkeleton rows={2} compact />
+                            ) : (
+                              <div className="min-h-20" aria-hidden="true" />
+                            )
+                          ) : installmentRows.length ? (
                             <div className="min-w-0 space-y-2">
                               {visibleInstallments.map((plan) => (
                                 <InstallmentCard
@@ -1707,7 +1736,13 @@ export default function Dashboard({
                           </button>
                         </div>
                         <div className="mt-3 min-w-0">
-                          {transactions.length ? (
+                          {dashboardPending && !transactions.length ? (
+                            showSidebarSkeleton ? (
+                              <OverlaySkeleton rows={2} compact />
+                            ) : (
+                              <div className="min-h-20" aria-hidden="true" />
+                            )
+                          ) : transactions.length ? (
                             <div className="min-w-0 overflow-hidden rounded-xl border border-slate-100">
                               {visibleTransactions.map((transaction, index) => (
                                 <div
@@ -1879,10 +1914,10 @@ export default function Dashboard({
                 )}
               </button>
               {notifOpen && (
-                <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
+                <div className="overlay-backdrop fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
               )}
               {notifOpen && (
-                <div className="fixed inset-x-3 top-20 z-50 mx-auto max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mx-0 sm:mt-2 sm:w-96 sm:max-w-none">
+                <div className="overlay-popover fixed inset-x-3 top-20 z-50 mx-auto max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mx-0 sm:mt-2 sm:w-96 sm:max-w-none">
                   <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                     <p className="text-sm font-bold text-[#0B2545]">Notifications</p>
                     <span className="rounded-full bg-[#F5EBCC] px-2 py-0.5 text-[10px] font-bold text-[#A67C00]">
@@ -1890,7 +1925,13 @@ export default function Dashboard({
                     </span>
                   </div>
                   <div className="max-h-80 overflow-y-auto">
-                    {notifications.length ? (
+                    {notificationsPending && !notifications.length ? (
+                      showNotificationSkeleton ? (
+                        <OverlaySkeleton rows={3} compact />
+                      ) : (
+                        <div className="min-h-32" aria-hidden="true" />
+                      )
+                    ) : notifications.length ? (
                       notifications.map((item) => (
                         <div
                           key={item.id}
@@ -1934,7 +1975,7 @@ export default function Dashboard({
           </div>
         </header>
 
-        <div className="mx-auto max-w-[1440px] px-5 py-7 pb-28 sm:px-8 sm:py-9 sm:pb-28 lg:px-10 lg:pb-9">
+        <div className="mx-auto max-w-[1440px] px-5 py-7 pb-[calc(7rem_+_env(safe-area-inset-bottom))] sm:px-8 sm:py-9 sm:pb-[calc(7rem_+_env(safe-area-inset-bottom))] lg:px-10 lg:pb-9">
           {(error || notice) && (
             <div
               role={error ? 'alert' : 'status'}
@@ -2185,12 +2226,14 @@ export default function Dashboard({
                                   >
                                     <div className="h-20 overflow-hidden bg-slate-100">
                                       {item.imageUrl ? (
-                                        <CatalogImage
-                                          path={item.imageUrl}
-                                          token={token}
-                                          alt={`${item.brand} ${item.model}`}
-                                          className="h-full w-full object-cover"
-                                        />
+                                        <HoldPreview className="h-full w-full">
+                                          <CatalogImage
+                                            path={item.imageUrl}
+                                            token={token}
+                                            alt={`${item.brand} ${item.model}`}
+                                            className="h-full w-full object-cover"
+                                          />
+                                        </HoldPreview>
                                       ) : (
                                         <span className="grid h-full w-full place-items-center text-slate-400">
                                           <Package size={22} strokeWidth={1.5} />
@@ -3070,12 +3113,15 @@ export default function Dashboard({
         <Modal title="Product details" onClose={closeProductDetails}>
           <div className="mb-5 aspect-[4/3] overflow-hidden rounded-xl bg-slate-50">
             {selectedItem.imageUrl ? (
-              <CatalogImage
-                path={selectedItem.imageUrl}
-                token={token}
-                alt={`${selectedItem.brand} ${selectedItem.model}`}
-                className="h-full w-full object-contain"
-              />
+              <HoldPreview className="h-full w-full">
+                <CatalogImage
+                  path={selectedItem.imageUrl}
+                  token={token}
+                  alt={`${selectedItem.brand} ${selectedItem.model}`}
+                  className="h-full w-full object-contain"
+                  loadingSkeleton
+                />
+              </HoldPreview>
             ) : (
               <div className="grid h-full place-items-center text-sm text-slate-400">Product image unavailable</div>
             )}
@@ -3364,7 +3410,7 @@ export default function Dashboard({
         </Modal>
       )}
 
-      {customerServiceOpen && customerServiceContact && (
+      {customerServiceOpen && (
         <Modal
           title="Customer Service & Contact"
           onClose={() => {
@@ -3373,45 +3419,55 @@ export default function Dashboard({
             setContactCopyError('')
           }}
         >
-          <div className="mb-5 rounded-xl bg-[#F5EBCC] p-4">
-            <p className="text-sm font-bold text-slate-900">{customerServiceContact.companyName}</p>
-            <p className="mt-1 text-xs leading-5 text-slate-500">Contact our customer care team for help with your Fair Buy account.</p>
-          </div>
-          <div className="space-y-3">
-            {customerServiceContact.phones.map(({ label, number }) => (
-              <div key={number} className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-semibold text-slate-500">{label}</p>
-                  <a href={`tel:${number}`} className="mt-1 inline-block text-sm font-bold text-[#A67C00]">{number}</a>
-                  {copiedContact === number && <p role="status" className="mt-1 text-[11px] text-[#A67C00]">Copied to clipboard.</p>}
+          {customerServiceContact ? (
+            <>
+              <div className="mb-5 rounded-xl bg-[#F5EBCC] p-4">
+                <p className="text-sm font-bold text-slate-900">{customerServiceContact.companyName}</p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">Contact our customer care team for help with your Fair Buy account.</p>
+              </div>
+              <div className="space-y-3">
+                {customerServiceContact.phones.map(({ label, number }) => (
+                  <div key={number} className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-semibold text-slate-500">{label}</p>
+                      <a href={`tel:${number}`} className="mt-1 inline-block text-sm font-bold text-[#A67C00]">{number}</a>
+                      {copiedContact === number && <p role="status" className="mt-1 text-[11px] text-[#A67C00]">Copied to clipboard.</p>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void copyContact(number)}
+                      aria-label={`Copy ${label}`}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200"
+                    >
+                      <Copy size={14} /> Copy
+                    </button>
+                  </div>
+                ))}
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-semibold text-slate-500">{customerServiceContact.email.label}</p>
+                    <a href={`mailto:${customerServiceContact.email.address}`} className="mt-1 inline-block break-all text-sm font-bold text-[#A67C00]">{customerServiceContact.email.address}</a>
+                    {copiedContact === customerServiceContact.email.address && <p role="status" className="mt-1 text-[11px] text-[#A67C00]">Copied to clipboard.</p>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyContact(customerServiceContact.email.address)}
+                    aria-label={`Copy ${customerServiceContact.email.label}`}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200"
+                  >
+                    <Copy size={14} /> Copy
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void copyContact(number)}
-                  aria-label={`Copy ${label}`}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200"
-                >
-                  <Copy size={14} /> Copy
-                </button>
               </div>
-            ))}
-            <div className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-semibold text-slate-500">{customerServiceContact.email.label}</p>
-                <a href={`mailto:${customerServiceContact.email.address}`} className="mt-1 inline-block break-all text-sm font-bold text-[#A67C00]">{customerServiceContact.email.address}</a>
-                {copiedContact === customerServiceContact.email.address && <p role="status" className="mt-1 text-[11px] text-[#A67C00]">Copied to clipboard.</p>}
-              </div>
-              <button
-                type="button"
-                onClick={() => void copyContact(customerServiceContact.email.address)}
-                aria-label={`Copy ${customerServiceContact.email.label}`}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200"
-              >
-                <Copy size={14} /> Copy
-              </button>
-            </div>
-          </div>
-          {contactCopyError && <p role="alert" className="mt-3 text-xs text-rose-700">{contactCopyError}</p>}
+              {contactCopyError && <p role="alert" className="mt-3 text-xs text-rose-700">{contactCopyError}</p>}
+            </>
+          ) : showSupportSkeleton ? (
+            <OverlaySkeleton rows={3} />
+          ) : (
+            <p role="status" className="rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+              Contact details are unavailable right now. Please try again later.
+            </p>
+          )}
         </Modal>
       )}
 
@@ -4173,6 +4229,84 @@ function SummaryCard({
   )
 }
 
+function HoldPreview({ className = '', children }: { className?: string; children: ReactNode }) {
+  const [active, setActive] = useState(false)
+  const holdTimerRef = useRef<number | null>(null)
+  const longPressRef = useRef(false)
+  const suppressClickRef = useRef(false)
+
+  function clearHoldTimer() {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current)
+      holdTimerRef.current = null
+    }
+  }
+
+  function endHold() {
+    clearHoldTimer()
+    if (longPressRef.current) suppressClickRef.current = true
+    setActive(false)
+  }
+
+  useEffect(() => {
+    if (!active) return
+    window.addEventListener('blur', endHold)
+    return () => window.removeEventListener('blur', endHold)
+  }, [active])
+
+  useEffect(() => () => clearHoldTimer(), [])
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    if (!event.isPrimary) return
+    clearHoldTimer()
+    longPressRef.current = false
+    suppressClickRef.current = false
+    setActive(true)
+    holdTimerRef.current = window.setTimeout(() => {
+      longPressRef.current = true
+    }, 350)
+    try {
+      navigator.vibrate?.(10)
+    } catch {
+      /* vibration is optional */
+    }
+  }
+
+  function handleClick(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!suppressClickRef.current) return
+    event.preventDefault()
+    event.stopPropagation()
+    suppressClickRef.current = false
+  }
+
+  return (
+    <div
+      className={`hold-preview ${active ? 'is-active' : ''} ${className}`}
+      onPointerDown={handlePointerDown}
+      onPointerUp={endHold}
+      onPointerCancel={endHold}
+      onPointerLeave={endHold}
+      onClick={handleClick}
+      onContextMenu={(event) => {
+        if (active) event.preventDefault()
+      }}
+      onDragStart={(event) => event.preventDefault()}
+    >
+      <div className="hold-preview-stage">{children}</div>
+      <span className="hold-preview-sheen" aria-hidden="true" />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute bottom-1.5 left-1.5 z-10 rounded-full px-2 py-0.5 text-[9px] font-bold shadow-sm backdrop-blur transition-colors duration-150 motion-reduce:transition-none ${
+          active ? 'bg-[#0B2545]/90 text-[#F5D061]' : 'bg-white/80 text-slate-600'
+        }`}
+      >
+        {active ? 'Previewing' : 'Hold to preview'}
+      </span>
+    </div>
+  )
+}
+
 function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem; token: string; onSelect: () => void; onAddToCart: (item: CatalogItem) => void }) {
   const Icon = item.category.toLowerCase().includes('tv') ? Smartphone : Package
   return (
@@ -4185,13 +4319,15 @@ function MarketCard({ item, token, onSelect, onAddToCart }: { item: CatalogItem;
         className="block w-full cursor-pointer touch-manipulation text-left active:scale-[.98]"
       >
         <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-neutral-100">
-          {item.imageUrl ? (
-            <CatalogImage path={item.imageUrl} token={token} alt={`${item.brand} ${item.model}`} className="h-full w-full object-cover" />
-          ) : (
-            <span className="grid h-full w-full place-items-center text-neutral-400">
-              <Icon size={34} strokeWidth={1.4} />
-            </span>
-          )}
+          <HoldPreview className="h-full w-full">
+            {item.imageUrl ? (
+              <CatalogImage path={item.imageUrl} token={token} alt={`${item.brand} ${item.model}`} className="h-full w-full object-cover" />
+            ) : (
+              <span className="grid h-full w-full place-items-center text-neutral-400">
+                <Icon size={34} strokeWidth={1.4} />
+              </span>
+            )}
+          </HoldPreview>
           {!item.inStock && (
             <span className="absolute inset-0 grid place-items-center bg-white/70 text-[10px] font-bold text-neutral-600">Out of stock</span>
           )}
@@ -4375,9 +4511,10 @@ function Modal({
   onClose: () => void
   children: ReactNode
 }) {
+  useBodyScrollLock(true)
   return (
-    <div onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]">
-      <section onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl sm:p-7">
+    <div onClick={onClose} className="overlay-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]">
+      <section onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" className="overlay-panel max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl sm:p-7">
         <div className="mb-5 flex items-center justify-between gap-4">
           <h2 className="text-lg font-semibold tracking-tight text-slate-950">{title}</h2>
           <button onClick={onClose} aria-label="Close dialog" className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800">
